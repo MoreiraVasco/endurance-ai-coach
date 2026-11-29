@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.garmin_tokens/
+.garth/
+*token*.json
+ironman.db
+*.sqlite3
+*.xlsx
