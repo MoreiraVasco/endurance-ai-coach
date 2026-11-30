@@ -587,13 +587,26 @@
         </div>
         <div>
           <label class="block text-slate-400 mb-1">Plafond Z2 (BPM)</label>
-          <input type="number" min="100" max="200" id="profil-input-z2" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-rose-300 font-semibold" />
+          <input type="number" min="100" max="200" id="profil-input-z2" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-rose-300 font-semibold disabled:opacity-60" />
         </div>
         <div class="flex items-end">
           <button type="button" onclick="enregistrerProfilAthlete(this)" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 rounded-lg text-xs font-bold transition">
             Enregistrer
           </button>
         </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-950/90 border border-rose-500/25 rounded-xl px-3.5 py-2.5 text-xs">
+        <div class="space-y-0.5">
+          <label class="inline-flex items-center gap-2 cursor-pointer text-slate-200 font-medium">
+            <input type="checkbox" id="profil-input-z2-auto" onchange="document.getElementById('profil-input-z2').disabled = this.checked" class="rounded border-slate-600 bg-slate-900 text-rose-500 focus:ring-rose-500" />
+            <span>Calcul & mise à jour Z2 auto</span>
+          </label>
+          <p id="profil-z2-auto-info" class="text-[11px] text-slate-400">-</p>
+        </div>
+        <button type="button" onclick="recalculerZ2AutoSite(this)" class="shrink-0 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-semibold transition">
+          Calculer & appliquer Z2
+        </button>
       </div>
 
       <div id="profil-zones-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"></div>

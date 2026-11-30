@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import statistics
 from datetime import datetime, timedelta
 from config import DB_PATH
 
@@ -195,6 +196,12 @@ def init_db() -> None:
             if col not in cols_macro_seances:
                 conn.execute(f"ALTER TABLE planning_macro_seances ADD COLUMN {col} {col_type}")
 
+        cols_profil = {
+            row[1] for row in conn.execute("PRAGMA table_info(profil_athlete)").fetchall()
+        }
+        if "z2_auto" not in cols_profil:
+            conn.execute("ALTER TABLE profil_athlete ADD COLUMN z2_auto INTEGER DEFAULT 0")
+
 
 def calculer_zones_physiologiques(
     poids_kg: float,
@@ -247,23 +254,119 @@ def calculer_zones_physiologiques(
     }
 
 
+def recalculer_temps_z2_activites(conn: sqlite3.Connection, plafond_z2_bpm: int) -> int:
+    """Recalcule temps_z2_min et temps_z3_plus_min uniquement dans ironman.db selon le nouveau plafond Z2."""
+    rows = conn.execute(
+        "SELECT activity_id, duree_min, bpm_moy, courbe_json FROM activites"
+    ).fetchall()
+
+    nb_maj = 0
+    for act_id, duree_min, bpm_moy, courbe_json in rows:
+        duree = float(duree_min or 0.0)
+        bpm = int(bpm_moy or 0)
+        courbe = json.loads(courbe_json) if courbe_json else []
+
+        temps_z2 = 0.0
+        temps_z3_plus = 0.0
+        pts_hr = [p for p in courbe if p.get("hr") and int(p["hr"]) > 40]
+
+        if len(pts_hr) >= 5:
+            t_prev = None
+            for p in pts_hr:
+                t_cur = float(p.get("t") or 0.0)
+                dt = 0.0 if t_prev is None else max(0.0, min(2.0, t_cur - t_prev))
+                t_prev = t_cur
+                if int(p["hr"]) <= plafond_z2_bpm:
+                    temps_z2 += dt
+                else:
+                    temps_z3_plus += dt
+            temps_z2 = round(temps_z2, 1)
+            temps_z3_plus = round(temps_z3_plus, 1)
+        elif duree > 0 and bpm > 0:
+            if bpm <= plafond_z2_bpm:
+                temps_z2 = round(duree, 1)
+            else:
+                temps_z3_plus = round(duree, 1)
+
+        conn.execute(
+            "UPDATE activites SET temps_z2_min = ?, temps_z3_plus_min = ? WHERE activity_id = ?",
+            (temps_z2, temps_z3_plus, act_id),
+        )
+        nb_maj += 1
+
+    return nb_maj
+
+
+def calculer_z2_automatique(conn: sqlite3.Connection) -> dict:
+    """Calcule automatiquement le plafond Z2 (Karvonen 68 % FCR) à partir des données locales du site."""
+    rhr_rows = [
+        int(r[0])
+        for r in conn.execute(
+            """
+            SELECT fc_repos FROM etat_physiologique
+            WHERE fc_repos IS NOT NULL AND fc_repos BETWEEN 35 AND 72
+            ORDER BY date_jour DESC LIMIT 14
+            """
+        ).fetchall()
+    ]
+    fc_repos = int(round(statistics.median(rhr_rows))) if rhr_rows else 52
+
+    rows_acts = conn.execute(
+        """
+        SELECT bpm_max, courbe_json
+        FROM activites
+        WHERE LOWER(sport) LIKE '%run%'
+           OR LOWER(sport) LIKE '%course%'
+           OR LOWER(sport) LIKE '%cycl%'
+           OR LOWER(sport) LIKE '%bik%'
+        """
+    ).fetchall()
+
+    p98_candidats = []
+    for bpm_max, courbe_json in rows_acts:
+        pts = json.loads(courbe_json) if courbe_json else []
+        hrs = sorted(int(p["hr"]) for p in pts if p.get("hr") and 50 <= int(p["hr"]) <= 215)
+        if len(hrs) >= 15:
+            idx_p98 = min(len(hrs) - 1, int(len(hrs) * 0.98))
+            p98_candidats.append(hrs[idx_p98])
+        elif bpm_max and 140 <= int(bpm_max) <= 215:
+            p98_candidats.append(int(bpm_max))
+
+    fc_max = max(p98_candidats) if p98_candidats else 195
+    plafond_karvonen = int(round(fc_repos + 0.68 * (fc_max - fc_repos)))
+    plafond_final = max(125, min(175, plafond_karvonen))
+
+    return {
+        "plafond_z2_bpm": plafond_final,
+        "fc_repos_bpm": fc_repos,
+        "nb_mesures_fc_repos": len(rhr_rows),
+        "fc_max_estimee_bpm": fc_max,
+        "detail_calcul": (
+            f"Karvonen 68 % FCR (FC repos {fc_repos} BPM, FC max P98 {fc_max} BPM) "
+            f"→ {plafond_final} BPM (site uniquement)"
+        ),
+    }
+
+
 def get_profil_athlete(conn: sqlite3.Connection) -> dict:
     """Retourne les seuils physiologiques stockés de l'athlète et ses zones calculées."""
     row = conn.execute(
         """
-        SELECT poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, date_maj
+        SELECT poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec,
+               plafond_z2_bpm, date_maj, COALESCE(z2_auto, 0)
         FROM profil_athlete WHERE id = 1
         """
     ).fetchone()
 
     if not row:
-        poids_kg, ftp_w, seuil_sec, css_sec, z2_bpm, date_maj = (
+        poids_kg, ftp_w, seuil_sec, css_sec, z2_bpm, date_maj, z2_auto = (
             75.0,
             240,
             285,
             105,
             149,
             datetime.now().strftime("%Y-%m-%d %H:%M"),
+            0,
         )
     else:
         poids_kg = float(row[0] or 75.0)
@@ -272,8 +375,10 @@ def get_profil_athlete(conn: sqlite3.Connection) -> dict:
         css_sec = int(row[3] or 105)
         z2_bpm = int(row[4] or 149)
         date_maj = row[5] or ""
+        z2_auto = int(row[6] or 0)
 
     zones = calculer_zones_physiologiques(poids_kg, ftp_w, seuil_sec, css_sec, z2_bpm)
+    estimation_z2 = calculer_z2_automatique(conn)
 
     return {
         "poids_kg": round(poids_kg, 1),
@@ -283,16 +388,23 @@ def get_profil_athlete(conn: sqlite3.Connection) -> dict:
         "css_natation": sec_to_pace(css_sec),
         "css_natation_sec": css_sec,
         "plafond_z2_bpm": z2_bpm,
+        "z2_auto": bool(z2_auto),
+        "estimation_z2_auto": estimation_z2,
         "date_maj": date_maj,
         "zones_calculees": zones,
     }
 
 
 def sauvegarder_profil_athlete(conn: sqlite3.Connection, data: dict) -> dict:
-    """Valide et enregistre les paramètres physiologiques de l'athlète."""
+    """Valide et enregistre les paramètres physiologiques uniquement en base locale du site."""
     poids_kg = round(float(data.get("poids_kg") or 0), 1)
     ftp_velo_w = int(data.get("ftp_velo_w") or 0)
-    plafond_z2_bpm = int(data.get("plafond_z2_bpm") or 0)
+    z2_auto = 1 if data.get("z2_auto") else 0
+
+    if z2_auto:
+        plafond_z2_bpm = calculer_z2_automatique(conn)["plafond_z2_bpm"]
+    else:
+        plafond_z2_bpm = int(data.get("plafond_z2_bpm") or 0)
 
     if poids_kg < 35 or poids_kg > 200:
         raise ValueError("Le poids doit être compris entre 35 et 200 kg.")
@@ -308,18 +420,20 @@ def sauvegarder_profil_athlete(conn: sqlite3.Connection, data: dict) -> dict:
     conn.execute(
         """
         INSERT INTO profil_athlete
-            (id, poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, date_maj)
-        VALUES (1, ?, ?, ?, ?, ?, ?)
+            (id, poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, z2_auto, date_maj)
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             poids_kg = excluded.poids_kg,
             ftp_velo_w = excluded.ftp_velo_w,
             allure_seuil_cap_sec = excluded.allure_seuil_cap_sec,
             css_natation_sec = excluded.css_natation_sec,
             plafond_z2_bpm = excluded.plafond_z2_bpm,
+            z2_auto = excluded.z2_auto,
             date_maj = excluded.date_maj
         """,
-        (poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, maintenant),
+        (poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, z2_auto, maintenant),
     )
+    recalculer_temps_z2_activites(conn, plafond_z2_bpm)
     return get_profil_athlete(conn)
 
 

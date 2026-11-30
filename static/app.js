@@ -1002,6 +1002,17 @@ function renderProfilAthlete(profil) {
   document.getElementById("profil-input-css").value = profil.css_natation;
   document.getElementById("profil-input-z2").value = profil.plafond_z2_bpm;
 
+  const z2AutoCheck = document.getElementById("profil-input-z2-auto");
+  const z2Input = document.getElementById("profil-input-z2");
+  if (z2AutoCheck && z2Input) {
+    z2AutoCheck.checked = Boolean(profil.z2_auto);
+    z2Input.disabled = Boolean(profil.z2_auto);
+  }
+  const z2Info = document.getElementById("profil-z2-auto-info");
+  if (z2Info && profil.estimation_z2_auto) {
+    z2Info.innerText = profil.estimation_z2_auto.detail_calcul;
+  }
+
   const z2Cap = profil.plafond_z2_bpm;
   const z2Min = Math.min(115, Math.max(90, z2Cap - 10));
   document.getElementById("ef-subtitle").innerText =
@@ -1068,7 +1079,8 @@ async function enregistrerProfilAthlete(btn) {
         ftp_velo_w: ftp,
         allure_seuil_cap: cap,
         css_natation: css,
-        plafond_z2_bpm: z2
+        plafond_z2_bpm: z2,
+        z2_auto: Boolean(document.getElementById("profil-input-z2-auto")?.checked)
       })
     });
     const data = await res.json();
@@ -1076,6 +1088,32 @@ async function enregistrerProfilAthlete(btn) {
 
     fermerModalProfil();
     afficherToast("Profil physiologique et zones d'entraînement mis à jour !", "success");
+    await chargerDashboard();
+    if (seanceInspecteeId) {
+      await ouvrirDetailSeance(seanceInspecteeId);
+    }
+  } catch (e) {
+    afficherToast("Erreur : " + e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.innerText = texteOrig;
+  }
+}
+
+async function recalculerZ2AutoSite(btn) {
+  const texteOrig = btn.innerText;
+  btn.disabled = true;
+  btn.innerText = "Calcul...";
+
+  try {
+    const res = await fetch("/api/profil/recalculer-z2-auto", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erreur lors du calcul Z2 automatique");
+
+    afficherToast(
+      `Zone 2 mise à jour sur le site : ≤ ${data.calcul.plafond_z2_bpm} BPM (${data.seances_recalculees} séances recalculées).`,
+      "success"
+    );
     await chargerDashboard();
     if (seanceInspecteeId) {
       await ouvrirDetailSeance(seanceInspecteeId);

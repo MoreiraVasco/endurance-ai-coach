@@ -11,6 +11,7 @@ from coach_service import generer_plan_ia
 from database import (
     activite_existe,
     ajouter_seance_musculation,
+    calculer_z2_automatique,
     get_activite_par_id,
     get_activites_a_enrichir,
     get_activites_ignorees,
@@ -24,6 +25,7 @@ from database import (
     init_db,
     maj_seance_excel,
     modifier_seance_musculation,
+    recalculer_temps_z2_activites,
     restaurer_activite,
     sauvegarder_activite,
     sauvegarder_profil_athlete,
@@ -76,6 +78,28 @@ class ProfilAthleteRequest(BaseModel):
     allure_seuil_cap: str
     css_natation: str
     plafond_z2_bpm: int
+    z2_auto: bool = False
+
+
+@app.post("/api/profil/recalculer-z2-auto")
+def recalculer_z2_auto_local() -> dict:
+    """Calcule et applique le plafond Z2 automatique uniquement en base locale (sans toucher à Garmin)."""
+    with get_connection() as conn:
+        calcul = calculer_z2_automatique(conn)
+        nouveau_z2 = calcul["plafond_z2_bpm"]
+        maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
+        conn.execute(
+            "UPDATE profil_athlete SET plafond_z2_bpm = ?, date_maj = ? WHERE id = 1",
+            (nouveau_z2, maintenant),
+        )
+        nb_seances = recalculer_temps_z2_activites(conn, nouveau_z2)
+        profil = get_profil_athlete(conn)
+    return {
+        "status": "ok",
+        "calcul": calcul,
+        "seances_recalculees": nb_seances,
+        "profil": profil,
+    }
 
 
 @app.get("/api/profil")
@@ -138,6 +162,16 @@ def sync_garmin() -> dict:
             nouvelles += 1
 
     synchroniser_etat_physiologique(garmin, dates_physio)
+    with get_connection() as conn:
+        profil = get_profil_athlete(conn)
+        if profil.get("z2_auto"):
+            nouveau_z2 = calculer_z2_automatique(conn)["plafond_z2_bpm"]
+            if nouveau_z2 != profil["plafond_z2_bpm"]:
+                conn.execute(
+                    "UPDATE profil_athlete SET plafond_z2_bpm = ?, date_maj = ? WHERE id = 1",
+                    (nouveau_z2, datetime.now().strftime("%Y-%m-%d %H:%M")),
+                )
+                recalculer_temps_z2_activites(conn, nouveau_z2)
     return {"status": "ok", "nouvelles_seances": nouvelles}
 
 
