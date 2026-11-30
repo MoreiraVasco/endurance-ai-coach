@@ -1,17 +1,23 @@
+import asyncio
+import io
 import json
 import os
-import traceback
+import re
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from coach_service import generer_plan_ia
+from config import GARMIN_EMAIL, GARMIN_PASSWORD, JOURS_SYNCHRO
 from database import (
+    activer_profil_entrainement,
     activite_existe,
     ajouter_seance_musculation,
     calculer_z2_automatique,
+    creer_profil_entrainement,
     get_activite_par_id,
     get_activites_a_enrichir,
     get_activites_ignorees,
@@ -22,8 +28,12 @@ from database import (
     get_donnees_semaine_coach,
     get_historique_plans_coach,
     get_profil_athlete,
+    get_profil_entrainement_actif,
+    get_profil_entrainement_par_id,
     init_db,
+    lister_profils_entrainement,
     maj_seance_excel,
+    modifier_profil_entrainement,
     modifier_seance_musculation,
     recalculer_temps_z2_activites,
     restaurer_activite,
@@ -31,8 +41,14 @@ from database import (
     sauvegarder_profil_athlete,
     sauvegarder_rapport_coach,
     supprimer_activite,
+    supprimer_profil_entrainement,
 )
-from excel_service import charger_planning_excel, importer_fichier_excel
+from excel_service import (
+    appliquer_trame_profil_en_base,
+    charger_planning_excel,
+    generer_classeur_excel_profil,
+    importer_fichier_excel,
+)
 from garmin_service import (
     calculer_date_seance,
     collecter_telemetrie_activite,
@@ -42,370 +58,610 @@ from garmin_service import (
     synchroniser_etat_physiologique,
 )
 
-app = FastAPI(title="Ironman AI Coach")
 
-if os.path.isdir("static"):
-    app.mount("/static", StaticFiles(directory="static"), name="static")
-
-
-class WorkoutGarminRequest(BaseModel):
-    seance: dict
+class SerieMuscuInput(BaseModel):
+    reps: int = Field(..., ge=1, le=300)
+    poids: float = Field(0.0, ge=0.0, le=500.0)
 
 
-class SerieMuscuItem(BaseModel):
-    reps: int
-    poids: float = 0.0
+class ExerciceMuscuInput(BaseModel):
+    nom: str = Field(..., min_length=1, max_length=120)
+    series: list[SerieMuscuInput] = Field(..., min_length=1)
 
 
-class ExerciceMuscuItem(BaseModel):
-    nom: str
-    series: list[SerieMuscuItem]
-
-
-class MusculationRequest(BaseModel):
+class SeanceMuscuInput(BaseModel):
     date_act: str
-    groupe_musculaire: str
-    duree_min: float
-    bpm_moy: int | None = 0
-    bpm_max: int | None = 0
-    rpe: int | None = None
-    exercices: list[ExerciceMuscuItem] = []
+    groupe_musculaire: str = "Full Body / Gainage Triathlon"
+    duree_min: float = Field(..., gt=0, le=300)
+    rpe: int | None = Field(None, ge=1, le=10)
+    bpm_moy: int | None = Field(0, ge=0, le=230)
+    bpm_max: int | None = Field(0, ge=0, le=230)
+    exercices: list[ExerciceMuscuInput] = Field(..., min_length=1)
 
 
-class ProfilAthleteRequest(BaseModel):
-    poids_kg: float
-    ftp_velo_w: int
-    allure_seuil_cap: str
-    css_natation: str
-    plafond_z2_bpm: int
+class ProfilAthleteInput(BaseModel):
+    poids_kg: float = Field(..., ge=35.0, le=200.0)
+    ftp_velo_w: int = Field(..., ge=50, le=600)
+    allure_seuil_cap: str = Field(..., min_length=3, max_length=10)
+    css_natation: str = Field(..., min_length=3, max_length=10)
+    plafond_z2_bpm: int = Field(..., ge=100, le=200)
     z2_auto: bool = False
 
 
-@app.post("/api/profil/recalculer-z2-auto")
-def recalculer_z2_auto_local() -> dict:
-    """Calcule et applique le plafond Z2 automatique uniquement en base locale (sans toucher à Garmin)."""
-    with get_connection() as conn:
-        calcul = calculer_z2_automatique(conn)
-        nouveau_z2 = calcul["plafond_z2_bpm"]
-        maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
-        conn.execute(
-            "UPDATE profil_athlete SET plafond_z2_bpm = ?, date_maj = ? WHERE id = 1",
-            (nouveau_z2, maintenant),
-        )
-        nb_seances = recalculer_temps_z2_activites(conn, nouveau_z2)
-        profil = get_profil_athlete(conn)
-    return {
-        "status": "ok",
-        "calcul": calcul,
-        "seances_recalculees": nb_seances,
-        "profil": profil,
-    }
+class ProfilEntrainementInput(BaseModel):
+    nom_profil: str = Field(..., min_length=1, max_length=120)
+    nom_competition: str = Field("", max_length=160)
+    date_competition: str = Field("", max_length=20)
+    format_epreuve: str = Field("Ironman (3,8 / 180 / 42,2 km)", max_length=120)
+    objectif_principal: str = Field("", max_length=250)
+    objectif_chrono: str = Field("", max_length=80)
+    nb_natation: int = Field(2, ge=0, le=14)
+    nb_velo: int = Field(3, ge=0, le=14)
+    nb_course: int = Field(3, ge=0, le=14)
+    nb_renfo: int = Field(1, ge=0, le=14)
+    volume_hebdo_cible_h: float = Field(10.5, ge=0.5, le=45.0)
+    duree_max_sortie_longue_velo: int = Field(240, ge=0, le=720)
+    distance_max_sortie_longue_cap: float = Field(24.0, ge=0.0, le=100.0)
+    jours_fixes: dict[str, list[str]] = Field(default_factory=dict)
+    jours_repos: list[str] = Field(default_factory=list)
+    regles_agencement: list[str] = Field(default_factory=list)
+    materiel_disponible: str = Field("", max_length=600)
+    consignes_specifiques: str = Field("", max_length=1500)
+    activer: bool = True
 
 
-@app.get("/api/profil")
-def lire_profil_athlete() -> dict:
-    """Retourne les seuils physiologiques de l'athlète et ses zones calculées."""
-    with get_connection() as conn:
-        return get_profil_athlete(conn)
+class WorkoutGarminInput(BaseModel):
+    seance: dict
 
 
-@app.put("/api/profil")
-def maj_profil_athlete(req: ProfilAthleteRequest) -> dict:
-    """Met à jour les seuils physiologiques de l'athlète dans SQLite."""
-    try:
-        with get_connection() as conn:
-            profil = sauvegarder_profil_athlete(conn, req.model_dump())
-        return {"status": "ok", "profil": profil}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-
-@app.post("/api/musculation")
-def creer_seance_musculation(req: MusculationRequest) -> dict:
-    """Enregistre une nouvelle séance de musculation structurée uniquement en local."""
-    with get_connection() as conn:
-        act_id = ajouter_seance_musculation(conn, req.model_dump())
-    return {"status": "ok", "activity_id": act_id}
-
-
-@app.put("/api/musculation/{activity_id}")
-def update_seance_musculation(activity_id: str, req: MusculationRequest) -> dict:
-    """Met à jour une séance de musculation existante dans la base locale."""
-    with get_connection() as conn:
-        modifiee = modifier_seance_musculation(conn, activity_id, req.model_dump())
-    if not modifiee:
-        raise HTTPException(status_code=404, detail="Séance de musculation introuvable.")
-    return {"status": "ok", "activity_id": activity_id}
-
-
-@app.post("/api/sync-garmin")
-def sync_garmin() -> dict:
-    """Synchronise les nouvelles séances Garmin avec l'intégralité de leur télémétrie."""
-    try:
-        garmin = connecter_garmin()
-        activities = garmin.get_activities(0, 15)
-    except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Erreur connexion Garmin : {e}")
-
-    nouvelles = 0
-    dates_physio = set()
-    with get_connection() as conn:
-        for act in activities:
-            act_id = str(act["activityId"])
-            if activite_existe(conn, act_id):
-                continue
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] Extraction complète séance {act_id}...", flush=True)
-            data_complete = collecter_telemetrie_activite(garmin, act_id, act)
-            sauvegarder_activite(conn, act_id, data_complete)
-            dates_physio.add(data_complete["date_act"])
-            nouvelles += 1
-
-    synchroniser_etat_physiologique(garmin, dates_physio)
-    with get_connection() as conn:
-        profil = get_profil_athlete(conn)
-        if profil.get("z2_auto"):
-            nouveau_z2 = calculer_z2_automatique(conn)["plafond_z2_bpm"]
-            if nouveau_z2 != profil["plafond_z2_bpm"]:
-                conn.execute(
-                    "UPDATE profil_athlete SET plafond_z2_bpm = ?, date_maj = ? WHERE id = 1",
-                    (nouveau_z2, datetime.now().strftime("%Y-%m-%d %H:%M")),
-                )
-                recalculer_temps_z2_activites(conn, nouveau_z2)
-    return {"status": "ok", "nouvelles_seances": nouvelles}
-
-
-@app.post("/api/enrichir-activites")
-def enrichir_activites() -> dict:
-    """Retélécharge toute la télémétrie précise pour les séances Garmin déjà présentes en base."""
-    try:
-        garmin = connecter_garmin()
-        activities = garmin.get_activities(0, 20)
-        map_resumes = {str(a["activityId"]): a for a in activities}
-    except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Erreur connexion Garmin : {e}")
-
-    mises_a_jour = 0
-    dates_physio = set()
-    with get_connection() as conn:
-        for act_id, date_act, sport in get_activites_a_enrichir(conn, limit=20):
-            if act_id.startswith("manual_"):
-                continue
-            resume = map_resumes.get(act_id, {"startTimeLocal": date_act, "activityType": {"typeKey": sport}})
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] Enrichissement séance {act_id}...", flush=True)
-            data_complete = collecter_telemetrie_activite(garmin, act_id, resume)
-            sauvegarder_activite(conn, act_id, data_complete)
-            dates_physio.add(data_complete["date_act"])
-            mises_a_jour += 1
-
-    synchroniser_etat_physiologique(garmin, dates_physio)
-    return {"status": "ok", "seances_enrichies": mises_a_jour}
-
-
-@app.post("/api/generer-training")
-def generer_training() -> dict:
-    """Génère le bilan (planning Excel actif en SQLite, profil, découplage, ACWR, macro 8 sem, EF) via Gemini."""
-    with get_connection() as conn:
-        profil_athlete = get_profil_athlete(conn)
-        donnees_semaine, recuperation_semaine = get_donnees_semaine_coach(conn)
-        historique_plans = get_historique_plans_coach(conn, limit=3)
-        analyses_macro = get_analyses_macro_8_semaines(conn)
-        planning_excel = get_contexte_macro_planning(conn)
-
-    if not donnees_semaine:
-        raise HTTPException(status_code=400, detail="Aucune séance dans ironman.db : clique d'abord sur « Sync Garmin ».")
-
-    try:
-        json_valide = generer_plan_ia(
-            donnees_semaine,
-            recuperation_semaine,
-            historique_plans,
-            analyses_macro,
-            profil_athlete,
-            planning_excel,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Erreur API Gemini : {e}")
-
-    with get_connection() as conn:
-        sauvegarder_rapport_coach(conn, json_valide)
-
-    return {"status": "ok"}
-
-
-@app.post("/api/envoyer-workout-garmin")
-def envoyer_workout_garmin(req: WorkoutGarminRequest) -> dict:
-    """Envoie une séance structurée sur Garmin Connect et la planifie sur le calendrier."""
-    try:
-        return envoyer_et_planifier_workout(req.seance)
-    except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Erreur envoi Garmin : {e}")
-
-
-@app.get("/api/activite/{activity_id}")
-def get_activite_detail(activity_id: str) -> dict:
-    """Retourne toute la télémétrie stockée et le découplage aérobie isolé pour une séance."""
-    with get_connection() as conn:
-        detail = get_activite_par_id(conn, activity_id)
-    if not detail:
-        raise HTTPException(status_code=404, detail="Séance introuvable.")
-    return detail
-
-
-@app.delete("/api/activite/{activity_id}")
-def delete_activite(activity_id: str) -> dict:
-    """Supprime une séance enregistrée de la base locale."""
-    with get_connection() as conn:
-        supprimee = supprimer_activite(conn, activity_id)
-    if not supprimee:
-        raise HTTPException(status_code=404, detail="Séance introuvable.")
-    return {"status": "ok", "activity_id": activity_id}
-
-
-@app.post("/api/activite/{activity_id}/restaurer")
-def restore_activite(activity_id: str) -> dict:
-    """Retire une séance des ignorées et la réimporte immédiatement depuis Garmin."""
-    with get_connection() as conn:
-        date_sauvegardee, sport_sauvegarde = restaurer_activite(conn, activity_id)
-
-    try:
-        garmin = connecter_garmin()
-        full_act = garmin.get_activity(activity_id)
-        summary = full_act.get("summaryDTO", {}) if isinstance(full_act, dict) else {}
-        act_type = (
-            (full_act.get("activityTypeDTO") or full_act.get("activityType"))
-            if isinstance(full_act, dict)
-            else None
-        ) or {}
-        if not act_type.get("typeKey") and sport_sauvegarde:
-            act_type = {"typeKey": sport_sauvegarde}
-
-        resume = {
-            "activityName": full_act.get("activityName") if isinstance(full_act, dict) else None,
-            "activityType": act_type,
-            "startTimeLocal": (
-                (full_act.get("startTimeLocal") if isinstance(full_act, dict) else None)
-                or summary.get("startTimeLocal")
-                or date_sauvegardee
-                or ""
-            ),
-        }
-        data_complete = collecter_telemetrie_activite(garmin, activity_id, resume)
-        with get_connection() as conn:
-            sauvegarder_activite(conn, activity_id, data_complete)
-    except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(
-            status_code=500,
-            detail=f"Séance débloquée, mais erreur lors du réimport Garmin : {e}",
-        )
-
-    return {"status": "ok", "activity_id": activity_id}
-
-
-@app.post("/api/importer-planning-excel")
-async def importer_planning_excel_route(file: UploadFile = File(...)):
-    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm", ".xls")):
-        raise HTTPException(status_code=400, detail="Format invalide : sélectionne un fichier .xlsx, .xlsm ou .xls")
-    contenu = await file.read()
-    try:
-        payload = importer_fichier_excel(contenu, file.filename)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Erreur lecture Excel : {exc}")
-
-    sc = payload["semaine_a_planifier"]
-    return {
-        "message": f"Planning « {file.filename} » importé en base ({len(payload['semaines'])} sem. • Cap : {sc['semaine_code']}, {sc['volume_total_min']} min).",
-        "planning_excel": payload,
-    }
-
-
-class SeanceExcelPatchRequest(BaseModel):
+class SeanceExcelPatchInput(BaseModel):
     statut_excel: str | None = None
     rpe_reel: str | None = None
     notes: str | None = None
 
 
-@app.get("/api/planning-excel")
-def get_planning_excel_complet() -> dict:
-    """Retourne l'intégralité du classeur Excel importé (hebdo, quotidien, repères, règles, feuilles brutes)."""
-    return charger_planning_excel()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    os.makedirs("static", exist_ok=True)
+    yield
 
 
-@app.patch("/api/planning-excel/seance/{seance_id}")
-def patch_seance_planning_excel(seance_id: int, req: SeanceExcelPatchRequest) -> dict:
-    """Met à jour le statut, le RPE réel ou les notes d'une séance du planning Excel."""
+app = FastAPI(title="Ironman AI Coach", lifespan=lifespan)
+os.makedirs("static", exist_ok=True)
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+def _sync_garmin_sync() -> int:
+    if not GARMIN_EMAIL or not GARMIN_PASSWORD:
+        raise ValueError("Identifiants Garmin manquants dans .env")
+
+    client = connecter_garmin()
+
+    date_debut = (datetime.now() - timedelta(days=JOURS_SYNCHRO)).strftime("%Y-%m-%d")
+    date_fin = datetime.now().strftime("%Y-%m-%d")
+    activites = client.get_activities_by_date(date_debut, date_fin) or []
+
+    dates_activites = {
+        str(act.get("startTimeLocal") or "")[:10]
+        for act in activites
+        if act.get("startTimeLocal")
+    }
+    synchroniser_etat_physiologique(client, dates_activites)
+
     with get_connection() as conn:
-        ok = maj_seance_excel(conn, seance_id, req.statut_excel, req.rpe_reel, req.notes)
-    if not ok:
-        raise HTTPException(status_code=404, detail="Séance Excel introuvable.")
-    return {"status": "ok", "id": seance_id, "planning_excel": charger_planning_excel()}
+        profil = get_profil_athlete(conn)
+        plafond_z2 = profil["plafond_z2_bpm"]
+
+        if profil.get("z2_auto"):
+            est_z2 = calculer_z2_automatique(conn)
+            if est_z2["plafond_z2_bpm"] != plafond_z2:
+                plafond_z2 = est_z2["plafond_z2_bpm"]
+                conn.execute(
+                    "UPDATE profil_athlete SET plafond_z2_bpm = ?, date_maj = ? WHERE id = 1",
+                    (plafond_z2, datetime.now().strftime("%Y-%m-%d %H:%M")),
+                )
+                recalculer_temps_z2_activites(conn, plafond_z2)
+                profil = get_profil_athlete(conn)
+
+        nouvelles = 0
+        for act in activites:
+            act_id = str(act["activityId"])
+            if activite_existe(conn, act_id):
+                continue
+
+            seance_data = collecter_telemetrie_activite(client, act_id, act, profil=profil)
+            sauvegarder_activite(conn, act_id, seance_data)
+            nouvelles += 1
+
+    return nouvelles
+
+
+def _enrichir_activites_sync() -> int:
+    if not GARMIN_EMAIL or not GARMIN_PASSWORD:
+        raise ValueError("Identifiants Garmin manquants dans .env")
+
+    client = connecter_garmin()
+    with get_connection() as conn:
+        profil = get_profil_athlete(conn)
+        a_enrichir = get_activites_a_enrichir(conn, limit=20)
+        enrichies = 0
+
+        for act_id, date_act, sport in a_enrichir:
+            if str(act_id).startswith("manual_"):
+                continue
+            try:
+                summary = client.get_activity(act_id) or {}
+                resume_fallback = {
+                    "activityId": act_id,
+                    "activityName": summary.get("activityName", sport),
+                    "startTimeLocal": summary.get("startTimeLocal", f"{date_act} 08:00:00"),
+                    "activityType": summary.get("activityType", {"typeKey": sport}),
+                    "sport": sport,
+                }
+                seance_data = collecter_telemetrie_activite(
+                    client, str(act_id), resume_fallback, profil=profil
+                )
+                sauvegarder_activite(conn, str(act_id), seance_data)
+                enrichies += 1
+            except Exception as e:
+                print(f"Impossible d'enrichir l'activité {act_id}: {e}")
+
+    return enrichies
+
+
+def _generer_training_sync() -> dict:
+    with get_connection() as conn:
+        profil_athlete = get_profil_athlete(conn)
+        profil_entrainement = get_profil_entrainement_actif(conn)
+        donnees_semaine, recuperation_semaine = get_donnees_semaine_coach(conn)
+        historique_plans = get_historique_plans_coach(conn, limit=3)
+        analyses_macro = get_analyses_macro_8_semaines(conn)
+        planning_excel = get_contexte_macro_planning(conn)
+
+    if not donnees_semaine and not recuperation_semaine:
+        raise ValueError("Aucune donnée disponible. Synchronise Garmin ou ajoute une séance de musculation d'abord.")
+
+    json_valide = generer_plan_ia(
+        donnees_semaine=donnees_semaine,
+        recuperation_semaine=recuperation_semaine,
+        historique_plans=historique_plans,
+        analyses_macro=analyses_macro,
+        profil_athlete=profil_athlete,
+        planning_excel=planning_excel,
+        profil_entrainement=profil_entrainement,
+    )
+    with get_connection() as conn:
+        sauvegarder_rapport_coach(conn, json_valide)
+
+    return json.loads(json_valide)
+
+
+def _envoyer_workout_sync(seance: dict) -> dict:
+    if not GARMIN_EMAIL or not GARMIN_PASSWORD:
+        raise ValueError("Identifiants Garmin manquants dans .env")
+    return envoyer_et_planifier_workout(seance)
+
+
+def _restaurer_activite_sync(activity_id: str) -> None:
+    if not GARMIN_EMAIL or not GARMIN_PASSWORD:
+        raise ValueError("Identifiants Garmin manquants dans .env")
+
+    client = connecter_garmin()
+    with get_connection() as conn:
+        profil = get_profil_athlete(conn)
+        date_prec, sport_prec = restaurer_activite(conn, activity_id)
+        summary = client.get_activity(activity_id) or {}
+        resume_fallback = {
+            "activityId": activity_id,
+            "activityName": summary.get("activityName", "Séance restaurée"),
+            "startTimeLocal": summary.get(
+                "startTimeLocal",
+                f"{date_prec or datetime.now().strftime('%Y-%m-%d')} 08:00:00",
+            ),
+            "activityType": summary.get("activityType", {"typeKey": sport_prec or "running"}),
+            "sport": sport_prec or "running",
+        }
+
+        seance_data = collecter_telemetrie_activite(
+            client, str(activity_id), resume_fallback, profil=profil
+        )
+        sauvegarder_activite(conn, str(activity_id), seance_data)
+
+
+@app.get("/")
+def lire_interface():
+    return FileResponse("static/index.html")
 
 
 @app.get("/api/dashboard")
-def get_dashboard_data() -> dict:
-    """Retourne les 15 dernières séances, le profil athlète, l'état physio, la vue macro et le rapport IA."""
+def obtenir_dashboard():
     with get_connection() as conn:
         acts, rapport, physio = get_donnees_dashboard(conn)
         ignorees = get_activites_ignorees(conn)
         macro = get_analyses_macro_8_semaines(conn)
         profil = get_profil_athlete(conn)
+        profil_entrainement_actif = get_profil_entrainement_actif(conn)
+        profils_entrainement = lister_profils_entrainement(conn)
 
-    rapport_formate = None
+    planning_excel = charger_planning_excel()
+
+    rapport_data = None
     if rapport:
-        date_gen_str, contenu_str = rapport[0], rapport[1]
+        date_gen_str, contenu_str = rapport
         try:
             date_ref = datetime.strptime(date_gen_str[:10], "%Y-%m-%d").date()
         except Exception:
             date_ref = datetime.now().date()
 
-        lundi_sem = obtenir_lundi_semaine(date_ref)
-        dimanche_sem = lundi_sem + timedelta(days=6)
-        num_semaine = lundi_sem.isocalendar()[1]
+        lundi_cible = obtenir_lundi_semaine(date_ref)
+        dimanche_cible = lundi_cible + timedelta(days=6)
+        numero_semaine = lundi_cible.isocalendar()[1]
+        periode_semaine = f"{lundi_cible.strftime('%d/%m')} au {dimanche_cible.strftime('%d/%m/%Y')}"
 
-        plan_dict = json.loads(contenu_str)
-        for seance in plan_dict.get("programme_semaine_suivante", []):
-            d_iso = calculer_date_seance(seance.get("jour", ""), date_ref)
-            seance["date_iso"] = d_iso
-            seance["date_fr"] = datetime.strptime(d_iso, "%Y-%m-%d").strftime("%d/%m")
+        try:
+            plan_obj = json.loads(contenu_str)
+            for s in plan_obj.get("programme_semaine_suivante", []):
+                date_iso_str = calculer_date_seance(s.get("jour", ""), date_ref)
+                dt_seance = datetime.strptime(date_iso_str, "%Y-%m-%d").date()
+                s["date_iso"] = date_iso_str
+                s["date_fr"] = dt_seance.strftime("%d/%m")
+            contenu_enrichi = json.dumps(plan_obj, ensure_ascii=False)
+        except Exception:
+            contenu_enrichi = contenu_str
 
-        rapport_formate = {
+        rapport_data = {
             "date": date_gen_str,
-            "numero_semaine": num_semaine,
-            "periode_semaine": f"{lundi_sem.strftime('%d/%m')} au {dimanche_sem.strftime('%d/%m/%Y')}",
-            "contenu": json.dumps(plan_dict, ensure_ascii=False),
+            "numero_semaine": numero_semaine,
+            "periode_semaine": periode_semaine,
+            "contenu": contenu_enrichi,
         }
 
     return {
+        "profil": profil,
+        "profil_entrainement": profil_entrainement_actif,
+        "profils_entrainement": profils_entrainement,
         "activites": acts,
-        "rapport": rapport_formate,
+        "rapport": rapport_data,
         "physio": physio,
         "ignorees": ignorees,
         "macro": macro,
-        "profil": profil,
-        "planning_excel": charger_planning_excel(),
+        "planning_excel": planning_excel,
     }
 
 
-@app.get("/")
-def dashboard():
-    """Sert l'interface web locale."""
-    index_path = os.path.join("static", "index.html")
-    if not os.path.exists(index_path):
-        return HTMLResponse("<h1>Fichier static/index.html manquant.</h1>", status_code=404)
-    return FileResponse(index_path)
+# ==============================================================================
+# ROUTES PROFILS D'ENTRAÎNEMENT & OBJECTIFS (MULTI-PROFILS COMMUTABLES)
+# ==============================================================================
+
+@app.get("/api/profils")
+def api_lister_profils():
+    with get_connection() as conn:
+        profils = lister_profils_entrainement(conn)
+        actif = get_profil_entrainement_actif(conn)
+    return {"profils": profils, "profil_actif": actif}
 
 
-init_db()
+@app.post("/api/profils")
+def api_creer_profil(payload: ProfilEntrainementInput):
+    try:
+        with get_connection() as conn:
+            data = payload.model_dump()
+            activer = bool(data.pop("activer", True))
+            cree = creer_profil_entrainement(conn, data, activer=activer)
+            profils = lister_profils_entrainement(conn)
+            actif = get_profil_entrainement_actif(conn)
+        return {
+            "status": "ok",
+            "profil": cree,
+            "profil_actif": actif,
+            "profils": profils,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)
+
+@app.put("/api/profils/{profil_id}")
+def api_modifier_profil(profil_id: int, payload: ProfilEntrainementInput):
+    try:
+        with get_connection() as conn:
+            data = payload.model_dump()
+            data["est_actif"] = bool(data.pop("activer", False))
+            modifie = modifier_profil_entrainement(conn, profil_id, data)
+            if not modifie:
+                raise HTTPException(status_code=404, detail="Profil d'entraînement introuvable.")
+            profils = lister_profils_entrainement(conn)
+            actif = get_profil_entrainement_actif(conn)
+        return {
+            "status": "ok",
+            "profil": modifie,
+            "profil_actif": actif,
+            "profils": profils,
+        }
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/profils/{profil_id}")
+def api_supprimer_profil(profil_id: int):
+    try:
+        with get_connection() as conn:
+            supprime = supprimer_profil_entrainement(conn, profil_id)
+            if not supprime:
+                raise HTTPException(status_code=404, detail="Profil d'entraînement introuvable.")
+            profils = lister_profils_entrainement(conn)
+            actif = get_profil_entrainement_actif(conn)
+        return {
+            "status": "ok",
+            "profil_actif": actif,
+            "profils": profils,
+        }
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/profils/{profil_id}/activer")
+def api_activer_profil(profil_id: int):
+    try:
+        with get_connection() as conn:
+            active = activer_profil_entrainement(conn, profil_id)
+            if not active:
+                raise HTTPException(status_code=404, detail="Profil d'entraînement introuvable.")
+            profils = lister_profils_entrainement(conn)
+        return {
+            "status": "ok",
+            "profil_actif": active,
+            "profils": profils,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==============================================================================
+# ROUTES PROFIL PHYSIOLOGIQUE (SEUILS & ZONES)
+# ==============================================================================
+
+@app.get("/api/profil")
+def lire_profil():
+    with get_connection() as conn:
+        return get_profil_athlete(conn)
+
+
+@app.put("/api/profil")
+def mettre_a_jour_profil(payload: ProfilAthleteInput):
+    try:
+        with get_connection() as conn:
+            profil = sauvegarder_profil_athlete(conn, payload.model_dump())
+        return {"status": "ok", "profil": profil}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/profil/recalculer-z2-auto")
+def recalculer_z2_auto_endpoint():
+    try:
+        with get_connection() as conn:
+            estimation = calculer_z2_automatique(conn)
+            nouveau_z2 = estimation["plafond_z2_bpm"]
+            conn.execute(
+                "UPDATE profil_athlete SET plafond_z2_bpm = ?, z2_auto = 1, date_maj = ? WHERE id = 1",
+                (nouveau_z2, datetime.now().strftime("%Y-%m-%d %H:%M")),
+            )
+            nb_acts = recalculer_temps_z2_activites(conn, nouveau_z2)
+            profil = get_profil_athlete(conn)
+        return {
+            "status": "ok",
+            "calcul": estimation,
+            "seances_recalculees": nb_acts,
+            "profil": profil,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==============================================================================
+# ROUTES MUSCULATION, GARMIN & COACH IA
+# ==============================================================================
+
+@app.post("/api/musculation")
+def enregistrer_musculation(seance: SeanceMuscuInput):
+    try:
+        with get_connection() as conn:
+            act_id = ajouter_seance_musculation(conn, seance.model_dump())
+        return {"status": "ok", "activity_id": act_id}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/api/musculation/{activity_id}")
+def editer_musculation(activity_id: str, seance: SeanceMuscuInput):
+    if not activity_id.startswith("manual_"):
+        raise HTTPException(status_code=400, detail="Seules les séances manuelles locales sont modifiables.")
+    try:
+        with get_connection() as conn:
+            ok = modifier_seance_musculation(conn, activity_id, seance.model_dump())
+        if not ok:
+            raise HTTPException(status_code=404, detail="Séance de musculation introuvable.")
+        return {"status": "ok", "activity_id": activity_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/sync-garmin")
+async def synchroniser_garmin():
+    try:
+        nouvelles = await asyncio.to_thread(_sync_garmin_sync)
+        return {"status": "ok", "nouvelles_seances": nouvelles}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/enrichir-activites")
+async def enrichir_activites():
+    try:
+        enrichies = await asyncio.to_thread(_enrichir_activites_sync)
+        return {"status": "ok", "seances_enrichies": enrichies}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/generer-training")
+async def generer_training():
+    try:
+        plan = await asyncio.to_thread(_generer_training_sync)
+        return {"status": "ok", "plan": plan}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/envoyer-workout-garmin")
+async def envoyer_workout_garmin(payload: WorkoutGarminInput):
+    try:
+        res = await asyncio.to_thread(_envoyer_workout_sync, payload.seance)
+        return {
+            "status": "ok",
+            "workout_id": res.get("workout_id"),
+            "date_planifiee": res.get("date_planifiee"),
+            "nom_workout": res.get("nom_workout"),
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/activite/{activity_id}")
+def detail_activite(activity_id: str):
+    with get_connection() as conn:
+        data = get_activite_par_id(conn, activity_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="Séance introuvable")
+    return data
+
+
+@app.delete("/api/activite/{activity_id}")
+def effacer_activite(activity_id: str):
+    with get_connection() as conn:
+        ok = supprimer_activite(conn, activity_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Séance introuvable")
+    return {"status": "ok", "activity_id": activity_id}
+
+
+@app.post("/api/activite/{activity_id}/restaurer")
+async def restaurer_activite_endpoint(activity_id: str):
+    try:
+        await asyncio.to_thread(_restaurer_activite_sync, activity_id)
+        return {"status": "ok", "activity_id": activity_id}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==============================================================================
+# ROUTES EXCEL (IMPORT, SUIVI, EXPORT & TRAME DYNAMIQUE DEPUIS PROFIL ACTIF)
+# ==============================================================================
+
+@app.post("/api/importer-planning-excel")
+async def importer_planning_excel_endpoint(file: UploadFile = File(...)):
+    nom = file.filename or "planning.xlsx"
+    if not nom.lower().endswith((".xlsx", ".xlsm", ".xls")):
+        raise HTTPException(status_code=400, detail="Format invalide. Importe un fichier Excel (.xlsx).")
+
+    try:
+        contenu = await file.read()
+        resume = await asyncio.to_thread(importer_fichier_excel, contenu, nom)
+        return {
+            "status": "ok",
+            "message": f"Planning '{nom}' importé ({len(resume.get('semaines', []))} semaines, {len(resume.get('seances', []))} lignes).",
+            "planning_excel": resume,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur lecture Excel : {e}")
+
+
+@app.get("/api/export-planning-excel")
+def exporter_planning_excel_profil():
+    """Génère et télécharge un fichier .xlsx pré-structuré selon le profil d'entraînement actif."""
+    try:
+        with get_connection() as conn:
+            profil_entrainement = get_profil_entrainement_actif(conn)
+            profil_athlete = get_profil_athlete(conn)
+
+        xlsx_bytes, _ = generer_classeur_excel_profil(profil_entrainement, profil_athlete)
+        slug_nom = re.sub(r"[^a-zA-Z0-9_-]+", "_", profil_entrainement.get("nom_profil") or "Profil")
+        filename = f"Programme_{slug_nom}.xlsx"
+
+        return StreamingResponse(
+            io.BytesIO(xlsx_bytes),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur génération Excel : {e}")
+
+
+@app.post("/api/generer-planning-excel-profil")
+def generer_et_appliquer_trame_profil():
+    """Pré-structure et charge en base la trame Excel issue du profil d'entraînement actif."""
+    try:
+        with get_connection() as conn:
+            profil_entrainement = get_profil_entrainement_actif(conn)
+            profil_athlete = get_profil_athlete(conn)
+
+        resume = appliquer_trame_profil_en_base(profil_entrainement, profil_athlete)
+        return {
+            "status": "ok",
+            "message": (
+                f"Trame générée depuis « {profil_entrainement.get('nom_profil')} » "
+                f"({len(resume.get('semaines', []))} semaines)."
+            ),
+            "planning_excel": resume,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur génération trame : {e}")
+
+
+@app.get("/api/planning-excel")
+def lire_planning_excel():
+    return charger_planning_excel()
+
+
+@app.patch("/api/planning-excel/seance/{seance_id}")
+def patch_seance_excel(seance_id: int, payload: SeanceExcelPatchInput):
+    with get_connection() as conn:
+        ok = maj_seance_excel(
+            conn,
+            seance_id=seance_id,
+            statut_excel=payload.statut_excel,
+            rpe_reel=payload.rpe_reel,
+            notes=payload.notes,
+        )
+    if not ok:
+        raise HTTPException(status_code=404, detail="Séance Excel introuvable.")
+    return {"status": "ok", "planning_excel": charger_planning_excel()}

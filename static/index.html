@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#070b14" />
   <link rel="icon" href="data:," />
-  <title>Ironman AI Coach – Cockpit 2027</title>
+  <title>Triathlon & Endurance AI Coach – Cockpit</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
@@ -26,18 +26,23 @@
           IM
         </div>
         <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-base sm:text-lg font-bold text-white tracking-tight">Ironman AI Coach</h1>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-white tracking-tight">Endurance AI Coach</h1>
             <span id="countdown-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
-              8 Mai 2027
+              Chargement objectif...
             </span>
           </div>
-          <p class="text-xs text-slate-400 hidden sm:block">Télémétrie Garmin • Pilotage Zone 2 & Arbitrage Macro</p>
+          <p id="header-subtitle" class="text-xs text-slate-400 hidden sm:block">Télémétrie Garmin • Pilotage Zone 2 & Arbitrage Macro</p>
         </div>
       </div>
 
       <!-- Actions rapides -->
       <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="ouvrirModalObjectif()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 transition inline-flex items-center gap-1.5" title="Gérer les profils d'entraînement, objectifs, volumes et jours fixes">
+          <span>Profil & Objectifs</span>
+          <span id="header-profil-actif-label" class="text-[10px] px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 max-w-[130px] truncate">Actif</span>
+        </button>
+
         <button type="button" onclick="ouvrirModalProfil()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/30 transition">
           Seuils & Zones
         </button>
@@ -106,7 +111,7 @@
         <p class="text-[11px] text-slate-500 mt-0.5">Qualité nuit</p>
       </div>
 
-      <div onclick="changerOnglet('excel')" class="glass-card rounded-xl p-3.5 cursor-pointer hover:border-emerald-500/50 transition" title="Cliquer pour ouvrir la page complète du planning Excel importé">
+      <div onclick="changerOnglet('excel')" class="glass-card rounded-xl p-3.5 cursor-pointer hover:border-emerald-500/50 transition" title="Cliquer pour ouvrir la page complète du planning Excel">
         <div class="flex items-center justify-between">
           <span class="text-xs text-slate-400">Cap Macro Excel</span>
           <span id="excel-macro-badge" class="text-[10px] text-emerald-400 font-semibold">Ouvrir →</span>
@@ -199,14 +204,20 @@
         <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300 font-bold text-lg">
           XLS
         </div>
-        <h2 class="text-base sm:text-lg font-bold text-white">Aucun planning Excel importé</h2>
-        <p class="text-xs sm:text-sm text-slate-400 max-w-lg mx-auto">
-          Importe ton fichier <code class="text-emerald-300">.xlsx</code> pour consulter l'intégralité de ton programme quotidien, ta vue macro sur 31 semaines, tes repères chronométriques et tes protocoles nutritionnels.
+        <h2 class="text-base sm:text-lg font-bold text-white">Aucun planning Excel actif</h2>
+        <p id="excel-empty-objectif-hint" class="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto">
+          Importe un fichier <code class="text-emerald-300">.xlsx</code> existant ou génère automatiquement une trame pré-structurée depuis ton profil d'entraînement actif (quotas par sport, jours fixes et volume cible).
         </p>
-        <div>
+        <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <button type="button" onclick="genererTrameDepuisProfil(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition">
+            Générer trame depuis Profil actif
+          </button>
           <button type="button" onclick="document.getElementById('input-excel').click()" class="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
             Importer un fichier Excel (.xlsx)
           </button>
+          <a href="/api/export-planning-excel" class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 transition">
+            Télécharger modèle .xlsx
+          </a>
         </div>
       </div>
 
@@ -220,13 +231,20 @@
                 <h2 class="text-base sm:text-lg font-bold text-white">Programme Excel Complet</h2>
                 <span id="excel-page-filename" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"></span>
               </div>
-              <p id="excel-page-meta" class="text-xs text-slate-400 mt-1"></p>
+              <p id="excel-objectif-banner" class="text-xs font-medium text-cyan-300 mt-1"></p>
+              <p id="excel-page-meta" class="text-xs text-slate-400 mt-0.5"></p>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" onclick="allerSemaineCibleExcel()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
                 ★ Semaine cible
               </button>
+              <button type="button" onclick="genererTrameDepuisProfil(this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 transition" title="Régénérer la trame hebdomadaire et quotidienne depuis le profil actif">
+                Régénérer depuis Profil
+              </button>
+              <a href="/api/export-planning-excel" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 transition">
+                Exporter .xlsx
+              </a>
               <button type="button" onclick="document.getElementById('input-excel').click()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition">
                 Mettre à jour .xlsx
               </button>
@@ -244,7 +262,7 @@
               Planning Quotidien
             </button>
             <button id="excel-subbtn-hebdo" onclick="changerSousOngletExcel('hebdo')" class="excel-subbtn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition">
-              Vue Macro Hebdo (31 sem.)
+              Vue Macro Hebdo
             </button>
             <button id="excel-subbtn-reperes" onclick="changerSousOngletExcel('reperes')" class="excel-subbtn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition">
               Repères & Nutrition
@@ -257,14 +275,10 @@
           <span id="excel-sub-counter" class="text-xs text-slate-400"></span>
         </div>
 
-        <!-- =============================================================== -->
-        <!-- SOUS-VUE A : PLANNING QUOTIDIEN (TOUTES LES SÉANCES)            -->
-        <!-- =============================================================== -->
+        <!-- SOUS-VUE A : PLANNING QUOTIDIEN -->
         <div id="excel-subpanel-quotidien" class="space-y-4">
-          <!-- Barre de filtres & recherche -->
           <div class="glass-card rounded-xl p-3.5 sm:p-4 space-y-3">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 text-xs">
-              <!-- Sélecteur de semaine + flèches -->
               <div class="lg:col-span-4 flex items-center gap-1.5">
                 <button type="button" onclick="naviguerSemaineExcel(-1)" title="Semaine précédente" class="px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 font-bold">
                   ◀
@@ -277,7 +291,6 @@
                 </button>
               </div>
 
-              <!-- Filtre Discipline -->
               <div class="lg:col-span-2">
                 <select id="excel-filter-discipline" onchange="renderPlanningQuotidienExcel()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
                   <option value="all">Toutes disciplines</option>
@@ -289,14 +302,12 @@
                 </select>
               </div>
 
-              <!-- Filtre Phase -->
               <div class="lg:col-span-2">
                 <select id="excel-filter-phase" onchange="renderPlanningQuotidienExcel()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
                   <option value="all">Toutes phases</option>
                 </select>
               </div>
 
-              <!-- Filtre Statut -->
               <div class="lg:col-span-2">
                 <select id="excel-filter-statut" onchange="renderPlanningQuotidienExcel()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
                   <option value="all">Tous statuts</option>
@@ -307,372 +318,514 @@
                 </select>
               </div>
 
-              <!-- Mode d'affichage -->
               <div class="lg:col-span-2 flex bg-slate-950 p-0.5 rounded-lg border border-slate-700">
-                <button type="button" id="excel-view-grouped" onclick="changerModeVueQuotidien('grouped')" class="flex-1 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-white transition">
+                <button type="button" id="excel-view-grouped" onclick="changerModeVueQuotidien('grouped')" class="flex-1 py-1 rounded text-[11px] font-semibold bg-slate-800 text-white transition">
                   Par semaine
                 </button>
-                <button type="button" id="excel-view-flat" onclick="changerModeVueQuotidien('flat')" class="flex-1 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-white transition">
-                  Tableau plat
+                <button type="button" id="excel-view-flat" onclick="changerModeVueQuotidien('flat')" class="flex-1 py-1 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200 transition">
+                  Tableau brut
                 </button>
               </div>
             </div>
 
-            <!-- Recherche instantanée -->
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="relative flex-1 min-w-[220px]">
                 <input
                   type="text"
                   id="excel-search-input"
                   oninput="renderPlanningQuotidienExcel()"
-                  placeholder="Rechercher dans tout le programme (contenu, allure, Z2, gels, brick, 150 bpm, S26...)"
-                  class="w-full bg-slate-950 border border-slate-700 focus:border-emerald-500/60 focus:outline-none rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500"
+                  placeholder="Rechercher un mot-clé (ex: éducatifs, glucides, seuil, pull-buoy, sortie longue...)"
+                  class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500/50"
                 />
               </div>
-              <button type="button" onclick="reinitialiserFiltresExcel()" class="px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-700 transition">
-                Réinitialiser
+              <button type="button" onclick="reinitialiserFiltresExcel()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
+                Réinitialiser filtres
               </button>
             </div>
           </div>
 
-          <!-- Conteneur rendu des séances quotidiennes -->
           <div id="excel-quotidien-container" class="space-y-4"></div>
         </div>
 
-        <!-- =============================================================== -->
-        <!-- SOUS-VUE B : VUE MACRO HEBDOMADAIRE (31 SEMAINES)               -->
-        <!-- =============================================================== -->
-        <div id="excel-subpanel-hebdo" class="hidden glass-card rounded-xl p-4 sm:p-5 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="text-sm sm:text-base font-bold text-white">Planification Macro Hebdomadaire (S01 → S31)</h3>
-              <p class="text-xs text-slate-400">Clique sur une semaine pour afficher immédiatement le détail de ses 7 jours.</p>
-            </div>
-          </div>
-          <div class="overflow-x-auto">
+        <!-- SOUS-VUE B : VUE MACRO HEBDO -->
+        <div id="excel-subpanel-hebdo" class="hidden">
+          <div class="glass-card rounded-xl p-4 sm:p-5 overflow-x-auto">
             <table class="w-full text-left text-xs">
               <thead>
                 <tr class="border-b border-slate-800 text-slate-400 uppercase tracking-wider">
                   <th class="py-2.5 pr-3">Sem.</th>
-                  <th class="py-2.5 pr-3">Période</th>
+                  <th class="py-2.5 pr-3">Dates</th>
                   <th class="py-2.5 pr-3">Phase</th>
                   <th class="py-2.5 pr-3">Volume Total</th>
-                  <th class="py-2.5 pr-3 text-emerald-400">Nat.</th>
-                  <th class="py-2.5 pr-3 text-amber-400">Vélo</th>
-                  <th class="py-2.5 pr-3 text-sky-400">CAP</th>
-                  <th class="py-2.5 pr-3 text-purple-400">Muscu</th>
+                  <th class="py-2.5 pr-3">Natation</th>
+                  <th class="py-2.5 pr-3">Vélo</th>
+                  <th class="py-2.5 pr-3">CAP</th>
+                  <th class="py-2.5 pr-3">Renfo</th>
                   <th class="py-2.5 pr-3">Séances</th>
-                  <th class="py-2.5">Consignes clés</th>
+                  <th class="py-2.5">Focus & Consignes Clés</th>
                 </tr>
               </thead>
-              <tbody id="excel-hebdo-table-body" class="divide-y divide-slate-800/60"></tbody>
+              <tbody id="excel-hebdo-table-body" class="divide-y divide-slate-800/70"></tbody>
             </table>
           </div>
         </div>
 
-        <!-- =============================================================== -->
-        <!-- SOUS-VUE C : REPÈRES PHYSIOLOGIQUES & NUTRITION                 -->
-        <!-- =============================================================== -->
+        <!-- SOUS-VUE C : REPÈRES & NUTRITION -->
         <div id="excel-subpanel-reperes" class="hidden space-y-5"></div>
 
-        <!-- =============================================================== -->
-        <!-- SOUS-VUE D : GUIDE "À LIRE" & EXPLORATEUR D'ONGLETS BRUTS       -->
-        <!-- =============================================================== -->
+        <!-- SOUS-VUE D : À LIRE & ONGLETS BRUTS -->
         <div id="excel-subpanel-regles" class="hidden space-y-5">
-          <!-- Cartes règles "À lire" -->
-          <div id="excel-alire-container" class="space-y-3"></div>
+          <div id="excel-alire-container" class="space-y-4"></div>
 
-          <!-- Explorateur brut de n'importe quel onglet Excel -->
           <div class="glass-card rounded-xl p-4 sm:p-5 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div>
-                <h3 class="text-sm sm:text-base font-bold text-white">Explorateur d'onglets bruts du classeur</h3>
-                <p class="text-xs text-slate-400">Visualisation cellule par cellule de chaque feuille du fichier Excel importé.</p>
+                <h3 class="text-sm font-bold text-white">Explorateur intégral des onglets du classeur</h3>
+                <p class="text-xs text-slate-400">Visualisation fidèle de chaque feuille du fichier Excel</p>
               </div>
               <div id="excel-raw-sheet-tabs" class="flex flex-wrap gap-1.5"></div>
             </div>
-            <div id="excel-raw-sheet-table" class="overflow-x-auto max-h-[65vh]"></div>
+            <div id="excel-raw-sheet-table" class="overflow-x-auto max-h-[620px]"></div>
           </div>
         </div>
       </div>
     </section>
 
     <!-- ===================================================================== -->
-    <!-- ONGLET 3 : ANALYSES & TENDANCES MACRO                                 -->
+    <!-- ONGLET 3 : ANALYSES & TENDANCES                                       -->
     <!-- ===================================================================== -->
     <section id="tab-panel-charts" class="hidden space-y-5">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <!-- Graphique Volume & Charge 8 Semaines -->
-        <div class="glass-card rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="glass-card rounded-xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h2 class="text-sm sm:text-base font-bold text-white">Volume & Charge (8 semaines)</h2>
-              <p class="text-xs text-slate-400">Cycles 3 sem. charge + 1 sem. assimilation</p>
+              <h2 class="text-base font-bold text-white">Volume & Charge Hebdomadaire (8 sem.)</h2>
+              <p class="text-xs text-slate-400">Course (km), Vélo (h), Natation (km) & Charge Garmin</p>
             </div>
-            <span id="macro-volume-badge" class="text-xs bg-slate-950 border border-slate-800 px-2.5 py-1 rounded-lg text-slate-300">-</span>
+            <span id="macro-volume-badge" class="text-xs font-medium bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg text-slate-300">-</span>
           </div>
-          <canvas id="macroVolumeChart" height="160"></canvas>
+          <canvas id="macroVolumeChart" height="125"></canvas>
         </div>
 
-        <!-- Graphique Facteur d'Efficacité Zone 2 -->
-        <div class="glass-card rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="glass-card rounded-xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h2 class="text-sm sm:text-base font-bold text-white">Facteur d'Efficacité Aérobie (EF) – Zone 2</h2>
+              <h2 class="text-base font-bold text-white">Efficiency Factor (EF) en Zone 2 Pure</h2>
               <p id="ef-subtitle" class="text-xs text-slate-400">Segments Z2 : Vitesse/FC (CAP) & Puissance/FC (Vélo)</p>
             </div>
             <div id="ef-badges" class="flex flex-wrap gap-1.5 text-xs"></div>
           </div>
-          <canvas id="efChart" height="160"></canvas>
-          <p id="ef-empty-msg" class="hidden text-xs text-slate-500 italic text-center py-8">
-            Aucune sortie Zone 2 (≥ 20 min) enregistrée sur les 8 dernières semaines.
+          <canvas id="efChart" height="125"></canvas>
+          <p id="ef-empty-msg" class="hidden text-xs text-slate-500 text-center py-10">
+            Pas encore assez de sorties aérobies Z2 (≥ 15 min) pour tracer la tendance EF.
           </p>
         </div>
       </div>
 
-      <!-- Graphique Z2 vs >Plafond Z2 -->
-      <div class="glass-card rounded-xl p-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <h2 id="hr-chart-title" class="text-sm sm:text-base font-bold text-white">Répartition Cardiaque (Z2 vs > Z2)</h2>
-            <p class="text-xs text-slate-400">Contrôle de la polarisation sur les dernières séances enregistrées</p>
-          </div>
+      <div class="glass-card rounded-xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 id="hr-chart-title" class="text-base font-bold text-white">Répartition Cardiaque par Séance (Z2 vs &gt; Z2)</h2>
+          <span class="text-xs text-slate-400">15 dernières activités</span>
         </div>
-        <canvas id="hrChart" height="90"></canvas>
+        <canvas id="hrChart" height="80"></canvas>
       </div>
     </section>
 
     <!-- ===================================================================== -->
     <!-- ONGLET 4 : HISTORIQUE & MUSCULATION                                   -->
     <!-- ===================================================================== -->
-    <section id="tab-panel-history" class="hidden glass-card rounded-xl p-4 sm:p-5 space-y-4">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
-        <div>
-          <div class="flex items-center gap-2">
-            <h2 class="text-base sm:text-lg font-bold text-white">Journal des Séances</h2>
-            <span id="history-count-badge" class="text-xs bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full">0</span>
-          </div>
-          <p class="text-xs text-slate-400">Clique sur une ligne pour ouvrir l'inspecteur télémétrique complet</p>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <!-- Filtres par discipline -->
-          <div id="history-filters" class="flex flex-wrap gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
-            <button onclick="filtrerHistorique('all', this)" class="hist-filter-btn px-2.5 py-1 rounded-md font-semibold bg-slate-800 text-white">Toutes</button>
-            <button onclick="filtrerHistorique('run', this)" class="hist-filter-btn px-2.5 py-1 rounded-md font-medium text-slate-400 hover:text-white">Course</button>
-            <button onclick="filtrerHistorique('cycl', this)" class="hist-filter-btn px-2.5 py-1 rounded-md font-medium text-slate-400 hover:text-white">Vélo</button>
-            <button onclick="filtrerHistorique('swim', this)" class="hist-filter-btn px-2.5 py-1 rounded-md font-medium text-slate-400 hover:text-white">Natation</button>
-            <button onclick="filtrerHistorique('strength', this)" class="hist-filter-btn px-2.5 py-1 rounded-md font-medium text-slate-400 hover:text-white">Muscu</button>
+    <section id="tab-panel-history" class="hidden space-y-4">
+      <div class="glass-card rounded-xl p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-base font-bold text-white">Journal d'Activités</h2>
+            <span id="history-count-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">0</span>
           </div>
 
-          <button onclick="ouvrirModalMuscu()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 border border-purple-500/40 transition">
-            + Séance Muscu
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
+              <button onclick="filtrerHistorique('all', this)" class="hist-filter-btn px-2.5 py-1 rounded bg-slate-800 text-white font-semibold">Tout</button>
+              <button onclick="filtrerHistorique('run', this)" class="hist-filter-btn px-2.5 py-1 rounded text-slate-400 hover:text-slate-200">CAP</button>
+              <button onclick="filtrerHistorique('cycl', this)" class="hist-filter-btn px-2.5 py-1 rounded text-slate-400 hover:text-slate-200">Vélo</button>
+              <button onclick="filtrerHistorique('swim', this)" class="hist-filter-btn px-2.5 py-1 rounded text-slate-400 hover:text-slate-200">Natation</button>
+              <button onclick="filtrerHistorique('strength', this)" class="hist-filter-btn px-2.5 py-1 rounded text-slate-400 hover:text-slate-200">Muscu</button>
+            </div>
 
-          <button id="ignorees-btn" onclick="ouvrirModalCorbeille()" class="hidden px-2.5 py-1.5 rounded-lg text-xs text-slate-400 hover:text-slate-200 bg-slate-900 border border-slate-800 transition">
-            Corbeille (<span id="ignorees-count">0</span>)
-          </button>
+            <button id="ignorees-btn" onclick="ouvrirModalCorbeille()" class="hidden text-xs bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 px-3 py-1.5 rounded-lg transition">
+              Corbeille (<span id="ignorees-count">0</span>)
+            </button>
+          </div>
         </div>
-      </div>
 
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs sm:text-sm">
-          <thead>
-            <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase tracking-wider">
-              <th class="py-2.5 pr-3">Date</th>
-              <th class="py-2.5 pr-3">Discipline</th>
-              <th class="py-2.5 pr-3">Volume</th>
-              <th class="py-2.5 pr-3">FC Moy/Max</th>
-              <th id="th-z2-in" class="py-2.5 pr-3">≤ Z2</th>
-              <th id="th-z2-out" class="py-2.5 pr-3">> Z2</th>
-              <th class="py-2.5 pr-3">Découplage</th>
-              <th class="py-2.5 pr-3">Charge / NP</th>
-              <th class="py-2.5 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="activites-body" class="divide-y divide-slate-800/60"></tbody>
-        </table>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400 uppercase tracking-wider">
+                <th class="py-2.5 pr-3">Date</th>
+                <th class="py-2.5 pr-3">Discipline</th>
+                <th class="py-2.5 pr-3">Volume</th>
+                <th class="py-2.5 pr-3">FC Moy/Max</th>
+                <th id="th-z2-in" class="py-2.5 pr-3 text-emerald-400">Z2</th>
+                <th id="th-z2-out" class="py-2.5 pr-3 text-rose-400">&gt; Z2</th>
+                <th class="py-2.5 pr-3">Découplage</th>
+                <th class="py-2.5 pr-3">Charge / NP</th>
+                <th class="py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="activites-body" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
   </main>
 
   <!-- ======================================================================= -->
-  <!-- TIROIR LATÉRAL DROIT : INSPECTEUR DÉTAILLÉ D'UNE SÉANCE                 -->
+  <!-- MODALE PROFILS D'ENTRAÎNEMENT & OBJECTIFS (MULTI-PROFILS COMMUTABLES)   -->
   <!-- ======================================================================= -->
-  <div id="detail-drawer" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex justify-end" onclick="if(event.target===this) fermerDetailDrawer()">
-    <div class="w-full max-w-3xl bg-slate-950 border-l border-slate-800 h-full overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
-      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-4 sticky top-0 bg-slate-950/95 backdrop-blur z-10">
+  <div id="objectif-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
+      <!-- En-tête Modale -->
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3.5">
         <div>
-          <h2 id="detail-titre" class="text-lg font-bold text-sky-400">Détail de la séance</h2>
-          <p id="detail-sous-titre" class="text-xs text-slate-400 mt-0.5"></p>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-lg font-bold text-white">Profils d'Entraînement & Objectifs</h2>
+            <span id="objectif-modal-status-badge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">
+              Profil actif
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Paramètres injectés dynamiquement dans le Coach IA, l'en-tête et le pré-remplissage Excel.
+          </p>
         </div>
-        <div class="flex items-center gap-2">
-          <div id="detail-muscu-actions" class="hidden flex items-center gap-2"></div>
-          <button onclick="fermerDetailDrawer()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
-            Fermer ✕
-          </button>
-        </div>
-      </div>
-
-      <div id="detail-metrics-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
-
-      <!-- Détail structuré des exercices de musculation -->
-      <div id="detail-muscu-box" class="hidden bg-slate-900/90 border border-purple-500/30 rounded-xl p-3.5 space-y-2.5">
-        <h3 class="text-xs font-bold uppercase tracking-wider text-purple-300">Exercices & Séries</h3>
-        <div id="detail-muscu-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs"></div>
-      </div>
-
-      <!-- Courbe télémétrique -->
-      <div id="detail-chart-box" class="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5">
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Courbe télémétrique (FC / Puissance ou Vitesse / Altitude)</h3>
-        <canvas id="detailChart" height="120"></canvas>
-      </div>
-
-      <!-- Zones cardiaques -->
-      <div id="detail-zones" class="flex flex-wrap gap-2"></div>
-
-      <!-- Splits / Tours -->
-      <div id="detail-laps-box" class="overflow-x-auto bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Découpage par Tour (Splits)</h3>
-        <table class="w-full text-left text-xs">
-          <thead>
-            <tr class="border-b border-slate-800 text-slate-400">
-              <th class="py-2 pr-3">Tour</th>
-              <th class="py-2 pr-3">Type</th>
-              <th class="py-2 pr-3">Distance</th>
-              <th class="py-2 pr-3">Durée</th>
-              <th class="py-2 pr-3">Allure / Vit</th>
-              <th class="py-2 pr-3">FC Moy/Max</th>
-              <th class="py-2 pr-3">Puissance</th>
-              <th class="py-2 pr-3">Cadence</th>
-              <th class="py-2">Contact Sol</th>
-            </tr>
-          </thead>
-          <tbody id="detail-laps-body" class="divide-y divide-slate-800/60"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- ======================================================================= -->
-  <!-- MODALE PROFIL & SEUILS PHYSIOLOGIQUES                                   -->
-  <!-- ======================================================================= -->
-  <div id="profil-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4" onclick="if(event.target===this) fermerModalProfil()">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-        <div>
-          <h3 class="text-base sm:text-lg font-bold text-amber-400">Profil Athlète & Zones d'Entraînement</h3>
-          <p class="text-xs text-slate-400">Ces seuils calibrent automatiquement le calcul d'EF, le découplage et les consignes du coach IA.</p>
-        </div>
-        <button onclick="fermerModalProfil()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✕</button>
-      </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
-        <div>
-          <label class="block text-slate-400 mb-1">Poids (kg)</label>
-          <input type="number" step="0.1" min="35" max="200" id="profil-input-poids" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 font-semibold" />
-        </div>
-        <div>
-          <label class="block text-slate-400 mb-1">FTP Vélo (W)</label>
-          <input type="number" min="50" max="600" id="profil-input-ftp" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-amber-300 font-semibold" />
-        </div>
-        <div>
-          <label class="block text-slate-400 mb-1">Seuil CAP (/km)</label>
-          <input type="text" placeholder="4:45" id="profil-input-cap" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-sky-300 font-semibold" />
-        </div>
-        <div>
-          <label class="block text-slate-400 mb-1">CSS Nat (/100m)</label>
-          <input type="text" placeholder="1:45" id="profil-input-css" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-emerald-300 font-semibold" />
-        </div>
-        <div>
-          <label class="block text-slate-400 mb-1">Plafond Z2 (BPM)</label>
-          <input type="number" min="100" max="200" id="profil-input-z2" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-rose-300 font-semibold disabled:opacity-60" />
-        </div>
-        <div class="flex items-end">
-          <button type="button" onclick="enregistrerProfilAthlete(this)" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 rounded-lg text-xs font-bold transition">
-            Enregistrer
-          </button>
-        </div>
-      </div>
-
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-950/90 border border-rose-500/25 rounded-xl px-3.5 py-2.5 text-xs">
-        <div class="space-y-0.5">
-          <label class="inline-flex items-center gap-2 cursor-pointer text-slate-200 font-medium">
-            <input type="checkbox" id="profil-input-z2-auto" onchange="document.getElementById('profil-input-z2').disabled = this.checked" class="rounded border-slate-600 bg-slate-900 text-rose-500 focus:ring-rose-500" />
-            <span>Calcul & mise à jour Z2 auto</span>
-          </label>
-          <p id="profil-z2-auto-info" class="text-[11px] text-slate-400">-</p>
-        </div>
-        <button type="button" onclick="recalculerZ2AutoSite(this)" class="shrink-0 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 font-semibold transition">
-          Calculer & appliquer Z2
+        <button type="button" onclick="fermerModalObjectif()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">
+          Fermer ✕
         </button>
       </div>
 
-      <div id="profil-zones-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"></div>
+      <!-- Barre de sélection et commutation entre profils -->
+      <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+          <label for="objectif-select-profil" class="text-xs font-semibold text-slate-300 whitespace-nowrap">
+            Profil sélectionné :
+          </label>
+          <select id="objectif-select-profil" onchange="selectionnerProfilObjectifForm(this.value)" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-semibold text-white">
+          </select>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="objectif-btn-activer" onclick="activerProfilObjectifSelectionne(this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 transition">
+            Activer ce profil
+          </button>
+          <button type="button" onclick="nouveauProfilObjectif()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 transition">
+            + Nouveau profil
+          </button>
+          <button type="button" id="objectif-btn-supprimer" onclick="supprimerProfilObjectifSelectionne(this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 transition">
+            Supprimer
+          </button>
+        </div>
+      </div>
+
+      <!-- Aperçu dynamique du compte à rebours et de la phase de périodisation -->
+      <div id="objectif-live-echeance" class="bg-gradient-to-r from-sky-950/60 to-indigo-950/50 border border-sky-500/30 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-semibold text-sky-300" id="objectif-live-echeance-texte">Calcul de l'échéance...</span>
+        <span class="px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-500/30 font-bold" id="objectif-live-phase-badge">Phase</span>
+      </div>
+
+      <!-- Formulaire complet structuré en 4 blocs -->
+      <div class="space-y-5 text-xs">
+
+        <!-- 1. Compétition & Objectifs -->
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400">1. Compétition & Objectifs</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label class="text-slate-400 block mb-1">Nom du profil *</label>
+              <input type="text" id="obj-input-nom-profil" placeholder="ex. Prépa Ironman Mai 2027" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-semibold" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Nom de la compétition</label>
+              <input type="text" id="obj-input-nom-competition" oninput="majApercuEcheanceObjectif()" placeholder="ex. Ironman 2027 / Semi-Marathon" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Date de la compétition</label>
+              <input type="date" id="obj-input-date-competition" onchange="majApercuEcheanceObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Format d'épreuve</label>
+              <select id="obj-input-format" onchange="toggleFormatPersonnalise()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100">
+                <option value="Ironman (3,8 / 180 / 42,2 km)">Ironman (3,8 / 180 / 42,2 km)</option>
+                <option value="Half Ironman / 70.3 (1,9 / 90 / 21,1 km)">Half Ironman / 70.3 (1,9 / 90 / 21,1 km)</option>
+                <option value="Triathlon Olympique (1,5 / 40 / 10 km)">Triathlon Olympique (1,5 / 40 / 10 km)</option>
+                <option value="Marathon (42,2 km)">Marathon (42,2 km)</option>
+                <option value="Semi-Marathon (21,1 km)">Semi-Marathon (21,1 km)</option>
+                <option value="Semaine allégée / Assimilation">Semaine allégée / Assimilation</option>
+                <option value="Personnalisé">Personnalisé</option>
+              </select>
+              <input type="text" id="obj-input-format-custom" placeholder="Précise le format personnalisé..." class="hidden mt-1.5 w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Objectif principal</label>
+              <input type="text" id="obj-input-objectif-principal" placeholder="ex. Finisher solide avec gestion cardiaque Z2 stricte" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Objectif chronométrique</label>
+              <input type="text" id="obj-input-objectif-chrono" placeholder="ex. Sub 12h00" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Volume & Quotas par activité -->
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-400">2. Volume & Quotas Hebdomadaires</h3>
+            <span id="obj-live-total-seances" class="text-[11px] font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
+              9 séances / semaine
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            <div>
+              <label class="text-slate-400 block mb-1">Natation / sem.</label>
+              <input type="number" id="obj-input-nb-nat" min="0" max="14" value="2" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-emerald-300 font-bold text-center" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Vélo / sem.</label>
+              <input type="number" id="obj-input-nb-velo" min="0" max="14" value="3" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-amber-300 font-bold text-center" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Course / sem.</label>
+              <input type="number" id="obj-input-nb-cap" min="0" max="14" value="3" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sky-300 font-bold text-center" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Renfo / sem.</label>
+              <input type="number" id="obj-input-nb-renfo" min="0" max="14" value="1" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-purple-300 font-bold text-center" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Volume cible (h)</label>
+              <input type="number" id="obj-input-vol-h" min="0.5" max="45" step="0.5" value="10.5" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-bold text-center" />
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Max SL Vélo (min)</label>
+              <input type="number" id="obj-input-max-velo" min="0" max="720" step="10" value="240" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-amber-200 font-semibold text-center" />
+              <span id="obj-live-max-velo-h" class="text-[10px] text-slate-400 block text-center mt-0.5">soit 4.0 h</span>
+            </div>
+            <div>
+              <label class="text-slate-400 block mb-1">Max SL CAP (km)</label>
+              <input type="number" id="obj-input-max-cap" min="0" max="100" step="0.5" value="24" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sky-200 font-semibold text-center" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Contraintes d'agenda & Matériel -->
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3.5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">3. Contraintes d'Agenda, Jours Fixes & Matériel</h3>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- Jours fixes par discipline -->
+            <div class="space-y-2 bg-slate-950/80 border border-slate-800 rounded-lg p-3">
+              <span class="text-[11px] font-semibold text-slate-300 block">Jours fixes imposés par discipline (cliquer pour activer/désactiver)</span>
+              <div id="obj-jours-fixes-container" class="space-y-2"></div>
+            </div>
+
+            <!-- Jours de repos & Règles d'agencement -->
+            <div class="space-y-3 bg-slate-950/80 border border-slate-800 rounded-lg p-3">
+              <div>
+                <span class="text-[11px] font-semibold text-rose-300 block mb-1.5">Jours de repos obligatoires (Off)</span>
+                <div id="obj-jours-repos-container" class="flex flex-wrap gap-1.5"></div>
+              </div>
+
+              <div class="border-t border-slate-800 pt-2.5 space-y-1.5">
+                <span class="text-[11px] font-semibold text-slate-300 block">Règles d'agencement hebdomadaire</span>
+                <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <input type="checkbox" class="obj-regle-cb accent-cyan-400" value="separer_sorties_longues_weekend" />
+                  <span>Séparer la sortie longue vélo et la sortie longue CAP le week-end</span>
+                </label>
+                <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <input type="checkbox" class="obj-regle-cb accent-cyan-400" value="pas_intense_veille_sortie_longue" />
+                  <span>Pas de séance intense la veille d'une sortie longue</span>
+                </label>
+                <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <input type="checkbox" class="obj-regle-cb accent-cyan-400" value="cap_en_kilometres" />
+                  <span>Toujours exprimer le volume CAP en kilomètres</span>
+                </label>
+                <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <input type="checkbox" class="obj-regle-cb accent-cyan-400" value="z2_strict_endurance" />
+                  <span>Endurance fondamentale strictement sous le plafond Z2</span>
+                </label>
+                <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <input type="checkbox" class="obj-regle-cb accent-cyan-400" value="pas_enchainement_nat_cap_intense" />
+                  <span>Éviter d'enchaîner natation intense et CAP intense le même jour</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="text-slate-400 block mb-1">Matériel & contraintes logistiques disponibles</label>
+            <input type="text" id="obj-input-materiel" placeholder="ex. Piscine 25 m, vélo indoor Body Bike (capteur puissance/cadence), route uniquement le week-end" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+          </div>
+        </div>
+
+        <!-- 4. Contexte libre pour le Coach IA -->
+        <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-purple-400">4. Contexte libre pour le Coach IA</h3>
+          <p class="text-[11px] text-slate-400">
+            Précautions articulaires/tendineuses, protocole nutritionnel à tester (glucides/heure, électrolytes), préférences de séances.
+          </p>
+          <textarea id="obj-input-consignes" rows="3" placeholder="ex. Vigilance tendon d'Achille gauche sur les côtes. Tester 70 g glucides/h + 600 mg sodium/h sur la sortie longue vélo." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 leading-relaxed"></textarea>
+        </div>
+
+      </div>
+
+      <!-- Pied de modale -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="genererTrameDepuisProfil(this)" class="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition">
+            Générer trame Excel depuis ce profil
+          </button>
+          <a href="/api/export-planning-excel" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+            Exporter .xlsx
+          </a>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="fermerModalObjectif()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">
+            Annuler
+          </button>
+          <button type="button" id="objectif-btn-save" onclick="enregistrerProfilObjectif(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition">
+            Enregistrer & Activer
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
   <!-- ======================================================================= -->
-  <!-- MODALE CONSTRUCTEUR MUSCULATION                                         -->
+  <!-- MODALE PROFIL ATHLÈTE & ZONES (SEUILS PHYSIOLOGIQUES)                   -->
   <!-- ======================================================================= -->
-  <div id="muscu-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4" onclick="if(event.target===this) fermerModalMuscu()">
-    <div class="bg-slate-900 border border-purple-500/40 rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
+  <div id="profil-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
-          <h3 id="muscu-panel-title" class="text-base sm:text-lg font-bold text-purple-300">Nouvelle séance de musculation</h3>
-          <p class="text-xs text-slate-400">Enregistré en local et intégré au calcul de charge fatigue du coach IA.</p>
+          <h2 class="text-lg font-bold text-white">Seuils Physiologiques & Zones</h2>
+          <p class="text-xs text-slate-400">Calcul déterministe des zones d'intensité et du plafond cardiaque Z2</p>
         </div>
-        <button type="button" onclick="fermerModalMuscu()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✕</button>
+        <button onclick="fermerModalProfil()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
       </div>
 
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
         <div>
-          <label class="block text-slate-400 mb-1">Date</label>
-          <input type="date" id="muscu-date" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100" />
+          <label class="text-slate-400 block mb-1">Poids (kg)</label>
+          <input type="number" id="profil-input-poids" step="0.1" min="35" max="200" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-semibold" />
         </div>
-        <div class="col-span-2">
-          <label class="block text-slate-400 mb-1">Focus séance</label>
-          <select id="muscu-groupe" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
+        <div>
+          <label class="text-slate-400 block mb-1">FTP Vélo (W)</label>
+          <input type="number" id="profil-input-ftp" step="1" min="50" max="600" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-amber-300 font-semibold" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Seuil CAP (/km)</label>
+          <input type="text" id="profil-input-cap" placeholder="4:45" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sky-300 font-semibold" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">CSS Nat (/100m)</label>
+          <input type="text" id="profil-input-css" placeholder="1:45" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-emerald-300 font-semibold" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Plafond Z2 (BPM)</label>
+          <input type="number" id="profil-input-z2" step="1" min="100" max="200" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-rose-300 font-semibold disabled:opacity-50" />
+        </div>
+      </div>
+
+      <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div class="space-y-1">
+          <label class="inline-flex items-center gap-2 font-semibold text-slate-200 cursor-pointer">
+            <input type="checkbox" id="profil-input-z2-auto" onchange="document.getElementById('profil-input-z2').disabled = this.checked" class="rounded bg-slate-900 border-slate-700 text-sky-500" />
+            <span>Calcul automatique de la Zone 2 sur le site (Karvonen 68 % FCR)</span>
+          </label>
+          <p id="profil-z2-auto-info" class="text-slate-400 pl-6">Calculé à partir de ta FC repos et FC max mesurées sur le site.</p>
+        </div>
+        <button type="button" onclick="recalculerZ2AutoSite(this)" class="bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 px-3 py-1.5 rounded-lg font-semibold transition whitespace-nowrap">
+          Recalculer maintenant
+        </button>
+      </div>
+
+      <div id="profil-zones-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs"></div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+        <button onclick="fermerModalProfil()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">Annuler</button>
+        <button onclick="enregistrerProfilAthlete(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
+          Enregistrer les seuils
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODALE MUSCULATION STRUCTURÉE                                           -->
+  <!-- ======================================================================= -->
+  <div id="muscu-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h2 id="muscu-panel-title" class="text-lg font-bold text-white">Nouvelle séance de musculation</h2>
+          <p class="text-xs text-slate-400">Enregistrée en local et transmise au Coach IA</p>
+        </div>
+        <button type="button" onclick="fermerModalMuscu()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+        <div>
+          <label class="text-slate-400 block mb-1">Date</label>
+          <input type="date" id="muscu-date" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
+        </div>
+        <div>
+          <label class="text-slate-400 block mb-1">Focus / Groupe</label>
+          <select id="muscu-groupe" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100">
             <option value="Full Body / Gainage Triathlon">Full Body / Gainage Triathlon</option>
-            <option value="Membres inférieurs (Force / Prévention)">Membres inférieurs (Force / Prévention)</option>
-            <option value="Haut du corps & Gainage">Haut du corps & Gainage</option>
-            <option value="Core / Mobilité">Core / Mobilité</option>
+            <option value="Jambes / Chaîne postérieure">Jambes / Chaîne postérieure</option>
+            <option value="Haut du corps / Gainage">Haut du corps / Gainage</option>
+            <option value="Core / Prévention blessures">Core / Prévention blessures</option>
           </select>
         </div>
         <div>
-          <label class="block text-slate-400 mb-1">Durée (min)</label>
-          <input type="number" id="muscu-duree" value="45" min="5" max="240" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100" />
+          <label class="text-slate-400 block mb-1">Durée (min)</label>
+          <input type="number" id="muscu-duree" value="45" min="5" max="240" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
         </div>
         <div>
-          <label class="block text-slate-400 mb-1">RPE (1–10)</label>
-          <select id="muscu-rpe" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
-            <option value="5">5 – Modéré</option>
-            <option value="6">6 – Moyen</option>
-            <option value="7" selected>7 – Soutenu</option>
-            <option value="8">8 – Difficile</option>
-            <option value="9">9 – Très dur</option>
-            <option value="10">10 – Maximal</option>
+          <label class="text-slate-400 block mb-1">Difficulté (RPE)</label>
+          <select id="muscu-rpe" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100">
+            <option value="5">5/10 - Modéré</option>
+            <option value="6">6/10 - Soutenu</option>
+            <option value="7" selected>7/10 - Difficile</option>
+            <option value="8">8/10 - Très difficile</option>
+            <option value="9">9/10 - Quasi maximal</option>
           </select>
         </div>
         <div>
-          <label class="block text-slate-400 mb-1">FC Moy / Max</label>
+          <label class="text-slate-400 block mb-1">FC Moy / Max</label>
           <div class="flex gap-1.5">
-            <input type="number" id="muscu-bpm-moy" placeholder="Moy" class="w-1/2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-100" />
-            <input type="number" id="muscu-bpm-max" placeholder="Max" class="w-1/2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-100" />
+            <input type="number" id="muscu-bpm-moy" placeholder="Moy" min="40" max="220" class="w-1/2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-2 text-slate-100" />
+            <input type="number" id="muscu-bpm-max" placeholder="Max" min="40" max="230" class="w-1/2 bg-slate-950 border border-slate-700 rounded-lg px-2 py-2 text-slate-100" />
           </div>
         </div>
       </div>
 
-      <div id="muscu-exercices-container" class="space-y-3"></div>
+      <div class="space-y-3 pt-1">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-300">Exercices & Séries</span>
+          <button type="button" onclick="ajouterExerciceMuscu()" class="bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 px-3 py-1 rounded-lg text-xs font-semibold transition">
+            + Ajouter un exercice
+          </button>
+        </div>
+        <div id="muscu-exercices-container" class="space-y-3"></div>
+      </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800">
-        <button type="button" onclick="ajouterExerciceMuscu()" class="bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 px-3.5 py-2 rounded-lg text-xs font-semibold transition">
-          + Ajouter un exercice
-        </button>
-        <div class="flex items-center gap-3">
-          <span id="muscu-recap-live" class="text-xs text-slate-400"></span>
-          <button type="button" id="muscu-submit-btn" onclick="enregistrerMusculation(this)" class="bg-purple-500 hover:bg-purple-400 text-white px-5 py-2 rounded-lg text-xs font-bold transition">
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+        <span id="muscu-recap-live" class="text-xs text-slate-400"></span>
+        <div class="flex gap-2">
+          <button type="button" onclick="fermerModalMuscu()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">Annuler</button>
+          <button type="button" id="muscu-submit-btn" onclick="enregistrerMusculation(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white transition">
             Enregistrer la séance
           </button>
         </div>
@@ -681,22 +834,22 @@
   </div>
 
   <!-- ======================================================================= -->
-  <!-- MODALE NOTE / RPE SÉANCE EXCEL                                          -->
+  <!-- MODALE SUIVI & NOTE SÉANCE EXCEL                                        -->
   <!-- ======================================================================= -->
-  <div id="excel-note-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4" onclick="if(event.target===this) fermerModalNoteExcel()">
-    <div class="bg-slate-900 border border-emerald-500/40 rounded-2xl w-full max-w-lg p-5 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+  <div id="excel-note-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
         <div>
-          <h3 id="excel-note-title" class="text-base font-bold text-emerald-300">Suivi Séance Excel</h3>
-          <p id="excel-note-sub" class="text-xs text-slate-400 mt-0.5"></p>
+          <h2 id="excel-note-title" class="text-base font-bold text-white">Suivi de séance</h2>
+          <p id="excel-note-sub" class="text-xs text-slate-400 mt-0.5 line-clamp-2"></p>
         </div>
-        <button type="button" onclick="fermerModalNoteExcel()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✕</button>
+        <button type="button" onclick="fermerModalNoteExcel()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">✕</button>
       </div>
 
-      <div class="grid grid-cols-2 gap-3 text-xs">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         <div>
-          <label class="block text-slate-400 mb-1">Statut séance</label>
-          <select id="excel-note-statut" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
+          <label class="text-slate-400 block mb-1">Statut</label>
+          <select id="excel-note-statut" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100">
             <option value="À faire">À faire</option>
             <option value="Fait">Fait</option>
             <option value="Adapté">Adapté</option>
@@ -704,21 +857,19 @@
           </select>
         </div>
         <div>
-          <label class="block text-slate-400 mb-1">RPE réel (1–10)</label>
-          <input type="text" id="excel-note-rpe" placeholder="ex: 6/10" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100" />
+          <label class="text-slate-400 block mb-1">RPE Réel (1 à 10)</label>
+          <input type="text" id="excel-note-rpe" placeholder="ex: 6/10" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
         </div>
       </div>
 
       <div class="text-xs">
-        <label class="block text-slate-400 mb-1">Notes personnelles / Sensations</label>
-        <textarea id="excel-note-texte" rows="3" placeholder="Allure ressentie, hydratation, météo, adaptations..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"></textarea>
+        <label class="text-slate-400 block mb-1">Notes / Sensations / Réalisé</label>
+        <textarea id="excel-note-texte" rows="3" placeholder="Ex : Très bonnes sensations en Z2, 65g glucides/h bien digérés..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"></textarea>
       </div>
 
       <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
-        <button type="button" onclick="fermerModalNoteExcel()" class="px-3.5 py-1.5 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">
-          Annuler
-        </button>
-        <button type="button" id="excel-note-save-btn" onclick="enregistrerNoteSeanceExcel(this)" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
+        <button type="button" onclick="fermerModalNoteExcel()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">Annuler</button>
+        <button type="button" onclick="enregistrerNoteSeanceExcel(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
           Enregistrer
         </button>
       </div>
@@ -726,18 +877,78 @@
   </div>
 
   <!-- ======================================================================= -->
-  <!-- MODALE CORBEILLE (SÉANCES MASQUÉES)                                     -->
+  <!-- MODALE CORBEILLE GARMIN                                                 -->
   <!-- ======================================================================= -->
-  <div id="ignorees-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4" onclick="if(event.target===this) fermerModalCorbeille()">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl max-h-[80vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
+  <div id="ignorees-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-xl w-full max-h-[80vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-        <h3 class="text-base font-bold text-white">Séances supprimées / masquées</h3>
-        <button onclick="fermerModalCorbeille()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✕</button>
+        <div>
+          <h2 class="text-base font-bold text-white">Corbeille Garmin</h2>
+          <p class="text-xs text-slate-400">Séances masquées lors des synchronisations</p>
+        </div>
+        <button onclick="fermerModalCorbeille()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
       </div>
       <div id="ignorees-list" class="space-y-2"></div>
     </div>
   </div>
 
-  <script src="/static/app.js?v=14"></script>
+  <!-- ======================================================================= -->
+  <!-- TIROIR D'INSPECTION TÉLÉMÉTRIQUE D'UNE SÉANCE                           -->
+  <!-- ======================================================================= -->
+  <div id="detail-drawer" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex justify-end">
+    <div class="bg-slate-900 border-l border-slate-800 w-full max-w-4xl h-full overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+        <div>
+          <h2 id="detail-titre" class="text-lg font-bold text-white">Détail de la séance</h2>
+          <p id="detail-sous-titre" class="text-xs text-slate-400 mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <div id="detail-muscu-actions" class="hidden flex items-center gap-2"></div>
+          <button onclick="fermerDetailDrawer()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
+        </div>
+      </div>
+
+      <div id="detail-metrics-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+
+      <div id="detail-muscu-box" class="hidden bg-slate-950/80 border border-purple-500/30 rounded-xl p-4 space-y-2">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-purple-300">Détail des exercices & séries</h3>
+        <div id="detail-muscu-list" class="space-y-2 text-xs"></div>
+      </div>
+
+      <div id="detail-chart-box" class="bg-slate-950/80 border border-slate-800 rounded-xl p-4">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3">Courbe télémétrique (FC / Puissance ou Vitesse / Altitude)</h3>
+        <canvas id="detailChart" height="100"></canvas>
+      </div>
+
+      <div>
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Temps par zone cardiaque</h3>
+        <div id="detail-zones" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <div id="detail-laps-box">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Tours / Intervalles (Laps)</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400">
+                <th class="py-1.5 pr-3">Tour</th>
+                <th class="py-1.5 pr-3">Type</th>
+                <th class="py-1.5 pr-3">Dist.</th>
+                <th class="py-1.5 pr-3">Durée</th>
+                <th class="py-1.5 pr-3">Allure/Vit</th>
+                <th class="py-1.5 pr-3">FC Moy/Max</th>
+                <th class="py-1.5 pr-3">Puissance</th>
+                <th class="py-1.5 pr-3">Cadence</th>
+                <th class="py-1.5">GCT</th>
+              </tr>
+            </thead>
+            <tbody id="detail-laps-body" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=16"></script>
 </body>
 </html>

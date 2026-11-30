@@ -1,8 +1,18 @@
 import json
 import sqlite3
 import statistics
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from config import DB_PATH
+
+JOURS_SEMAINE_ORDRE = [
+    "Lundi",
+    "Mardi",
+    "Mercredi",
+    "Jeudi",
+    "Vendredi",
+    "Samedi",
+    "Dimanche",
+]
 
 
 def get_connection() -> sqlite3.Connection:
@@ -35,6 +45,122 @@ def pace_to_sec(pace_str: str) -> int:
     if total <= 0:
         raise ValueError("L'allure doit être supérieure à 0:00.")
     return total
+
+
+def calculer_echeance_et_phase(
+    date_competition: str | None, reference_date: date | None = None
+) -> dict:
+    """
+    Calcule dynamiquement le compte à rebours (jours/semaines) et la phase de périodisation
+    à partir de la date de compétition cible.
+    """
+    ref = reference_date or datetime.now().date()
+    date_str = (date_competition or "").strip()[:10]
+    if not date_str:
+        return {
+            "valide": False,
+            "date_competition": "",
+            "jours_restants": None,
+            "semaines_restantes": None,
+            "semaines_entieres": None,
+            "phase_periodisation": "Entretien / Développement général",
+            "est_passee": False,
+        }
+
+    try:
+        d_comp = datetime.strptime(date_str, "%Y-%m-%d").date()
+    except ValueError:
+        return {
+            "valide": False,
+            "date_competition": date_str,
+            "jours_restants": None,
+            "semaines_restantes": None,
+            "semaines_entieres": None,
+            "phase_periodisation": "Entretien / Développement général",
+            "est_passee": False,
+        }
+
+    jours_restants = (d_comp - ref).days
+    semaines_restantes = round(jours_restants / 7.0, 1)
+    semaines_entieres = max(0, (jours_restants + 6) // 7)
+
+    if jours_restants < 0:
+        phase = "Transition / Récupération post-objectif"
+    elif semaines_restantes <= 3.0:
+        phase = "Affûtage (Taper)"
+    elif semaines_restantes <= 10.0:
+        phase = "Spécifique Compétition"
+    elif semaines_restantes <= 20.0:
+        phase = "Développement (Build)"
+    else:
+        phase = "Base Aérobie"
+
+    return {
+        "valide": True,
+        "date_competition": date_str,
+        "jours_restants": jours_restants,
+        "semaines_restantes": semaines_restantes,
+        "semaines_entieres": semaines_entieres,
+        "phase_periodisation": phase,
+        "est_passee": jours_restants < 0,
+    }
+
+
+def _normaliser_liste_jours(jours_raw) -> list[str]:
+    """Normalise une liste de jours français dans l'ordre Lundi -> Dimanche."""
+    if isinstance(jours_raw, str):
+        try:
+            jours_raw = json.loads(jours_raw)
+        except Exception:
+            jours_raw = [j.strip() for j in jours_raw.split(",") if j.strip()]
+    if not isinstance(jours_raw, list):
+        return []
+
+    mapping = {j.lower()[:3]: j for j in JOURS_SEMAINE_ORDRE}
+    trouves = set()
+    for item in jours_raw:
+        cle = str(item or "").strip().lower()[:3]
+        if cle in mapping:
+            trouves.add(mapping[cle])
+    return [j for j in JOURS_SEMAINE_ORDRE if j in trouves]
+
+
+def _normaliser_jours_fixes(jours_fixes_raw) -> dict[str, list[str]]:
+    """Normalise le dictionnaire JSON discipline -> liste de jours imposés."""
+    if isinstance(jours_fixes_raw, str):
+        try:
+            jours_fixes_raw = json.loads(jours_fixes_raw)
+        except Exception:
+            jours_fixes_raw = {}
+    if not isinstance(jours_fixes_raw, dict):
+        return {}
+
+    resultat: dict[str, list[str]] = {}
+    for disc, jours in jours_fixes_raw.items():
+        cle_disc = str(disc or "").strip().lower()
+        if not cle_disc:
+            continue
+        liste_jours = _normaliser_liste_jours(jours)
+        if liste_jours:
+            resultat[cle_disc] = liste_jours
+    return resultat
+
+
+def _normaliser_regles_agencement(regles_raw) -> list[str]:
+    """Normalise la liste JSON des règles d'agencement."""
+    if isinstance(regles_raw, str):
+        try:
+            regles_raw = json.loads(regles_raw)
+        except Exception:
+            regles_raw = [r.strip() for r in regles_raw.split("\n") if r.strip()]
+    if not isinstance(regles_raw, list):
+        return []
+    propres: list[str] = []
+    for r in regles_raw:
+        txt = str(r or "").strip()
+        if txt and txt not in propres:
+            propres.append(txt)
+    return propres
 
 
 def init_db() -> None:
@@ -97,6 +223,32 @@ def init_db() -> None:
             )
         """)
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS profils_entrainement (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                est_actif INTEGER NOT NULL DEFAULT 0,
+                nom_profil TEXT NOT NULL,
+                nom_competition TEXT NOT NULL DEFAULT '',
+                date_competition TEXT NOT NULL DEFAULT '',
+                format_epreuve TEXT NOT NULL DEFAULT 'Ironman (3,8 / 180 / 42,2 km)',
+                objectif_principal TEXT NOT NULL DEFAULT '',
+                objectif_chrono TEXT NOT NULL DEFAULT '',
+                nb_natation INTEGER NOT NULL DEFAULT 2,
+                nb_velo INTEGER NOT NULL DEFAULT 3,
+                nb_course INTEGER NOT NULL DEFAULT 3,
+                nb_renfo INTEGER NOT NULL DEFAULT 1,
+                volume_hebdo_cible_h REAL NOT NULL DEFAULT 10.5,
+                duree_max_sortie_longue_velo INTEGER NOT NULL DEFAULT 240,
+                distance_max_sortie_longue_cap REAL NOT NULL DEFAULT 24.0,
+                jours_fixes TEXT NOT NULL DEFAULT '{}',
+                jours_repos TEXT NOT NULL DEFAULT '[]',
+                regles_agencement TEXT NOT NULL DEFAULT '[]',
+                materiel_disponible TEXT NOT NULL DEFAULT '',
+                consignes_specifiques TEXT NOT NULL DEFAULT '',
+                date_creation TEXT,
+                date_maj TEXT
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS planning_macro_hebdo (
                 semaine_code TEXT PRIMARY KEY,
                 date_debut TEXT NOT NULL,
@@ -150,6 +302,53 @@ def init_db() -> None:
             (datetime.now().strftime("%Y-%m-%d %H:%M"),),
         )
 
+        # Initialisation d'un profil d'entraînement actif par défaut si la table est vide
+        nb_profils = conn.execute("SELECT COUNT(*) FROM profils_entrainement").fetchone()[0]
+        if nb_profils == 0:
+            maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
+            conn.execute(
+                """
+                INSERT INTO profils_entrainement (
+                    est_actif, nom_profil, nom_competition, date_competition, format_epreuve,
+                    objectif_principal, objectif_chrono, nb_natation, nb_velo, nb_course, nb_renfo,
+                    volume_hebdo_cible_h, duree_max_sortie_longue_velo, distance_max_sortie_longue_cap,
+                    jours_fixes, jours_repos, regles_agencement, materiel_disponible,
+                    consignes_specifiques, date_creation, date_maj
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    1,
+                    "Prépa Ironman Mai 2027",
+                    "Ironman 2027",
+                    "2027-05-08",
+                    "Ironman (3,8 / 180 / 42,2 km)",
+                    "Finisher solide avec gestion cardiaque Z2 stricte",
+                    "Sub 12h00",
+                    2,
+                    3,
+                    3,
+                    1,
+                    10.5,
+                    240,
+                    24.0,
+                    json.dumps({"natation": ["Lundi", "Jeudi"]}, ensure_ascii=False),
+                    json.dumps(["Vendredi"], ensure_ascii=False),
+                    json.dumps(
+                        [
+                            "separer_sorties_longues_weekend",
+                            "pas_intense_veille_sortie_longue",
+                            "cap_en_kilometres",
+                            "z2_strict_endurance",
+                        ],
+                        ensure_ascii=False,
+                    ),
+                    "Piscine 25 m, vélo indoor Body Bike en semaine (capteur puissance/cadence), route uniquement le week-end",
+                    "Maintenir l'endurance fondamentale strictement sous le plafond cardiaque Z2. Tester l'apport glucidique (60-80 g/h) et électrolytes sur les sorties longues.",
+                    maintenant,
+                    maintenant,
+                ),
+            )
+
         colonnes_existantes = {
             row[1] for row in conn.execute("PRAGMA table_info(activites)").fetchall()
         }
@@ -201,6 +400,316 @@ def init_db() -> None:
         }
         if "z2_auto" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN z2_auto INTEGER DEFAULT 0")
+
+
+# ==============================================================================
+# GESTION MULTI-PROFILS D'ENTRAÎNEMENT & OBJECTIFS (profils_entrainement)
+# ==============================================================================
+
+def _serialiser_profil_entrainement(row: tuple) -> dict:
+    """Transforme une ligne SQLite de profils_entrainement en dictionnaire complet."""
+    date_comp = row[4] or ""
+    echeance = calculer_echeance_et_phase(date_comp)
+    return {
+        "id": int(row[0]),
+        "est_actif": bool(row[1]),
+        "nom_profil": row[2] or "",
+        "nom_competition": row[3] or "",
+        "date_competition": date_comp,
+        "format_epreuve": row[5] or "Ironman (3,8 / 180 / 42,2 km)",
+        "objectif_principal": row[6] or "",
+        "objectif_chrono": row[7] or "",
+        "nb_natation": int(row[8] if row[8] is not None else 2),
+        "nb_velo": int(row[9] if row[9] is not None else 3),
+        "nb_course": int(row[10] if row[10] is not None else 3),
+        "nb_renfo": int(row[11] if row[11] is not None else 1),
+        "volume_hebdo_cible_h": round(float(row[12] if row[12] is not None else 10.5), 1),
+        "duree_max_sortie_longue_velo": int(row[13] if row[13] is not None else 240),
+        "distance_max_sortie_longue_cap": round(float(row[14] if row[14] is not None else 24.0), 1),
+        "jours_fixes": _normaliser_jours_fixes(row[15]),
+        "jours_repos": _normaliser_liste_jours(row[16]),
+        "regles_agencement": _normaliser_regles_agencement(row[17]),
+        "materiel_disponible": row[18] or "",
+        "consignes_specifiques": row[19] or "",
+        "date_creation": row[20] or "",
+        "date_maj": row[21] or "",
+        "echeance": echeance,
+    }
+
+
+def _normaliser_payload_profil_entrainement(data: dict) -> dict:
+    """Valide et normalise les données entrantes d'un profil d'entraînement."""
+    nom_profil = str(data.get("nom_profil") or "").strip()
+    if not nom_profil:
+        raise ValueError("Le nom du profil d'entraînement est obligatoire.")
+
+    nom_competition = str(data.get("nom_competition") or "").strip()
+    date_competition = str(data.get("date_competition") or "").strip()[:10]
+    if date_competition:
+        try:
+            datetime.strptime(date_competition, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("La date de compétition doit être au format AAAA-MM-JJ.")
+
+    format_epreuve = str(data.get("format_epreuve") or "Ironman (3,8 / 180 / 42,2 km)").strip()
+    objectif_principal = str(data.get("objectif_principal") or "").strip()
+    objectif_chrono = str(data.get("objectif_chrono") or "").strip()
+
+    nb_natation = int(data.get("nb_natation") if data.get("nb_natation") is not None else 0)
+    nb_velo = int(data.get("nb_velo") if data.get("nb_velo") is not None else 0)
+    nb_course = int(data.get("nb_course") if data.get("nb_course") is not None else 0)
+    nb_renfo = int(data.get("nb_renfo") if data.get("nb_renfo") is not None else 0)
+
+    for lbl, val in (
+        ("natation", nb_natation),
+        ("vélo", nb_velo),
+        ("course à pied", nb_course),
+        ("renforcement", nb_renfo),
+    ):
+        if val < 0 or val > 14:
+            raise ValueError(f"Le quota hebdomadaire ({lbl}) doit être compris entre 0 et 14.")
+
+    volume_hebdo_cible_h = round(float(data.get("volume_hebdo_cible_h") or 0.0), 1)
+    if volume_hebdo_cible_h < 0.5 or volume_hebdo_cible_h > 45.0:
+        raise ValueError("Le volume hebdomadaire cible doit être compris entre 0,5 h et 45,0 h.")
+
+    duree_max_velo = int(data.get("duree_max_sortie_longue_velo") or 0)
+    if duree_max_velo < 0 or duree_max_velo > 720:
+        raise ValueError("La durée max de sortie longue vélo doit être comprise entre 0 et 720 min.")
+
+    dist_max_cap = round(float(data.get("distance_max_sortie_longue_cap") or 0.0), 1)
+    if dist_max_cap < 0.0 or dist_max_cap > 100.0:
+        raise ValueError("La distance max de sortie longue CAP doit être comprise entre 0 et 100 km.")
+
+    jours_fixes = _normaliser_jours_fixes(data.get("jours_fixes"))
+    jours_repos = _normaliser_liste_jours(data.get("jours_repos"))
+    regles_agencement = _normaliser_regles_agencement(data.get("regles_agencement"))
+    materiel_disponible = str(data.get("materiel_disponible") or "").strip()
+    consignes_specifiques = str(data.get("consignes_specifiques") or "").strip()
+
+    return {
+        "nom_profil": nom_profil,
+        "nom_competition": nom_competition,
+        "date_competition": date_competition,
+        "format_epreuve": format_epreuve,
+        "objectif_principal": objectif_principal,
+        "objectif_chrono": objectif_chrono,
+        "nb_natation": nb_natation,
+        "nb_velo": nb_velo,
+        "nb_course": nb_course,
+        "nb_renfo": nb_renfo,
+        "volume_hebdo_cible_h": volume_hebdo_cible_h,
+        "duree_max_sortie_longue_velo": duree_max_velo,
+        "distance_max_sortie_longue_cap": dist_max_cap,
+        "jours_fixes": jours_fixes,
+        "jours_repos": jours_repos,
+        "regles_agencement": regles_agencement,
+        "materiel_disponible": materiel_disponible,
+        "consignes_specifiques": consignes_specifiques,
+    }
+
+
+_COLS_PROFIL_ENTRAINEMENT = """
+    id, est_actif, nom_profil, nom_competition, date_competition, format_epreuve,
+    objectif_principal, objectif_chrono, nb_natation, nb_velo, nb_course, nb_renfo,
+    volume_hebdo_cible_h, duree_max_sortie_longue_velo, distance_max_sortie_longue_cap,
+    jours_fixes, jours_repos, regles_agencement, materiel_disponible,
+    consignes_specifiques, date_creation, date_maj
+"""
+
+
+def lister_profils_entrainement(conn: sqlite3.Connection) -> list[dict]:
+    """Retourne la liste de tous les profils d'entraînement (actif en premier)."""
+    rows = conn.execute(
+        f"SELECT {_COLS_PROFIL_ENTRAINEMENT} FROM profils_entrainement ORDER BY est_actif DESC, id ASC"
+    ).fetchall()
+    return [_serialiser_profil_entrainement(r) for r in rows]
+
+
+def get_profil_entrainement_par_id(conn: sqlite3.Connection, profil_id: int) -> dict | None:
+    """Retourne un profil d'entraînement spécifique par son identifiant."""
+    row = conn.execute(
+        f"SELECT {_COLS_PROFIL_ENTRAINEMENT} FROM profils_entrainement WHERE id = ?",
+        (profil_id,),
+    ).fetchone()
+    return _serialiser_profil_entrainement(row) if row else None
+
+
+def get_profil_entrainement_actif(conn: sqlite3.Connection) -> dict:
+    """Retourne le profil d'entraînement actif (et en active un par défaut si nécessaire)."""
+    row = conn.execute(
+        f"SELECT {_COLS_PROFIL_ENTRAINEMENT} FROM profils_entrainement WHERE est_actif = 1 ORDER BY id ASC LIMIT 1"
+    ).fetchone()
+    if row:
+        return _serialiser_profil_entrainement(row)
+
+    premier = conn.execute(
+        f"SELECT {_COLS_PROFIL_ENTRAINEMENT} FROM profils_entrainement ORDER BY id ASC LIMIT 1"
+    ).fetchone()
+    if premier:
+        conn.execute("UPDATE profils_entrainement SET est_actif = 1 WHERE id = ?", (premier[0],))
+        return get_profil_entrainement_par_id(conn, int(premier[0]))  # type: ignore[return-value]
+
+    init_db()
+    row_after = conn.execute(
+        f"SELECT {_COLS_PROFIL_ENTRAINEMENT} FROM profils_entrainement WHERE est_actif = 1 LIMIT 1"
+    ).fetchone()
+    return _serialiser_profil_entrainement(row_after)  # type: ignore[arg-type]
+
+
+def creer_profil_entrainement(
+    conn: sqlite3.Connection, data: dict, activer: bool = True
+) -> dict:
+    """Crée un nouveau profil d'entraînement et l'active optionnellement."""
+    clean = _normaliser_payload_profil_entrainement(data)
+    maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    nb_existants = conn.execute("SELECT COUNT(*) FROM profils_entrainement").fetchone()[0]
+    doit_activer = 1 if (activer or nb_existants == 0) else 0
+    if doit_activer:
+        conn.execute("UPDATE profils_entrainement SET est_actif = 0")
+
+    cur = conn.execute(
+        """
+        INSERT INTO profils_entrainement (
+            est_actif, nom_profil, nom_competition, date_competition, format_epreuve,
+            objectif_principal, objectif_chrono, nb_natation, nb_velo, nb_course, nb_renfo,
+            volume_hebdo_cible_h, duree_max_sortie_longue_velo, distance_max_sortie_longue_cap,
+            jours_fixes, jours_repos, regles_agencement, materiel_disponible,
+            consignes_specifiques, date_creation, date_maj
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            doit_activer,
+            clean["nom_profil"],
+            clean["nom_competition"],
+            clean["date_competition"],
+            clean["format_epreuve"],
+            clean["objectif_principal"],
+            clean["objectif_chrono"],
+            clean["nb_natation"],
+            clean["nb_velo"],
+            clean["nb_course"],
+            clean["nb_renfo"],
+            clean["volume_hebdo_cible_h"],
+            clean["duree_max_sortie_longue_velo"],
+            clean["distance_max_sortie_longue_cap"],
+            json.dumps(clean["jours_fixes"], ensure_ascii=False),
+            json.dumps(clean["jours_repos"], ensure_ascii=False),
+            json.dumps(clean["regles_agencement"], ensure_ascii=False),
+            clean["materiel_disponible"],
+            clean["consignes_specifiques"],
+            maintenant,
+            maintenant,
+        ),
+    )
+    return get_profil_entrainement_par_id(conn, int(cur.lastrowid))  # type: ignore[return-value]
+
+
+def modifier_profil_entrainement(
+    conn: sqlite3.Connection, profil_id: int, data: dict
+) -> dict | None:
+    """Met à jour un profil d'entraînement existant."""
+    existant = get_profil_entrainement_par_id(conn, profil_id)
+    if not existant:
+        return None
+
+    clean = _normaliser_payload_profil_entrainement(data)
+    maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    if data.get("est_actif") is True:
+        conn.execute("UPDATE profils_entrainement SET est_actif = 0")
+        est_actif_val = 1
+    else:
+        est_actif_val = 1 if existant["est_actif"] else 0
+
+    conn.execute(
+        """
+        UPDATE profils_entrainement SET
+            est_actif = ?,
+            nom_profil = ?,
+            nom_competition = ?,
+            date_competition = ?,
+            format_epreuve = ?,
+            objectif_principal = ?,
+            objectif_chrono = ?,
+            nb_natation = ?,
+            nb_velo = ?,
+            nb_course = ?,
+            nb_renfo = ?,
+            volume_hebdo_cible_h = ?,
+            duree_max_sortie_longue_velo = ?,
+            distance_max_sortie_longue_cap = ?,
+            jours_fixes = ?,
+            jours_repos = ?,
+            regles_agencement = ?,
+            materiel_disponible = ?,
+            consignes_specifiques = ?,
+            date_maj = ?
+        WHERE id = ?
+        """,
+        (
+            est_actif_val,
+            clean["nom_profil"],
+            clean["nom_competition"],
+            clean["date_competition"],
+            clean["format_epreuve"],
+            clean["objectif_principal"],
+            clean["objectif_chrono"],
+            clean["nb_natation"],
+            clean["nb_velo"],
+            clean["nb_course"],
+            clean["nb_renfo"],
+            clean["volume_hebdo_cible_h"],
+            clean["duree_max_sortie_longue_velo"],
+            clean["distance_max_sortie_longue_cap"],
+            json.dumps(clean["jours_fixes"], ensure_ascii=False),
+            json.dumps(clean["jours_repos"], ensure_ascii=False),
+            json.dumps(clean["regles_agencement"], ensure_ascii=False),
+            clean["materiel_disponible"],
+            clean["consignes_specifiques"],
+            maintenant,
+            profil_id,
+        ),
+    )
+    return get_profil_entrainement_par_id(conn, profil_id)
+
+
+def activer_profil_entrainement(conn: sqlite3.Connection, profil_id: int) -> dict | None:
+    """Active un profil d'entraînement (est_actif = 1) et désactive tous les autres."""
+    cible = get_profil_entrainement_par_id(conn, profil_id)
+    if not cible:
+        return None
+    maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
+    conn.execute("UPDATE profils_entrainement SET est_actif = 0")
+    conn.execute(
+        "UPDATE profils_entrainement SET est_actif = 1, date_maj = ? WHERE id = ?",
+        (maintenant, profil_id),
+    )
+    return get_profil_entrainement_par_id(conn, profil_id)
+
+
+def supprimer_profil_entrainement(conn: sqlite3.Connection, profil_id: int) -> bool:
+    """Supprime un profil d'entraînement en garantissant qu'au moins un profil reste actif."""
+    cible = get_profil_entrainement_par_id(conn, profil_id)
+    if not cible:
+        return False
+
+    nb_total = conn.execute("SELECT COUNT(*) FROM profils_entrainement").fetchone()[0]
+    if nb_total <= 1:
+        raise ValueError("Impossible de supprimer le dernier profil d'entraînement.")
+
+    etait_actif = cible["est_actif"]
+    conn.execute("DELETE FROM profils_entrainement WHERE id = ?", (profil_id,))
+
+    if etait_actif:
+        suivant = conn.execute(
+            "SELECT id FROM profils_entrainement ORDER BY id ASC LIMIT 1"
+        ).fetchone()
+        if suivant:
+            conn.execute("UPDATE profils_entrainement SET est_actif = 1 WHERE id = ?", (suivant[0],))
+
+    return True
 
 
 def calculer_zones_physiologiques(
@@ -1158,7 +1667,7 @@ def get_analyses_macro_8_semaines(conn: sqlite3.Connection) -> dict:
 
 def get_contexte_macro_planning(conn: sqlite3.Connection, reference_date: str | None = None) -> dict:
     """
-    Croise l'enveloppe macroscopique Excel (S01-S31) avec le réalisé Garmin et l'ACWR.
+    Croise l'enveloppe macroscopique Excel avec le réalisé Garmin et l'ACWR.
     Transmet le squelette chiffré (jour, discipline, durée, distance, intensité) pour comparaison
     tout en masquant le détail des exercices afin d'éviter le recopiage brut.
     """
@@ -1576,6 +2085,7 @@ def get_donnees_dashboard(conn: sqlite3.Connection) -> tuple[list, tuple | None,
         }
 
     return acts, rapport, physio
+
 
 def maj_seance_excel(
     conn: sqlite3.Connection,

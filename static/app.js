@@ -4,19 +4,43 @@ let macroVolumeChartInstance = null;
 let efChartInstance = null;
 let planActuel = [];
 let profilActuel = null;
+let profilsEntrainement = [];
+let profilEntrainementActif = null;
+let profilObjectifEditionId = null;
+let joursFixesTemp = { natation: [], velo: [], course: [], renfo: [] };
+let joursReposTemp = [];
 let planningExcelActuel = null;
 let toutesActivites = [];
+let activitesIgnorees = [];
 let filtreHistoriqueActif = "all";
 let seanceInspecteeId = null;
 let exercicesMuscu = [];
 let muscuEditId = null;
 let toastTimer = null;
 
+
 // État de la page Programme Excel
 let sousOngletExcelActif = "quotidien";
 let modeVueQuotidienExcel = "grouped";
 let ongletBrutExcelActif = 0;
 let seanceExcelEnEditionId = null;
+
+const JOURS_SEMAINE_FR = [
+  "Lundi",
+  "Mardi",
+  "Mercredi",
+  "Jeudi",
+  "Vendredi",
+  "Samedi",
+  "Dimanche"
+];
+
+const DISCIPLINES_JOURS_FIXES = [
+  { key: "natation", label: "Natation", color: "emerald" },
+  { key: "velo", label: "Vélo", color: "amber" },
+  { key: "course", label: "Course à pied", color: "sky" },
+  { key: "renfo", label: "Renforcement", color: "purple" }
+];
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return "";
@@ -60,13 +84,57 @@ function afficherToast(message, type = "info", persistant = false) {
   }
 }
 
+function formaterDateFr(dateIso) {
+  if (!dateIso || dateIso.length < 10) return "";
+  const [y, m, d] = dateIso.slice(0, 10).split("-");
+  const mois = [
+    "",
+    "Jan",
+    "Fév",
+    "Mar",
+    "Avr",
+    "Mai",
+    "Juin",
+    "Juil",
+    "Août",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Déc"
+  ];
+  return `${parseInt(d, 10)} ${mois[parseInt(m, 10)] || m} ${y}`;
+}
+
 function majCompteARebours() {
-  const target = new Date("2027-05-08T07:00:00");
-  const now = new Date();
-  const diffJours = Math.max(0, Math.ceil((target - now) / (1000 * 60 * 60 * 24)));
   const badge = document.getElementById("countdown-badge");
-  if (badge) {
-    badge.innerText = `8 Mai 2027 • J-${diffJours}`;
+  const headerLabel = document.getElementById("header-profil-actif-label");
+  const subHeader = document.getElementById("header-subtitle");
+  if (!badge) return;
+
+  const p = profilEntrainementActif;
+  if (!p) {
+    badge.innerText = "Aucun objectif configuré";
+    return;
+  }
+
+  if (headerLabel) {
+    headerLabel.innerText = p.nom_profil || "Profil actif";
+  }
+
+  const nomComp = p.nom_competition || p.nom_profil || "Objectif";
+  const ech = p.echeance || {};
+  if (ech.valide && ech.jours_restants !== null && ech.jours_restants !== undefined) {
+    const signe = ech.jours_restants >= 0 ? `J-${ech.jours_restants}` : `J+${Math.abs(ech.jours_restants)}`;
+    badge.innerText = `${nomComp} • ${formaterDateFr(p.date_competition)} • ${signe}`;
+    badge.title = `${ech.phase_periodisation || ""} (${ech.semaines_restantes} semaines)`;
+    if (subHeader) {
+      subHeader.innerText = `${ech.phase_periodisation || "Préparation"} • Cible ${p.volume_hebdo_cible_h} h/sem. (${p.nb_natation} Nat, ${p.nb_velo} Vélo, ${p.nb_course} CAP, ${p.nb_renfo} Renfo)`;
+    }
+  } else {
+    badge.innerText = `${nomComp} • ${p.format_epreuve || "Profil actif"}`;
+    if (subHeader) {
+      subHeader.innerText = `Cible ${p.volume_hebdo_cible_h} h/sem. (${p.nb_natation} Nat, ${p.nb_velo} Vélo, ${p.nb_course} CAP, ${p.nb_renfo} Renfo)`;
+    }
   }
 }
 
@@ -102,12 +170,523 @@ function changerOnglet(nom) {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     fermerDetailDrawer();
+    fermerModalObjectif();
     fermerModalProfil();
     fermerModalMuscu();
     fermerModalNoteExcel();
     fermerModalCorbeille();
   }
 });
+
+/* ========================================================================= */
+/* MODALE MULTI-PROFILS D'ENTRAÎNEMENT & OBJECTIFS                           */
+/* ========================================================================= */
+
+function ouvrirModalObjectif(profilId = null) {
+  const modal = document.getElementById("objectif-modal");
+  if (!modal) return;
+  peuplerSelecteurProfilsObjectif();
+
+  const cibleId =
+    profilId !== null
+      ? Number(profilId)
+      : profilEntrainementActif?.id || profilsEntrainement[0]?.id || null;
+
+  if (cibleId !== null) {
+    const sel = document.getElementById("objectif-select-profil");
+    if (sel) sel.value = String(cibleId);
+    selectionnerProfilObjectifForm(cibleId);
+  } else {
+    nouveauProfilObjectif();
+  }
+  modal.classList.remove("hidden");
+}
+
+function fermerModalObjectif() {
+  const modal = document.getElementById("objectif-modal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function peuplerSelecteurProfilsObjectif() {
+  const sel = document.getElementById("objectif-select-profil");
+  if (!sel) return;
+  sel.innerHTML = profilsEntrainement
+    .map((p) => {
+      const prefixe = p.est_actif ? "★ [ACTIF] " : "";
+      const dateTxt = p.date_competition ? ` (${p.date_competition})` : "";
+      return `<option value="${p.id}">${prefixe}${escapeHtml(p.nom_profil)}${escapeHtml(dateTxt)}</option>`;
+    })
+    .join("");
+}
+
+function selectionnerProfilObjectifForm(val) {
+  const id = Number(val);
+  const profil = profilsEntrainement.find((p) => p.id === id);
+  if (!profil) return;
+  profilObjectifEditionId = profil.id;
+  remplirFormulaireObjectif(profil);
+}
+
+function nouveauProfilObjectif() {
+  profilObjectifEditionId = null;
+  const sel = document.getElementById("objectif-select-profil");
+  if (sel) {
+    const optNew = document.createElement("option");
+    optNew.value = "__new__";
+    optNew.text = "+ Nouveau profil (non enregistré)";
+    sel.appendChild(optNew);
+    sel.value = "__new__";
+  }
+
+  remplirFormulaireObjectif({
+    id: null,
+    est_actif: false,
+    nom_profil: "",
+    nom_competition: "",
+    date_competition: "",
+    format_epreuve: "Half Ironman / 70.3 (1,9 / 90 / 21,1 km)",
+    objectif_principal: "",
+    objectif_chrono: "",
+    nb_natation: 2,
+    nb_velo: 2,
+    nb_course: 3,
+    nb_renfo: 1,
+    volume_hebdo_cible_h: 8.5,
+    duree_max_sortie_longue_velo: 180,
+    distance_max_sortie_longue_cap: 18.0,
+    jours_fixes: { natation: ["Lundi", "Jeudi"] },
+    jours_repos: ["Vendredi"],
+    regles_agencement: [
+      "separer_sorties_longues_weekend",
+      "pas_intense_veille_sortie_longue",
+      "cap_en_kilometres",
+      "z2_strict_endurance"
+    ],
+    materiel_disponible: "Piscine 25 m, home-trainer / vélo route",
+    consignes_specifiques: ""
+  });
+  document.getElementById("obj-input-nom-profil")?.focus();
+}
+
+function remplirFormulaireObjectif(p) {
+  const estNouveau = p.id === null || p.id === undefined;
+  const estActif = Boolean(p.est_actif);
+
+  const badgeStatus = document.getElementById("objectif-modal-status-badge");
+  const btnActiver = document.getElementById("objectif-btn-activer");
+  const btnSupprimer = document.getElementById("objectif-btn-supprimer");
+  const btnSave = document.getElementById("objectif-btn-save");
+
+  if (badgeStatus) {
+    if (estNouveau) {
+      badgeStatus.innerText = "Création nouveau profil";
+      badgeStatus.className =
+        "text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/40";
+    } else if (estActif) {
+      badgeStatus.innerText = "★ Profil actif";
+      badgeStatus.className =
+        "text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/40";
+    } else {
+      badgeStatus.innerText = "Profil en réserve (inactif)";
+      badgeStatus.className =
+        "text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700";
+    }
+  }
+
+  if (btnActiver) {
+    btnActiver.disabled = estNouveau || estActif;
+    btnActiver.innerText = estActif ? "Profil actif ✓" : "Activer ce profil";
+    btnActiver.classList.toggle("opacity-50", estNouveau || estActif);
+  }
+
+  if (btnSupprimer) {
+    const bloquerSuppr = estNouveau || profilsEntrainement.length <= 1;
+    btnSupprimer.disabled = bloquerSuppr;
+    btnSupprimer.classList.toggle("opacity-40", bloquerSuppr);
+  }
+
+  if (btnSave) {
+    btnSave.innerText = estNouveau ? "Créer & Activer ce profil" : "Enregistrer les modifications";
+  }
+
+  document.getElementById("obj-input-nom-profil").value = p.nom_profil || "";
+  document.getElementById("obj-input-nom-competition").value = p.nom_competition || "";
+  document.getElementById("obj-input-date-competition").value = p.date_competition || "";
+
+  const selFormat = document.getElementById("obj-input-format");
+  const customFormat = document.getElementById("obj-input-format-custom");
+  const optionsFormats = [...selFormat.options].map((o) => o.value);
+  if (optionsFormats.includes(p.format_epreuve)) {
+    selFormat.value = p.format_epreuve;
+    customFormat.classList.add("hidden");
+    customFormat.value = "";
+  } else {
+    selFormat.value = "Personnalisé";
+    customFormat.classList.remove("hidden");
+    customFormat.value = p.format_epreuve || "";
+  }
+
+  document.getElementById("obj-input-objectif-principal").value = p.objectif_principal || "";
+  document.getElementById("obj-input-objectif-chrono").value = p.objectif_chrono || "";
+
+  document.getElementById("obj-input-nb-nat").value = p.nb_natation ?? 2;
+  document.getElementById("obj-input-nb-velo").value = p.nb_velo ?? 3;
+  document.getElementById("obj-input-nb-cap").value = p.nb_course ?? 3;
+  document.getElementById("obj-input-nb-renfo").value = p.nb_renfo ?? 1;
+  document.getElementById("obj-input-vol-h").value = p.volume_hebdo_cible_h ?? 10.5;
+  document.getElementById("obj-input-max-velo").value = p.duree_max_sortie_longue_velo ?? 240;
+  document.getElementById("obj-input-max-cap").value = p.distance_max_sortie_longue_cap ?? 24.0;
+
+  const jf = p.jours_fixes || {};
+  joursFixesTemp = {
+    natation: Array.isArray(jf.natation) ? [...jf.natation] : [],
+    velo: Array.isArray(jf.velo) ? [...jf.velo] : [],
+    course: Array.isArray(jf.course) ? [...jf.course] : [],
+    renfo: Array.isArray(jf.renfo) ? [...jf.renfo] : []
+  };
+  joursReposTemp = Array.isArray(p.jours_repos) ? [...p.jours_repos] : [];
+
+  const reglesSet = new Set(Array.isArray(p.regles_agencement) ? p.regles_agencement : []);
+  document.querySelectorAll(".obj-regle-cb").forEach((cb) => {
+    cb.checked = reglesSet.has(cb.value);
+  });
+
+  document.getElementById("obj-input-materiel").value = p.materiel_disponible || "";
+  document.getElementById("obj-input-consignes").value = p.consignes_specifiques || "";
+
+  renderSelecteursJoursObjectif();
+  majCompteurSeancesObjectif();
+  majApercuEcheanceObjectif();
+}
+
+function toggleFormatPersonnalise() {
+  const sel = document.getElementById("obj-input-format");
+  const custom = document.getElementById("obj-input-format-custom");
+  if (!sel || !custom) return;
+  if (sel.value === "Personnalisé") {
+    custom.classList.remove("hidden");
+    custom.focus();
+  } else {
+    custom.classList.add("hidden");
+  }
+}
+
+function majCompteurSeancesObjectif() {
+  const nNat = parseInt(document.getElementById("obj-input-nb-nat")?.value || "0", 10) || 0;
+  const nVelo = parseInt(document.getElementById("obj-input-nb-velo")?.value || "0", 10) || 0;
+  const nCap = parseInt(document.getElementById("obj-input-nb-cap")?.value || "0", 10) || 0;
+  const nRenfo = parseInt(document.getElementById("obj-input-nb-renfo")?.value || "0", 10) || 0;
+  const tot = nNat + nVelo + nCap + nRenfo;
+
+  const badge = document.getElementById("obj-live-total-seances");
+  if (badge) badge.innerText = `${tot} séance(s) / semaine`;
+
+  const maxVeloMin = parseInt(document.getElementById("obj-input-max-velo")?.value || "0", 10) || 0;
+  const lblVeloH = document.getElementById("obj-live-max-velo-h");
+  if (lblVeloH) lblVeloH.innerText = `soit ${(maxVeloMin / 60).toFixed(1)} h`;
+}
+
+function majApercuEcheanceObjectif() {
+  const dateStr = (document.getElementById("obj-input-date-competition")?.value || "").trim();
+  const nomComp =
+    (document.getElementById("obj-input-nom-competition")?.value || "").trim() ||
+    (document.getElementById("obj-input-nom-profil")?.value || "").trim() ||
+    "Objectif";
+  const txtEl = document.getElementById("objectif-live-echeance-texte");
+  const phaseEl = document.getElementById("objectif-live-phase-badge");
+  if (!txtEl || !phaseEl) return;
+
+  if (!dateStr) {
+    txtEl.innerText = `${nomComp} • Aucune date fixe définie`;
+    phaseEl.innerText = "Phase : Entretien / Développement général";
+    return;
+  }
+
+  const target = new Date(`${dateStr}T07:00:00`);
+  const now = new Date();
+  const diffJours = Math.ceil((target - now) / (1000 * 60 * 60 * 24));
+  const semRestantes = (diffJours / 7).toFixed(1);
+
+  let phase = "Base Aérobie";
+  if (diffJours < 0) phase = "Transition / Récupération";
+  else if (diffJours / 7 <= 3) phase = "Affûtage (Taper)";
+  else if (diffJours / 7 <= 10) phase = "Spécifique Compétition";
+  else if (diffJours / 7 <= 20) phase = "Développement (Build)";
+
+  const signe = diffJours >= 0 ? `J-${diffJours} jours` : `J+${Math.abs(diffJours)} jours`;
+  txtEl.innerText = `${nomComp} (${formaterDateFr(dateStr)}) • ${signe} (${semRestantes} sem.)`;
+  phaseEl.innerText = `Phase : ${phase}`;
+}
+
+function renderSelecteursJoursObjectif() {
+  const jfContainer = document.getElementById("obj-jours-fixes-container");
+  const jrContainer = document.getElementById("obj-jours-repos-container");
+
+  if (jfContainer) {
+    jfContainer.innerHTML = DISCIPLINES_JOURS_FIXES.map((d) => {
+      const actifs = new Set(joursFixesTemp[d.key] || []);
+      const pills = JOURS_SEMAINE_FR.map((jour) => {
+        const isSel = actifs.has(jour);
+        const cls = isSel
+          ? "bg-cyan-500 text-slate-950 font-bold border-cyan-400"
+          : "bg-slate-900 text-slate-400 hover:text-slate-200 border-slate-700";
+        return `
+          <button type="button" onclick="toggleJourFixeObjectif('${d.key}', '${jour}')"
+            class="px-2 py-0.5 rounded text-[11px] border transition ${cls}">
+            ${jour.slice(0, 3)}
+          </button>`;
+      }).join("");
+
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-medium text-slate-300 w-24">${d.label}</span>
+          <div class="flex flex-wrap gap-1">${pills}</div>
+        </div>`;
+    }).join("");
+  }
+
+  if (jrContainer) {
+    const reposSet = new Set(joursReposTemp);
+    jrContainer.innerHTML = JOURS_SEMAINE_FR.map((jour) => {
+      const isOff = reposSet.has(jour);
+      const cls = isOff
+        ? "bg-rose-500 text-white font-bold border-rose-400"
+        : "bg-slate-900 text-slate-400 hover:text-slate-200 border-slate-700";
+      return `
+        <button type="button" onclick="toggleJourReposObjectif('${jour}')"
+          class="px-2.5 py-1 rounded text-[11px] border transition ${cls}">
+          ${jour.slice(0, 3)}
+        </button>`;
+    }).join("");
+  }
+}
+
+function toggleJourFixeObjectif(discipline, jour) {
+  const liste = joursFixesTemp[discipline] || [];
+  const idx = liste.indexOf(jour);
+  if (idx >= 0) {
+    liste.splice(idx, 1);
+  } else {
+    liste.push(jour);
+  }
+  joursFixesTemp[discipline] = JOURS_SEMAINE_FR.filter((j) => liste.includes(j));
+  renderSelecteursJoursObjectif();
+}
+
+function toggleJourReposObjectif(jour) {
+  const idx = joursReposTemp.indexOf(jour);
+  if (idx >= 0) {
+    joursReposTemp.splice(idx, 1);
+  } else {
+    joursReposTemp.push(jour);
+  }
+  joursReposTemp = JOURS_SEMAINE_FR.filter((j) => joursReposTemp.includes(j));
+  renderSelecteursJoursObjectif();
+}
+
+function collecterPayloadProfilObjectif() {
+  const selFormat = document.getElementById("obj-input-format").value;
+  const formatFinal =
+    selFormat === "Personnalisé"
+      ? document.getElementById("obj-input-format-custom").value.trim() || "Personnalisé"
+      : selFormat;
+
+  const regles = [...document.querySelectorAll(".obj-regle-cb:checked")].map((cb) => cb.value);
+
+  return {
+    nom_profil: document.getElementById("obj-input-nom-profil").value.trim(),
+    nom_competition: document.getElementById("obj-input-nom-competition").value.trim(),
+    date_competition: document.getElementById("obj-input-date-competition").value.trim(),
+    format_epreuve: formatFinal,
+    objectif_principal: document.getElementById("obj-input-objectif-principal").value.trim(),
+    objectif_chrono: document.getElementById("obj-input-objectif-chrono").value.trim(),
+    nb_natation: parseInt(document.getElementById("obj-input-nb-nat").value || "0", 10),
+    nb_velo: parseInt(document.getElementById("obj-input-nb-velo").value || "0", 10),
+    nb_course: parseInt(document.getElementById("obj-input-nb-cap").value || "0", 10),
+    nb_renfo: parseInt(document.getElementById("obj-input-nb-renfo").value || "0", 10),
+    volume_hebdo_cible_h: parseFloat(document.getElementById("obj-input-vol-h").value || "10.5"),
+    duree_max_sortie_longue_velo: parseInt(
+      document.getElementById("obj-input-max-velo").value || "240",
+      10
+    ),
+    distance_max_sortie_longue_cap: parseFloat(
+      document.getElementById("obj-input-max-cap").value || "24.0"
+    ),
+    jours_fixes: joursFixesTemp,
+    jours_repos: joursReposTemp,
+    regles_agencement: regles,
+    materiel_disponible: document.getElementById("obj-input-materiel").value.trim(),
+    consignes_specifiques: document.getElementById("obj-input-consignes").value.trim(),
+    activer: true
+  };
+}
+
+async function enregistrerProfilObjectif(btn) {
+  const payload = collecterPayloadProfilObjectif();
+  if (!payload.nom_profil) {
+    afficherToast("Indique un nom pour ce profil d'entraînement.", "error");
+    return;
+  }
+
+  const txtOrig = btn.innerText;
+  btn.disabled = true;
+  btn.innerText = "Enregistrement...";
+
+  try {
+    const estCreation = profilObjectifEditionId === null;
+    const url = estCreation ? "/api/profils" : `/api/profils/${profilObjectifEditionId}`;
+    const method = estCreation ? "POST" : "PUT";
+
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erreur sauvegarde profil");
+
+    profilsEntrainement = data.profils || [];
+    profilEntrainementActif = data.profil_actif || data.profil;
+    profilObjectifEditionId = data.profil?.id || profilEntrainementActif?.id || null;
+
+    majCompteARebours();
+    peuplerSelecteurProfilsObjectif();
+    if (profilObjectifEditionId !== null) {
+      document.getElementById("objectif-select-profil").value = String(profilObjectifEditionId);
+      remplirFormulaireObjectif(data.profil || profilEntrainementActif);
+    }
+
+    afficherToast(
+      estCreation
+        ? `Profil « ${payload.nom_profil} » créé et activé !`
+        : `Profil « ${payload.nom_profil} » mis à jour !`,
+      "success"
+    );
+    await chargerDashboard();
+  } catch (e) {
+    afficherToast("Erreur : " + e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.innerText = txtOrig;
+  }
+}
+
+async function enregistrerSeanceMusculation(payload) {
+  const isEdit = Boolean(muscuEditId);
+  const url = isEdit
+    ? `/api/musculation/${encodeURIComponent(muscuEditId)}`
+    : "/api/musculation";
+  const method = isEdit ? "PUT" : "POST";
+
+  const resp = await fetch(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.detail || "Erreur lors de l'enregistrement de la séance");
+  }
+
+  muscuEditId = null;
+  const submitBtn = document.getElementById("muscu-submit-btn");
+  if (submitBtn) submitBtn.textContent = "Ajouter la séance";
+  return resp.json();
+}
+
+async function activerProfilObjectifSelectionne(btn) {
+  if (!profilObjectifEditionId) return;
+  const txtOrig = btn.innerText;
+  btn.disabled = true;
+  btn.innerText = "Activation...";
+
+  try {
+    const res = await fetch(`/api/profils/${profilObjectifEditionId}/activer`, {
+      method: "POST"
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erreur activation profil");
+
+    profilsEntrainement = data.profils || [];
+    profilEntrainementActif = data.profil_actif;
+    majCompteARebours();
+    peuplerSelecteurProfilsObjectif();
+    document.getElementById("objectif-select-profil").value = String(profilEntrainementActif.id);
+    remplirFormulaireObjectif(profilEntrainementActif);
+
+    afficherToast(`Profil « ${profilEntrainementActif.nom_profil} » activé !`, "success");
+    await chargerDashboard();
+  } catch (e) {
+    afficherToast("Erreur : " + e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.innerText = txtOrig;
+  }
+}
+
+async function supprimerProfilObjectifSelectionne(btn) {
+  if (!profilObjectifEditionId) return;
+  const cible = profilsEntrainement.find((p) => p.id === profilObjectifEditionId);
+  if (!confirm(`Supprimer le profil « ${cible?.nom_profil || ""} » ?`)) return;
+
+  const txtOrig = btn.innerText;
+  btn.disabled = true;
+  btn.innerText = "Suppression...";
+
+  try {
+    const res = await fetch(`/api/profils/${profilObjectifEditionId}`, {
+      method: "DELETE"
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erreur suppression profil");
+
+    profilsEntrainement = data.profils || [];
+    profilEntrainementActif = data.profil_actif;
+    profilObjectifEditionId = profilEntrainementActif?.id || null;
+
+    majCompteARebours();
+    peuplerSelecteurProfilsObjectif();
+    if (profilEntrainementActif) {
+      document.getElementById("objectif-select-profil").value = String(profilEntrainementActif.id);
+      remplirFormulaireObjectif(profilEntrainementActif);
+    }
+
+    afficherToast("Profil supprimé.", "success");
+    await chargerDashboard();
+  } catch (e) {
+    afficherToast("Erreur : " + e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.innerText = txtOrig;
+  }
+}
+
+async function genererTrameDepuisProfil(btn) {
+  const txtOrig = btn.innerText;
+  btn.disabled = true;
+  btn.innerText = "Génération trame...";
+
+  try {
+    const res = await fetch("/api/generer-planning-excel-profil", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erreur génération trame Excel");
+
+    fermerModalObjectif();
+    afficherToast(data.message || "Trame Excel générée depuis le profil actif !", "success");
+    await chargerDashboard();
+    changerOnglet("excel");
+  } catch (e) {
+    afficherToast("Erreur : " + e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.innerText = txtOrig;
+  }
+}
+
+/* ========================================================================= */
+/* CATALOGUE MUSCULATION & SEUILS PHYSIOLOGIQUES                             */
+/* ========================================================================= */
 
 const CATALOGUE_EXERCICES = [
   {
@@ -170,6 +749,26 @@ function ouvrirModalProfil() {
 
 function fermerModalProfil() {
   document.getElementById("profil-modal").classList.add("hidden");
+}
+
+function styleBadgeDiscipline(discipline) {
+  const d = (discipline || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+  if (d.includes("nat") || d.includes("swim")) {
+    return "bg-emerald-500/15 text-emerald-300 border-emerald-500/40";
+  }
+  if (d.includes("velo") || d.includes("cycl") || d.includes("bik") || d.includes("ride")) {
+    return "bg-amber-500/15 text-amber-300 border-amber-500/40";
+  }
+  if (d.includes("cap") || d.includes("course") || d.includes("run")) {
+    return "bg-sky-500/15 text-sky-300 border-sky-500/40";
+  }
+  if (d.includes("musc") || d.includes("renf") || d.includes("strength")) {
+    return "bg-purple-500/15 text-purple-300 border-purple-500/40";
+  }
+  return "bg-slate-800/80 text-slate-300 border-slate-700";
 }
 
 /* ========================================================================= */
@@ -296,7 +895,7 @@ function correspondDisciplineExcel(discipline, filtre) {
   const d = (discipline || "")
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+    .replace(/[̀-ͯ]/g, "");
   if (filtre === "natation") return d.includes("nat") || d.includes("swim");
   if (filtre === "velo") return d.includes("velo") || d.includes("cycl") || d.includes("bike");
   if (filtre === "cap") return d.includes("cap") || d.includes("course") || d.includes("run");
@@ -309,6 +908,15 @@ function renderPageProgrammeExcel(planning) {
   const emptyBox = document.getElementById("excel-page-empty");
   const contentBox = document.getElementById("excel-page-content");
   const navBadge = document.getElementById("tab-excel-badge");
+  const objBanner = document.getElementById("excel-objectif-banner");
+  const titreObj =
+    planning?.en_tete_objectif?.titre_objectif ||
+    profilEntrainementActif?.nom_competition ||
+    "";
+
+  if (objBanner) {
+    objBanner.innerText = titreObj ? `Objectif actif : ${titreObj}` : "";
+  }
 
   if (!planning || !planning.actif) {
     emptyBox.classList.remove("hidden");
@@ -336,7 +944,6 @@ function renderPageProgrammeExcel(planning) {
   document.getElementById("excel-page-meta").innerText =
     `Importé le ${planning.date_import || "-"} • Période : ${dateDebutPrep} → ${dateFinPrep} • ${feuilles.length} onglet(s) intégrés`;
 
-  // Calcul des totaux globaux sur l'ensemble du plan
   const totMin = semaines.reduce((acc, s) => acc + (s.volume_total_min || 0), 0);
   const totHeures = Math.round((totMin / 60) * 10) / 10;
   const totNatMin = semaines.reduce((acc, s) => acc + (s.natation_min || 0), 0);
@@ -350,7 +957,7 @@ function renderPageProgrammeExcel(planning) {
     <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
       <span class="text-[11px] text-slate-400">Macro-cycle</span>
       <p class="text-lg font-bold text-white mt-0.5">${semaines.length} semaines</p>
-      <p class="text-[11px] text-slate-400 truncate mt-0.5">${semaines[0]?.semaine_code || "S01"} → ${semaines[semaines.length - 1]?.semaine_code || "S31"}</p>
+      <p class="text-[11px] text-slate-400 truncate mt-0.5">${semaines[0]?.semaine_code || "S01"} → ${semaines[semaines.length - 1]?.semaine_code || "-"}</p>
     </div>
     <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
       <span class="text-[11px] text-slate-400">Séances planifiées</span>
@@ -368,8 +975,8 @@ function renderPageProgrammeExcel(planning) {
       <p class="text-[11px] text-slate-400 truncate mt-0.5">${totNatMin}m • ${totVeloMin}m</p>
     </div>
     <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-      <span class="text-[11px] text-slate-400">CAP / Muscu</span>
-      <p class="text-sm font-bold text-purple-300 mt-1">${Math.round(totCapMin / 60)}h CAP • ${Math.round(totMuscuMin / 60)}h Muscu</p>
+      <span class="text-[11px] text-slate-400">CAP / Renfo</span>
+      <p class="text-sm font-bold text-purple-300 mt-1">${Math.round(totCapMin / 60)}h CAP • ${Math.round(totMuscuMin / 60)}h Renfo</p>
       <p class="text-[11px] text-slate-400 truncate mt-0.5">${totCapMin}m • ${totMuscuMin}m</p>
     </div>
     <div onclick="allerSemaineCibleExcel()" class="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-3 cursor-pointer hover:border-emerald-400/60 transition">
@@ -379,7 +986,6 @@ function renderPageProgrammeExcel(planning) {
     </div>
   `;
 
-  // Peupler les filtres Semaine et Phase en conservant la sélection en cours si possible
   const selSem = document.getElementById("excel-filter-semaine");
   const prevSem = selSem.value;
   selSem.innerHTML =
@@ -501,7 +1107,6 @@ function renderPlanningQuotidienExcel() {
     return;
   }
 
-  // Mode Groupé par semaine
   const groupes = [];
   const groupesIndex = {};
   filtrees.forEach((s) => {
@@ -547,7 +1152,7 @@ function renderPlanningQuotidienExcel() {
               <span class="text-emerald-300">Nat ${metaSem.natation_min || 0}m</span>
               <span class="text-amber-300">Vélo ${metaSem.velo_min || 0}m</span>
               <span class="text-sky-300">CAP ${metaSem.course_min || 0}m</span>
-              ${(metaSem.muscu_min || 0) > 0 ? `<span class="text-purple-300">Muscu ${metaSem.muscu_min}m</span>` : ""}
+              ${(metaSem.muscu_min || 0) > 0 ? `<span class="text-purple-300">Renfo ${metaSem.muscu_min}m</span>` : ""}
             </div>
           </div>
 
@@ -787,8 +1392,8 @@ function renderReperesEtNutritionExcel() {
     const n = (f.nom_feuille || "")
       .toLowerCase()
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "");
-    return n.includes("repere") || n.includes("nutrition");
+      .replace(/[̀-ͯ]/g, "");
+    return n.includes("repere") || n.includes("nutrition") || n.includes("objectif");
   });
 
   if (!feuilleRep || !feuilleRep.lignes?.length) {
@@ -799,7 +1404,6 @@ function renderReperesEtNutritionExcel() {
     return;
   }
 
-  // Découper dynamiquement les sous-sections de la feuille Repères & Nutrition
   const sections = [];
   let sectionCourante = { titre: feuilleRep.nom_feuille, headers: null, rows: [] };
 
@@ -878,7 +1482,7 @@ function renderReglesEtFeuillesBrutesExcel() {
     const n = (f.nom_feuille || "")
       .toLowerCase()
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "");
+      .replace(/[̀-ͯ]/g, "");
     return n.includes("lire") || n.includes("guide") || n.includes("regle");
   });
 
@@ -984,6 +1588,10 @@ function renderFeuilleBruteActive() {
     </table>`;
 }
 
+/* ========================================================================= */
+/* PROFIL PHYSIOLOGIQUE (SEUILS & ZONES)                                     */
+/* ========================================================================= */
+
 function renderProfilAthlete(profil) {
   if (!profil) return;
   profilActuel = profil;
@@ -1032,7 +1640,7 @@ function renderProfilAthlete(profil) {
       <p class="font-bold text-amber-400">Zones Vélo (${profil.ftp_velo_w} W • ${zones.w_par_kg || 0} W/kg)</p>
       <p class="text-slate-400">Z1 Récup : <span class="text-slate-200">${zVelo.Z1_recuperation || "-"}</span></p>
       <p class="text-slate-400">Z2 Endurance : <span class="text-emerald-300 font-semibold">${zVelo.Z2_endurance || "-"}</span></p>
-      <p class="text-slate-400">Z3 Tempo IM : <span class="text-slate-200">${zVelo.Z3_tempo_ironman || "-"}</span></p>
+      <p class="text-slate-400">Z3 Tempo : <span class="text-slate-200">${zVelo.Z3_tempo_ironman || "-"}</span></p>
       <p class="text-slate-400">Z4 Seuil : <span class="text-amber-300">${zVelo.Z4_seuil || "-"}</span></p>
     </div>
     <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-1">
@@ -1046,7 +1654,7 @@ function renderProfilAthlete(profil) {
       <p class="font-bold text-emerald-400">Zones Natation (CSS ${profil.css_natation}/100m)</p>
       <p class="text-slate-400">Z1 Échauff. : <span class="text-slate-200">${zNat.Z1_technique_echauffement || "-"}</span></p>
       <p class="text-slate-400">Z2 Endurance : <span class="text-emerald-300 font-semibold">${zNat.Z2_endurance_aerobie || "-"}</span></p>
-      <p class="text-slate-400">Z3 Allure IM : <span class="text-slate-200">${zNat.Z3_allure_ironman || "-"}</span></p>
+      <p class="text-slate-400">Z3 Allure Cible : <span class="text-slate-200">${zNat.Z3_allure_ironman || "-"}</span></p>
       <p class="text-slate-400">Z4 Seuil CSS : <span class="text-amber-300">${zNat.Z4_seuil_css || "-"}</span></p>
     </div>
     <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-1">
@@ -1151,8 +1759,8 @@ async function importerPlanningExcel(event) {
 
     if (!res.ok) {
       const detail = Array.isArray(data.detail)
-        ? data.detail.map(e => `${e.loc?.join(".")}: ${e.msg}`).join(" | ")
-        : (data.detail || `Erreur HTTP ${res.status}`);
+        ? data.detail.map((e) => `${e.loc?.join(".")}: ${e.msg}`).join(" | ")
+        : data.detail || `Erreur HTTP ${res.status}`;
       throw new Error(detail);
     }
 
@@ -1168,12 +1776,46 @@ async function importerPlanningExcel(event) {
   }
 }
 
+/* ========================================================================= */
+/* MUSCULATION STRUCTURÉE                                                    */
+/* ========================================================================= */
+
+function ouvrirModalMuscu() {
+  muscuEditId = null;
+  document.getElementById("muscu-panel-title").innerText = "Nouvelle séance de musculation";
+  document.getElementById("muscu-submit-btn").innerText = "Enregistrer la séance";
+  document.getElementById("muscu-date").value = new Date().toISOString().slice(0, 10);
+  document.getElementById("muscu-duree").value = "45";
+  document.getElementById("muscu-bpm-moy").value = "";
+  document.getElementById("muscu-bpm-max").value = "";
+  exercicesMuscu = [
+    {
+      nom: "Squat barre",
+      series: [
+        { reps: 10, poids: 40 },
+        { reps: 10, poids: 40 },
+        { reps: 10, poids: 40 }
+      ]
+    }
+  ];
+  renderExercicesMuscu();
+  document.getElementById("muscu-modal").classList.remove("hidden");
+}
+
+function fermerModalMuscu() {
+  document.getElementById("muscu-modal").classList.add("hidden");
+}
+
 function genererOptionsExercices(selectedNom) {
-  return CATALOGUE_EXERCICES.map(cat => `
+  return CATALOGUE_EXERCICES.map(
+    (cat) => `
     <optgroup label="${cat.groupe}">
-      ${cat.items.map(nom => `<option value="${nom}" ${nom === selectedNom ? "selected" : ""}>${nom}</option>`).join("")}
+      ${cat.items
+        .map((nom) => `<option value="${nom}" ${nom === selectedNom ? "selected" : ""}>${nom}</option>`)
+        .join("")}
     </optgroup>
-  `).join("");
+  `
+  ).join("");
 }
 
 function renderExercicesMuscu() {
@@ -1189,11 +1831,13 @@ function renderExercicesMuscu() {
   let totalSeries = 0;
   let totalTonnage = 0;
 
-  container.innerHTML = exercicesMuscu.map((exo, exoIdx) => {
-    const seriesHtml = exo.series.map((s, sIdx) => {
-      totalSeries += 1;
-      totalTonnage += (Number(s.reps) || 0) * (Number(s.poids) || 0);
-      return `
+  container.innerHTML = exercicesMuscu
+    .map((exo, exoIdx) => {
+      const seriesHtml = exo.series
+        .map((s, sIdx) => {
+          totalSeries += 1;
+          totalTonnage += (Number(s.reps) || 0) * (Number(s.poids) || 0);
+          return `
         <div class="flex flex-wrap items-center gap-2 bg-slate-950/80 border border-slate-800/80 rounded-lg px-2.5 py-1.5 text-xs">
           <span class="font-semibold text-purple-300 w-14">Série ${sIdx + 1}</span>
 
@@ -1207,329 +1851,154 @@ function renderExercicesMuscu() {
           <div class="flex items-center gap-1 ml-1">
             <span class="text-slate-400">Poids (kg) :</span>
             <button type="button" onclick="ajusterSerieMuscu(${exoIdx}, ${sIdx}, 'poids', -2.5)" class="px-1.5 h-6 bg-slate-800 hover:bg-slate-700 rounded text-slate-200 font-bold">-2.5</button>
-            <input type="number" min="0" max="500" step="0.5" value="${s.poids}" onchange="definirSerieMuscu(${exoIdx}, ${sIdx}, 'poids', this.value)" class="w-16 text-center bg-slate-900 border border-slate-700 rounded py-0.5 text-sky-300 font-semibold" />
+            <input type="number" min="0" max="500" step="0.5" value="${s.poids}" onchange="definirSerieMuscu(${exoIdx}, ${sIdx}, 'poids', this.value)" class="w-16 text-center bg-slate-900 border border-slate-700 rounded py-0.5 text-slate-100 font-semibold" />
             <button type="button" onclick="ajusterSerieMuscu(${exoIdx}, ${sIdx}, 'poids', 2.5)" class="px-1.5 h-6 bg-slate-800 hover:bg-slate-700 rounded text-slate-200 font-bold">+2.5</button>
           </div>
 
-          ${exo.series.length > 1 ? `
-            <button type="button" onclick="supprimerSerieMuscu(${exoIdx}, ${sIdx})" title="Supprimer cette série" class="ml-auto text-slate-500 hover:text-rose-400 px-1.5 py-0.5 rounded">
-              ✕
-            </button>
-          ` : ""}
-        </div>
-      `;
-    }).join("");
+          <button type="button" onclick="supprimerSerieMuscu(${exoIdx}, ${sIdx})" class="ml-auto text-slate-500 hover:text-rose-400 px-1.5" title="Supprimer cette série">✕</button>
+        </div>`;
+        })
+        .join("");
 
-    return `
-      <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+      return `
+      <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 flex-1 min-w-[220px]">
-            <span class="text-xs font-bold text-slate-400">#${exoIdx + 1}</span>
-            <select onchange="changerNomExerciceMuscu(${exoIdx}, this.value)" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-100">
-              ${genererOptionsExercices(exo.nom)}
-            </select>
-          </div>
+          <select onchange="exercicesMuscu[${exoIdx}].nom = this.value" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white">
+            ${genererOptionsExercices(exo.nom)}
+          </select>
           <div class="flex items-center gap-2">
-            <button type="button" onclick="ajouterSerieMuscu(${exoIdx})" class="bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 px-2.5 py-1 rounded text-xs font-semibold transition">
-              + Série
-            </button>
-            <button type="button" onclick="supprimerExerciceMuscu(${exoIdx})" class="bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 px-2 py-1 rounded text-xs transition">
-              Supprimer
-            </button>
+            <button type="button" onclick="ajouterSerieMuscu(${exoIdx})" class="px-2.5 py-1 rounded-lg text-[11px] bg-slate-800 hover:bg-slate-700 text-emerald-300 font-semibold">+ Série</button>
+            <button type="button" onclick="supprimerExerciceMuscu(${exoIdx})" class="px-2 py-1 rounded-lg text-[11px] bg-rose-500/15 hover:bg-rose-500/25 text-rose-300">Retirer</button>
           </div>
         </div>
-        <div class="space-y-1.5 pl-2 border-l-2 border-slate-800">
-          ${seriesHtml}
-        </div>
-      </div>
-    `;
-  }).join("");
+        <div class="space-y-1.5">${seriesHtml}</div>
+      </div>`;
+    })
+    .join("");
 
-  recap.innerText = `${exercicesMuscu.length} exo(s) • ${totalSeries} série(s) • Tonnage : ${Math.round(totalTonnage)} kg`;
-}
-
-function fermerModalMuscu() {
-  muscuEditId = null;
-  exercicesMuscu = [];
-  document.getElementById("muscu-modal").classList.add("hidden");
-}
-
-function ouvrirModalMuscu() {
-  muscuEditId = null;
-  document.getElementById("muscu-panel-title").innerText = "Nouvelle séance de musculation";
-  document.getElementById("muscu-submit-btn").innerText = "Enregistrer la séance";
-
-  document.getElementById("muscu-date").value = new Date().toISOString().slice(0, 10);
-  document.getElementById("muscu-groupe").value = "Full Body / Gainage Triathlon";
-  document.getElementById("muscu-duree").value = 45;
-  document.getElementById("muscu-rpe").value = "7";
-  document.getElementById("muscu-bpm-moy").value = "";
-  document.getElementById("muscu-bpm-max").value = "";
-
-  exercicesMuscu = [
-    {
-      nom: "Squat barre",
-      series: [{ reps: 10, poids: 40 }]
-    }
-  ];
-
-  renderExercicesMuscu();
-  document.getElementById("muscu-modal").classList.remove("hidden");
-}
-
-async function chargerSeanceMuscuDansFormulaire(event, activityId, mode) {
-  if (event) event.stopPropagation();
-  if (!activityId) return;
-
-  const res = await fetch(`/api/activite/${activityId}`);
-  if (!res.ok) {
-    afficherToast("Impossible de charger cette séance de musculation.", "error");
-    return;
-  }
-  const d = await res.json();
-  const dyn = d.dynamiques || {};
-
-  if (mode === "edit") {
-    muscuEditId = activityId;
-    document.getElementById("muscu-panel-title").innerText = "Modifier la séance de musculation";
-    document.getElementById("muscu-submit-btn").innerText = "Mettre à jour la séance";
-    document.getElementById("muscu-date").value = (d.date || "").slice(0, 10) || new Date().toISOString().slice(0, 10);
-    document.getElementById("muscu-bpm-moy").value = d.bpm_moy > 0 ? d.bpm_moy : "";
-    document.getElementById("muscu-bpm-max").value = d.bpm_max > 0 ? d.bpm_max : "";
-  } else {
-    muscuEditId = null;
-    document.getElementById("muscu-panel-title").innerText = "Dupliquer la séance de musculation";
-    document.getElementById("muscu-submit-btn").innerText = "Enregistrer la copie";
-    document.getElementById("muscu-date").value = new Date().toISOString().slice(0, 10);
-    document.getElementById("muscu-bpm-moy").value = "";
-    document.getElementById("muscu-bpm-max").value = "";
-  }
-
-  const groupeSelect = document.getElementById("muscu-groupe");
-  if (dyn.groupe_musculaire && [...groupeSelect.options].some(o => o.value === dyn.groupe_musculaire)) {
-    groupeSelect.value = dyn.groupe_musculaire;
-  } else {
-    groupeSelect.value = "Full Body / Gainage Triathlon";
-  }
-
-  document.getElementById("muscu-duree").value = d.duree_min || 45;
-
-  const rpeMatch = (dyn.rpe_effort || "").match(/^(\d+)/);
-  document.getElementById("muscu-rpe").value = rpeMatch ? rpeMatch[1] : "7";
-
-  const exosSource = dyn.exercices_liste || [];
-  if (exosSource.length > 0) {
-    exercicesMuscu = exosSource.map(ex => ({
-      nom: ex.nom,
-      series: (ex.series || []).map(s => ({
-        reps: Number(s.reps) || 10,
-        poids: Number(s.poids_kg) || 0
-      }))
-    }));
-  } else {
-    exercicesMuscu = [{ nom: "Squat barre", series: [{ reps: 10, poids: 40 }] }];
-  }
-
-  renderExercicesMuscu();
-  document.getElementById("muscu-modal").classList.remove("hidden");
+  recap.innerText = `${exercicesMuscu.length} exercice(s) • ${totalSeries} série(s) • Tonnage : ${Math.round(totalTonnage)} kg`;
 }
 
 function ajouterExerciceMuscu() {
-  const dejaPris = new Set(exercicesMuscu.map(e => e.nom));
-  let prochainExo = "Squat barre";
-  for (const cat of CATALOGUE_EXERCICES) {
-    const candidat = cat.items.find(n => !dejaPris.has(n));
-    if (candidat) {
-      prochainExo = candidat;
-      break;
-    }
-  }
   exercicesMuscu.push({
-    nom: prochainExo,
-    series: [{ reps: 10, poids: 20 }]
+    nom: "Gainage planche (sec)",
+    series: [
+      { reps: 45, poids: 0 },
+      { reps: 45, poids: 0 }
+    ]
   });
   renderExercicesMuscu();
 }
 
-function supprimerExerciceMuscu(exoIdx) {
-  exercicesMuscu.splice(exoIdx, 1);
+function supprimerExerciceMuscu(idx) {
+  exercicesMuscu.splice(idx, 1);
   renderExercicesMuscu();
-}
-
-function changerNomExerciceMuscu(exoIdx, nom) {
-  if (exercicesMuscu[exoIdx]) {
-    exercicesMuscu[exoIdx].nom = nom;
-  }
 }
 
 function ajouterSerieMuscu(exoIdx) {
-  const exo = exercicesMuscu[exoIdx];
-  if (!exo) return;
-  const derniere = exo.series[exo.series.length - 1] || { reps: 10, poids: 20 };
-  exo.series.push({ reps: derniere.reps, poids: derniere.poids });
+  const series = exercicesMuscu[exoIdx].series;
+  const derniere = series[series.length - 1] || { reps: 10, poids: 0 };
+  series.push({ reps: derniere.reps, poids: derniere.poids });
   renderExercicesMuscu();
 }
 
-function supprimerSerieMuscu(exoIdx, serieIdx) {
-  const exo = exercicesMuscu[exoIdx];
-  if (!exo || exo.series.length <= 1) return;
-  exo.series.splice(serieIdx, 1);
+function supprimerSerieMuscu(exoIdx, sIdx) {
+  exercicesMuscu[exoIdx].series.splice(sIdx, 1);
   renderExercicesMuscu();
 }
 
-function ajusterSerieMuscu(exoIdx, serieIdx, champ, delta) {
-  const serie = exercicesMuscu[exoIdx]?.series[serieIdx];
-  if (!serie) return;
-  if (champ === "reps") {
-    serie.reps = Math.max(1, (Number(serie.reps) || 1) + delta);
-  } else {
-    serie.poids = Math.max(0, Math.round(((Number(serie.poids) || 0) + delta) * 10) / 10);
-  }
+function ajusterSerieMuscu(exoIdx, sIdx, champ, delta) {
+  const s = exercicesMuscu[exoIdx].series[sIdx];
+  const minVal = champ === "reps" ? 1 : 0;
+  s[champ] = Math.max(minVal, Math.round((Number(s[champ]) + delta) * 10) / 10);
   renderExercicesMuscu();
 }
 
-function definirSerieMuscu(exoIdx, serieIdx, champ, val) {
-  const serie = exercicesMuscu[exoIdx]?.series[serieIdx];
-  if (!serie) return;
-  if (champ === "reps") {
-    serie.reps = Math.max(1, parseInt(val, 10) || 1);
-  } else {
-    serie.poids = Math.max(0, Math.round((parseFloat(val) || 0) * 10) / 10);
-  }
+function definirSerieMuscu(exoIdx, sIdx, champ, val) {
+  const s = exercicesMuscu[exoIdx].series[sIdx];
+  const minVal = champ === "reps" ? 1 : 0;
+  s[champ] = Math.max(minVal, Number(val) || minVal);
   renderExercicesMuscu();
 }
 
 async function enregistrerMusculation(btn) {
-  const dateAct = document.getElementById("muscu-date").value;
-  const groupe = document.getElementById("muscu-groupe").value;
-  const duree = parseFloat(document.getElementById("muscu-duree").value);
-  const rpeVal = document.getElementById("muscu-rpe").value;
-  const bpmMoyVal = document.getElementById("muscu-bpm-moy").value;
-  const bpmMaxVal = document.getElementById("muscu-bpm-max").value;
+  const payload = {
+    date_act: document.getElementById("muscu-date").value,
+    groupe_musculaire: document.getElementById("muscu-groupe").value,
+    duree_min: parseFloat(document.getElementById("muscu-duree").value || "45"),
+    rpe: parseInt(document.getElementById("muscu-rpe").value || "7", 10),
+    bpm_moy: parseInt(document.getElementById("muscu-bpm-moy").value || "0", 10) || 0,
+    bpm_max: parseInt(document.getElementById("muscu-bpm-max").value || "0", 10) || 0,
+    exercices: exercicesMuscu
+  };
 
-  if (!dateAct || !duree || duree <= 0) {
-    afficherToast("Renseigne une date et une durée valide en minutes.", "error");
-    return;
-  }
-  if (exercicesMuscu.length === 0) {
-    afficherToast("Ajoute au moins un exercice avant d'enregistrer la séance.", "error");
-    return;
-  }
-
-  const texteOrig = btn.innerText;
-  const estEdition = Boolean(muscuEditId);
-  const idCible = muscuEditId;
-
+  const txtOrig = btn.innerText;
   btn.disabled = true;
-  btn.innerText = estEdition ? "Mise à jour..." : "Enregistrement...";
-
+  btn.innerText = "Enregistrement...";
   try {
-    const url = estEdition ? `/api/musculation/${idCible}` : "/api/musculation";
-    const method = estEdition ? "PUT" : "POST";
-
+    const url = muscuEditId ? `/api/musculation/${muscuEditId}` : "/api/musculation";
+    const method = muscuEditId ? "PUT" : "POST";
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        date_act: dateAct,
-        groupe_musculaire: groupe,
-        duree_min: duree,
-        rpe: rpeVal ? parseInt(rpeVal, 10) : null,
-        bpm_moy: bpmMoyVal ? parseInt(bpmMoyVal, 10) : 0,
-        bpm_max: bpmMaxVal ? parseInt(bpmMaxVal, 10) : 0,
-        exercices: exercicesMuscu
-      })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Erreur lors de l'enregistrement");
-
+    if (!res.ok) throw new Error(data.detail || "Erreur sauvegarde musculation");
     fermerModalMuscu();
-    afficherToast(
-      estEdition
-        ? "Séance de musculation mise à jour avec succès !"
-        : "Séance de musculation enregistrée et transmise au suivi du coach IA !",
-      "success"
-    );
+    afficherToast("Séance de musculation enregistrée !", "success");
     await chargerDashboard();
-
-    if (estEdition && seanceInspecteeId === idCible) {
-      await ouvrirDetailSeance(idCible);
-    }
   } catch (e) {
     afficherToast("Erreur : " + e.message, "error");
   } finally {
     btn.disabled = false;
-    btn.innerText = texteOrig;
+    btn.innerText = txtOrig;
   }
 }
 
-async function supprimerSeance(event, activityId, info) {
-  event.stopPropagation();
-  if (!activityId) return;
-  if (!confirm(`Supprimer définitivement la séance « ${info} » ?`)) return;
+/* ========================================================================= */
+/* ACTIONS GLOBALES, PLAN IA, GARMIN, HISTORIQUE & GRAPHIQUES                */
+/* ========================================================================= */
 
-  afficherToast("Suppression de la séance en cours...", "info", true);
-
-  try {
-    const res = await fetch(`/api/activite/${activityId}`, { method: "DELETE" });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Erreur lors de la suppression");
-
-    if (seanceInspecteeId === activityId) {
-      fermerDetailDrawer();
-    }
-    if (muscuEditId === activityId) {
-      fermerModalMuscu();
-    }
-    afficherToast(
-      activityId.startsWith("manual_")
-        ? "Séance de musculation supprimée."
-        : "Séance masquée (ignorée lors des prochains Sync Garmin).",
-      "info"
-    );
-    await chargerDashboard();
-  } catch (e) {
-    afficherToast("Erreur : " + e.message, "error");
-  }
-}
-
-function ouvrirModalCorbeille() {
-  document.getElementById("ignorees-modal").classList.remove("hidden");
-}
-
-function fermerModalCorbeille() {
-  document.getElementById("ignorees-modal").classList.add("hidden");
-}
-
-async function restaurerSeance(activityId, btn) {
-  if (!activityId) return;
-  const texteOrig = btn.innerText;
+async function lancerAction(url, btn) {
+  const txtOrig = btn.innerText;
   btn.disabled = true;
-  btn.innerText = "Restauration...";
-  afficherToast("Restauration et réimportation depuis Garmin Connect...", "info", true);
+  btn.innerText = "En cours...";
+  if (url.includes("generer-training")) {
+    afficherToast(
+      `Génération du plan IA selon le profil « ${profilEntrainementActif?.nom_profil || "actif"} »...`,
+      "info",
+      true
+    );
+  }
 
   try {
-    const res = await fetch(`/api/activite/${activityId}/restaurer`, { method: "POST" });
+    const res = await fetch(url, { method: "POST" });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Erreur lors de la restauration");
+    if (!res.ok) throw new Error(data.detail || `Erreur HTTP ${res.status}`);
 
-    fermerModalCorbeille();
-    afficherToast("Séance restaurée avec succès !", "success");
+    if (url.includes("sync-garmin")) {
+      afficherToast(`Synchronisation terminée : ${data.nouvelles_seances} nouvelle(s) séance(s).`, "success");
+    } else if (url.includes("enrichir-activites")) {
+      afficherToast(`${data.seances_enrichies} activité(s) enrichie(s).`, "success");
+    } else if (url.includes("generer-training")) {
+      afficherToast("Nouveau programme hebdomadaire généré par le Coach IA !", "success");
+    }
     await chargerDashboard();
   } catch (e) {
+    afficherToast("Erreur : " + e.message, "error", true);
+  } finally {
     btn.disabled = false;
-    btn.innerText = texteOrig;
-    afficherToast("Erreur : " + e.message, "error");
+    btn.innerText = txtOrig;
   }
 }
 
-async function envoyerSurGarmin(index, btn) {
-  const seance = planActuel[index];
+async function envoyerVersGarmin(idx, btn) {
+  const seance = planActuel[idx];
   if (!seance) return;
-  const texteOrig = btn.innerText;
+  const txtOrig = btn.innerText;
   btn.disabled = true;
   btn.innerText = "Envoi...";
-  afficherToast(`Planification de « ${seance.discipline} (${seance.jour}) » sur Garmin Connect...`, "info", true);
 
   try {
     const res = await fetch("/api/envoyer-workout-garmin", {
@@ -1538,747 +2007,785 @@ async function envoyerSurGarmin(index, btn) {
       body: JSON.stringify({ seance })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Échec envoi Garmin");
-
-    btn.innerText = "Planifié ✓";
-    btn.classList.remove("bg-sky-500/20", "text-sky-300", "border-sky-500/40");
-    btn.classList.add("bg-emerald-500/20", "text-emerald-300", "border-emerald-500/40");
-    afficherToast(`Séance planifiée sur ton calendrier Garmin le ${data.date_planifiee} !`, "success");
+    if (!res.ok) throw new Error(data.detail || "Erreur envoi Garmin");
+    btn.innerText = `Planifié (${data.date_planifiee})`;
+    afficherToast(`Séance envoyée sur Garmin Connect pour le ${data.date_planifiee} !`, "success");
   } catch (e) {
     btn.disabled = false;
-    btn.innerText = texteOrig;
+    btn.innerText = txtOrig;
     afficherToast("Erreur Garmin : " + e.message, "error");
   }
 }
 
-async function lancerAction(endpoint, btn) {
-  const texteOrig = btn.innerText;
-  btn.disabled = true;
-  btn.innerText = "En cours...";
-  afficherToast("Extraction et traitement en cours (15 à 30 s)...", "info", true);
+function renderPlanIA(rapport) {
+  const grid = document.getElementById("training-grid");
+  const bilanEl = document.getElementById("bilan-texte");
+  const ajustEl = document.getElementById("ajustements-liste");
+  const semBadge = document.getElementById("semaine-badge");
+  const dateEl = document.getElementById("rapport-date");
 
+  if (!rapport) {
+    planActuel = [];
+    grid.innerHTML = "";
+    return;
+  }
+
+  dateEl.innerText = `Généré le ${rapport.date || "-"}`;
+  if (semBadge && rapport.numero_semaine) {
+    semBadge.innerText = `Semaine ${rapport.numero_semaine} (${rapport.periode_semaine || ""})`;
+    semBadge.classList.remove("hidden");
+  }
+
+  let obj = {};
   try {
-    const res = await fetch(endpoint, { method: "POST" });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || `Erreur serveur (${res.status})`);
-    if (data.nouvelles_seances !== undefined) {
-      afficherToast(`Synchronisation terminée : ${data.nouvelles_seances} nouvelle(s) séance(s).`, "success");
-    } else if (data.seances_enrichies !== undefined) {
-      afficherToast(`Enrichissement terminé : ${data.seances_enrichies} séance(s) mise(s) à jour.`, "success");
-    } else {
-      afficherToast("Nouveau bilan physiologique et programme hebdomadaire générés !", "success");
-      changerOnglet("plan");
-    }
+    obj = JSON.parse(rapport.contenu);
+  } catch {
+    bilanEl.innerText = rapport.contenu || "";
+    return;
+  }
+
+  bilanEl.innerText = obj.bilan_semaine || "";
+  const items = [
+    ...(obj.alertes_fatigue || []).map((a) => ({ txt: a, type: "alert" })),
+    ...(obj.ajustements_cles || []).map((a) => ({ txt: a, type: "adj" })),
+    ...(obj.points_forts || []).map((p) => ({ txt: p, type: "ok" }))
+  ];
+  ajustEl.innerHTML = items.length
+    ? items
+        .map((it) => {
+          const col =
+            it.type === "alert"
+              ? "text-amber-300"
+              : it.type === "adj"
+              ? "text-sky-300"
+              : "text-emerald-300";
+          return `<li class="${col}">${escapeHtml(it.txt)}</li>`;
+        })
+        .join("")
+    : `<li class="text-slate-500 italic list-none">Aucun point particulier.</li>`;
+
+  planActuel = obj.programme_semaine_suivante || [];
+  grid.innerHTML = planActuel
+    .map((s, idx) => {
+      const isRepos = (s.discipline || "").toLowerCase().includes("repos");
+      const btnGarmin =
+        !isRepos && s.etapes_garmin && s.etapes_garmin.length > 0
+          ? `<button type="button" onclick="envoyerVersGarmin(${idx}, this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
+               Envoyer Garmin
+             </button>`
+          : "";
+
+      return `
+        <article class="glass-card rounded-xl p-4 flex flex-col justify-between space-y-3 border border-slate-800/90">
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+              <div>
+                <span class="text-sm font-extrabold text-white">${escapeHtml(s.jour)}</span>
+                ${s.date_fr ? `<span class="text-xs text-slate-400 ml-1.5">${escapeHtml(s.date_fr)}</span>` : ""}
+              </div>
+              <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${styleBadgeDiscipline(s.discipline)}">
+                ${escapeHtml(s.discipline)}
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              ${s.volume ? `<span class="font-bold text-white bg-slate-950 border border-slate-800 px-2 py-0.5 rounded">${escapeHtml(s.volume)}</span>` : ""}
+              ${s.intensite ? `<span class="text-amber-300 font-medium">${escapeHtml(s.intensite)}</span>` : ""}
+              ${s.cible_cardio_allure ? `<span class="text-sky-300">${escapeHtml(s.cible_cardio_allure)}</span>` : ""}
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(s.consignes || "")}</p>
+
+            ${
+              s.nutrition
+                ? `<div class="text-[11px] text-emerald-300/90 bg-emerald-950/20 border border-emerald-500/20 rounded-lg px-2.5 py-1.5">
+                     <strong>Nutrition :</strong> ${escapeHtml(s.nutrition)}
+                   </div>`
+                : ""
+            }
+
+            ${
+              s.justification_ecart_excel
+                ? `<div class="text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                     <strong class="text-slate-300">Arbitrage :</strong> ${escapeHtml(s.justification_ecart_excel)}
+                   </div>`
+                : ""
+            }
+          </div>
+
+          <div class="flex items-center justify-end pt-1">
+            ${btnGarmin}
+          </div>
+        </article>`;
+    })
+    .join("");
+}
+
+function filtrerHistorique(filtre, btn) {
+  filtreHistoriqueActif = filtre;
+  document.querySelectorAll(".hist-filter-btn").forEach((b) => {
+    b.classList.remove("bg-slate-800", "text-white", "font-semibold");
+    b.classList.add("text-slate-400");
+  });
+  if (btn) {
+    btn.classList.add("bg-slate-800", "text-white", "font-semibold");
+    btn.classList.remove("text-slate-400");
+  }
+  renderActivites();
+}
+
+function renderActivites() {
+  const tbody = document.getElementById("activites-body");
+  const badge = document.getElementById("history-count-badge");
+  if (!tbody) return;
+
+  const filtrees = toutesActivites.filter((a) => {
+    if (filtreHistoriqueActif === "all") return true;
+    const sp = (a[1] || "").toLowerCase();
+    return sp.includes(filtreHistoriqueActif);
+  });
+
+  if (badge) badge.innerText = `${filtrees.length}`;
+
+  tbody.innerHTML = filtrees
+    .map((a) => {
+      const [
+        dateAct,
+        sport,
+        distKm,
+        dureeMin,
+        bpmMoy,
+        bpmMax,
+        z2Min,
+        z3Min,
+        decoup,
+        pwrMoy,
+        cadMoy,
+        teAero,
+        actId,
+        load,
+        npW
+      ] = a;
+      const volTxt =
+        distKm > 0
+          ? `${Number(distKm).toFixed(1)} km • ${Math.round(dureeMin)} min`
+          : `${Math.round(dureeMin)} min`;
+      const pwrTxt = npW > 0 ? `${npW} W NP` : pwrMoy > 0 ? `${pwrMoy} W` : "-";
+      return `
+        <tr onclick="ouvrirDetailSeance('${escapeHtml(actId)}')" class="hover:bg-slate-800/40 cursor-pointer transition">
+          <td class="py-2.5 pr-3 whitespace-nowrap text-slate-300">${escapeHtml(dateAct)}</td>
+          <td class="py-2.5 pr-3 whitespace-nowrap">
+            <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${styleBadgeDiscipline(sport)}">${escapeHtml(sport)}</span>
+          </td>
+          <td class="py-2.5 pr-3 whitespace-nowrap font-semibold text-white">${volTxt}</td>
+          <td class="py-2.5 pr-3 whitespace-nowrap text-slate-300">${bpmMoy || "-"} / ${bpmMax || "-"}</td>
+          <td class="py-2.5 pr-3 whitespace-nowrap text-emerald-400 font-semibold">${Math.round(z2Min || 0)}m</td>
+          <td class="py-2.5 pr-3 whitespace-nowrap text-rose-400">${Math.round(z3Min || 0)}m</td>
+          <td class="py-2.5 pr-3 whitespace-nowrap text-slate-300">${decoup ? `${decoup}%` : "-"}</td>
+          <td class="py-2.5 pr-3 whitespace-nowrap text-slate-300">Load ${Math.round(load || 0)} • ${pwrTxt}</td>
+          <td class="py-2.5 text-right whitespace-nowrap">
+            <button type="button" onclick="supprimerSeance('${escapeHtml(actId)}', event)" class="px-2 py-1 rounded text-[11px] bg-rose-500/15 hover:bg-rose-500/25 text-rose-300">
+              Suppr.
+            </button>
+          </td>
+        </tr>`;
+    })
+    .join("");
+}
+
+async function supprimerSeance(actId, event) {
+  if (event) event.stopPropagation();
+  if (!confirm("Supprimer cette séance ?")) return;
+  try {
+    const res = await fetch(`/api/activite/${encodeURIComponent(actId)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error("Suppression impossible");
+    afficherToast("Séance supprimée.", "success");
     await chargerDashboard();
   } catch (e) {
     afficherToast("Erreur : " + e.message, "error");
-  } finally {
-    btn.disabled = false;
-    btn.innerText = texteOrig;
   }
 }
 
-function renderGraphiquesMacro(macro) {
-  if (!macro) return;
+function ouvrirModalCorbeille() {
+  const list = document.getElementById("ignorees-list");
+  list.innerHTML = activitesIgnorees.length
+    ? activitesIgnorees
+        .map(
+          (it) => `
+      <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs">
+        <div>
+          <span class="font-semibold text-white">${escapeHtml(it.date_act || "-")}</span> •
+          <span class="text-sky-300">${escapeHtml(it.sport || "-")}</span> •
+          <span class="text-slate-400">${Math.round(it.duree_min || 0)} min</span>
+        </div>
+        <button type="button" onclick="restaurerSeance('${escapeHtml(it.activity_id)}', this)" class="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">
+          Restaurer
+        </button>
+      </div>`
+        )
+        .join("")
+    : `<p class="text-xs text-slate-500">Aucune activité dans la corbeille.</p>`;
+  document.getElementById("ignorees-modal").classList.remove("hidden");
+}
 
-  const semaines = macro.semaines || [];
-  const semActuelle = semaines[semaines.length - 1];
-  const badgeVol = document.getElementById("macro-volume-badge");
-  if (semActuelle) {
-    badgeVol.innerText = `Semaine en cours : ${semActuelle.duree_totale_heures} h • Load ${semActuelle.charge_totale}`;
+function fermerModalCorbeille() {
+  document.getElementById("ignorees-modal").classList.add("hidden");
+}
+
+async function restaurerSeance(actId, btn) {
+  btn.disabled = true;
+  btn.innerText = "...";
+  try {
+    const res = await fetch(`/api/activite/${encodeURIComponent(actId)}/restaurer`, { method: "POST" });
+    if (!res.ok) throw new Error("Restauration impossible");
+    fermerModalCorbeille();
+    afficherToast("Séance restaurée depuis Garmin !", "success");
+    await chargerDashboard();
+  } catch (e) {
+    afficherToast("Erreur : " + e.message, "error");
   }
+}
 
-  if (macroVolumeChartInstance) macroVolumeChartInstance.destroy();
-  macroVolumeChartInstance = new Chart(document.getElementById("macroVolumeChart"), {
-    type: "bar",
-    data: {
-      labels: semaines.map(s => s.label),
-      datasets: [
-        {
-          label: "Course (km)",
-          data: semaines.map(s => s.course_km),
-          backgroundColor: "#38bdf8",
-          borderRadius: 4,
-          yAxisID: "y"
-        },
-        {
-          label: "Vélo (heures)",
-          data: semaines.map(s => s.velo_heures),
-          backgroundColor: "#f59e0b",
-          borderRadius: 4,
-          yAxisID: "y"
-        },
-        {
-          label: "Natation (km)",
-          data: semaines.map(s => s.natation_km),
-          backgroundColor: "#10b981",
-          borderRadius: 4,
-          yAxisID: "y"
-        },
-        {
-          type: "line",
-          label: "Charge (Load)",
-          data: semaines.map(s => s.charge_totale),
-          borderColor: "#f43f5e",
-          backgroundColor: "#f43f5e",
-          borderWidth: 2,
-          pointRadius: 3,
-          tension: 0.25,
-          yAxisID: "y1"
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      interaction: { mode: "index", intersect: false },
-      plugins: {
-        legend: { labels: { color: "#cbd5e1", font: { size: 11 } } },
-        tooltip: {
-          callbacks: {
-            afterBody: (items) => {
-              const idx = items[0]?.dataIndex;
-              if (idx === undefined || !semaines[idx]) return "";
-              const s = semaines[idx];
-              return `Détail : ${s.velo_km} km vélo • ${s.muscu_min} min muscu • ${s.nb_seances} séance(s)`;
-            }
-          }
-        }
-      },
-      scales: {
-        x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { display: false } },
-        y: {
-          type: "linear",
-          position: "left",
-          beginAtZero: true,
-          ticks: { color: "#94a3b8", font: { size: 10 } },
-          grid: { color: "#1e293b" },
-          title: { display: true, text: "km / heures", color: "#94a3b8", font: { size: 10 } }
-        },
-        y1: {
-          type: "linear",
-          position: "right",
-          beginAtZero: true,
-          ticks: { color: "#f43f5e", font: { size: 10 } },
-          grid: { drawOnChartArea: false },
-          title: { display: true, text: "Charge", color: "#f43f5e", font: { size: 10 } }
-        }
-      }
+/* ========================================================================= */
+/* TIROIR DÉTAIL TÉLÉMÉTRIQUE, ÉDITION MUSCU & GRAPHIQUES                    */
+/* ========================================================================= */
+
+function formaterDureeMin(minVal) {
+  const totSec = Math.max(0, Math.round((Number(minVal) || 0) * 60));
+  const h = Math.floor(totSec / 3600);
+  const m = Math.floor((totSec % 3600) / 60);
+  const s = totSec % 60;
+  if (h > 0) return `${h}h${String(m).padStart(2, "0")}`;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+async function ouvrirDetailSeance(actId) {
+  if (!actId) return;
+  seanceInspecteeId = String(actId);
+
+  try {
+    const resp = await fetch(`/api/activite/${encodeURIComponent(actId)}`);
+    if (!resp.ok) {
+      throw new Error(`Impossible de charger la séance (HTTP ${resp.status})`);
     }
-  });
+    const act = await resp.json();
 
-  const efCourse = macro.ef_course_z2 || [];
-  const efVelo = macro.ef_velo_z2 || [];
-  const efBadges = document.getElementById("ef-badges");
-  const efCanvas = document.getElementById("efChart");
-  const efEmpty = document.getElementById("ef-empty-msg");
+    document.getElementById("detail-titre").innerText = act.nom_seance || act.sport || "Séance";
+    document.getElementById("detail-sous-titre").innerText = `${act.date || "-"} • ${act.sport || "-"}`;
 
-  let badgesHtml = "";
-  if (efCourse.length > 0) {
-    const dernierCap = efCourse[efCourse.length - 1].ef;
-    const evoCap = macro.ef_course_evolution_pct;
-    const evoTxt = evoCap !== null ? ` (${evoCap > 0 ? "+" : ""}${evoCap}%)` : "";
-    badgesHtml += `<span class="bg-sky-500/15 text-sky-300 border border-sky-500/40 px-2 py-0.5 rounded">CAP EF : <strong>${dernierCap}</strong>${evoTxt}</span>`;
+    const distTxt = act.distance_km > 0 ? `${Number(act.distance_km).toFixed(2)} km` : "—";
+    const fcTxt = act.bpm_moy > 0 ? `${act.bpm_moy} / ${act.bpm_max || "-"} bpm` : "—";
+    const decVal = act.decouplage_isole?.disponible
+      ? `${act.decouplage_isole.decouplage_isole_pct} %`
+      : act.decouplage_pct
+      ? `${act.decouplage_pct} %`
+      : "—";
+    const chargeTxt = act.np_watts > 0
+      ? `${act.np_watts} W NP`
+      : act.puissance_moy > 0
+      ? `${act.puissance_moy} W`
+      : act.training_load > 0
+      ? `Load ${Math.round(act.training_load)}`
+      : "—";
+
+    document.getElementById("detail-metrics-grid").innerHTML = `
+      <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+        <span class="text-[11px] text-slate-400">Durée</span>
+        <p class="text-base font-bold text-white mt-0.5">${formaterDureeMin(act.duree_min)}</p>
+      </div>
+      <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+        <span class="text-[11px] text-slate-400">Distance</span>
+        <p class="text-base font-bold text-sky-300 mt-0.5">${distTxt}</p>
+      </div>
+      <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+        <span class="text-[11px] text-slate-400">FC Moy / Max</span>
+        <p class="text-base font-bold text-rose-300 mt-0.5">${fcTxt}</p>
+      </div>
+      <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+        <span class="text-[11px] text-slate-400">Découplage / Puiss.</span>
+        <p class="text-base font-bold text-emerald-300 mt-0.5">${decVal} • ${chargeTxt}</p>
+      </div>
+    `;
+
+    renderDetailMusculation(act);
+    renderDetailTelemetryChart(act);
+    renderDetailZonesFC(act);
+    renderDetailLaps(act);
+
+    document.getElementById("detail-drawer").classList.remove("hidden");
+  } catch (err) {
+    afficherToast("Erreur : " + err.message, "error");
   }
-  if (efVelo.length > 0) {
-    const dernierVelo = efVelo[efVelo.length - 1].ef;
-    const evoVelo = macro.ef_velo_evolution_pct;
-    const evoTxt = evoVelo !== null ? ` (${evoVelo > 0 ? "+" : ""}${evoVelo}%)` : "";
-    badgesHtml += `<span class="bg-amber-500/15 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded">Vélo EF : <strong>${dernierVelo}</strong>${evoTxt}</span>`;
-  }
-  efBadges.innerHTML = badgesHtml;
+}
 
-  if (efCourse.length === 0 && efVelo.length === 0) {
-    efCanvas.classList.add("hidden");
-    efEmpty.classList.remove("hidden");
+function renderDetailMusculation(act) {
+  const box = document.getElementById("detail-muscu-box");
+  const list = document.getElementById("detail-muscu-list");
+  const actions = document.getElementById("detail-muscu-actions");
+  if (!box || !list || !actions) return;
+
+  const isMuscu = /muscu|strength|renfo|ppg/i.test(String(act.sport || ""));
+  if (!isMuscu) {
+    box.classList.add("hidden");
+    actions.classList.add("hidden");
+    actions.innerHTML = "";
+    list.innerHTML = "";
     return;
   }
 
-  efCanvas.classList.remove("hidden");
-  efEmpty.classList.add("hidden");
+  box.classList.remove("hidden");
+  if (String(act.activity_id || "").startsWith("manual_")) {
+    actions.classList.remove("hidden");
+    actions.innerHTML = `
+      <button type="button" id="btn-edit-muscu-detail" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/40 transition">
+        Modifier la séance
+      </button>
+    `;
+    document.getElementById("btn-edit-muscu-detail").onclick = () => ouvrirEditionMusculation(act);
+  } else {
+    actions.classList.add("hidden");
+    actions.innerHTML = "";
+  }
 
-  const toutesDates = [...new Set([...efCourse.map(p => p.date), ...efVelo.map(p => p.date)])].sort();
-  const mapCap = Object.fromEntries(efCourse.map(p => [p.date, p]));
-  const mapVelo = Object.fromEntries(efVelo.map(p => [p.date, p]));
+  const dyn = act.dynamiques || {};
+  const exercices = Array.isArray(dyn.exercices_liste) ? dyn.exercices_liste : [];
+  const resumeMeta = [
+    dyn.groupe_musculaire ? `Focus : ${escapeHtml(dyn.groupe_musculaire)}` : "",
+    dyn.rpe_effort ? `RPE : ${escapeHtml(dyn.rpe_effort)}` : "",
+    dyn.tonnage_total_kg ? `Tonnage : ${dyn.tonnage_total_kg} kg` : ""
+  ]
+    .filter(Boolean)
+    .join(" • ");
 
-  if (efChartInstance) efChartInstance.destroy();
-  efChartInstance = new Chart(efCanvas, {
+  if (exercices.length === 0) {
+    list.innerHTML = `<p class="text-slate-400">${resumeMeta || "Aucun détail d'exercice enregistré."}</p>`;
+    return;
+  }
+
+  list.innerHTML =
+    (resumeMeta ? `<p class="text-slate-400 mb-2">${resumeMeta}</p>` : "") +
+    exercices
+      .map((ex) => {
+        const seriesTxt = (ex.series || [])
+          .map((s) => `${s.reps}×${s.poids_kg > 0 ? `${s.poids_kg}kg` : "PDC"}`)
+          .join(", ");
+        return `
+          <div class="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-slate-800/70">
+            <span class="font-semibold text-slate-200">${escapeHtml(ex.nom || "Exercice")}</span>
+            <span class="font-mono text-purple-300">${escapeHtml(seriesTxt)}</span>
+          </div>`;
+      })
+      .join("");
+}
+
+function ouvrirEditionMusculation(act) {
+  muscuEditId = act.activity_id;
+  const dyn = act.dynamiques || {};
+
+  document.getElementById("muscu-panel-title").innerText = "Modifier la séance de musculation";
+  document.getElementById("muscu-submit-btn").innerText = "Enregistrer les modifications";
+  document.getElementById("muscu-date").value = String(act.date || "").slice(0, 10);
+
+  const selGroupe = document.getElementById("muscu-groupe");
+  if (selGroupe && dyn.groupe_musculaire) {
+    selGroupe.value = dyn.groupe_musculaire;
+  }
+  document.getElementById("muscu-duree").value = Math.round(Number(act.duree_min) || 45);
+  document.getElementById("muscu-rpe").value = String(parseInt(String(dyn.rpe_effort || "7"), 10) || 7);
+  document.getElementById("muscu-bpm-moy").value = act.bpm_moy || "";
+  document.getElementById("muscu-bpm-max").value = act.bpm_max || "";
+
+  const exosRaw = Array.isArray(dyn.exercices_liste) ? dyn.exercices_liste : [];
+  exercicesMuscu = exosRaw.length
+    ? exosRaw.map((ex) => ({
+        nom: ex.nom,
+        series: (ex.series || []).map((s) => ({
+          reps: Number(s.reps) || 10,
+          poids: Number(s.poids_kg ?? s.poids ?? 0)
+        }))
+      }))
+    : [{ nom: "Squat barre", series: [{ reps: 10, poids: 40 }] }];
+
+  renderExercicesMuscu();
+  fermerDetailDrawer();
+  document.getElementById("muscu-modal").classList.remove("hidden");
+}
+
+function renderDetailTelemetryChart(act) {
+  const box = document.getElementById("detail-chart-box");
+  const canvas = document.getElementById("detailChart");
+  if (!canvas || !box) return;
+
+  if (detailChartInstance) {
+    detailChartInstance.destroy();
+    detailChartInstance = null;
+  }
+
+  const samples = Array.isArray(act.courbe) ? act.courbe : [];
+  if (samples.length === 0) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+
+  const labels = samples.map((p, idx) => (p.t !== undefined && p.t !== null ? `${Math.round(p.t)}'` : `${idx}`));
+  const hrData = samples.map((p) => p.hr ?? null);
+  const hasPower = samples.some((p) => (p.pwr || 0) > 0);
+  const perfData = samples.map((p) => (hasPower ? (p.pwr || null) : (p.vit_kmh || null)));
+
+  const datasets = [
+    {
+      label: "FC (bpm)",
+      data: hrData,
+      borderColor: "#f43f5e",
+      backgroundColor: "rgba(244, 63, 94, 0.12)",
+      borderWidth: 1.8,
+      pointRadius: 0,
+      tension: 0.25,
+      yAxisID: "y"
+    }
+  ];
+
+  if (perfData.some((v) => v !== null && v > 0)) {
+    datasets.push({
+      label: hasPower ? "Puissance (W)" : "Vitesse (km/h)",
+      data: perfData,
+      borderColor: "#38bdf8",
+      backgroundColor: "rgba(56, 189, 248, 0.1)",
+      borderWidth: 1.5,
+      pointRadius: 0,
+      tension: 0.25,
+      yAxisID: "y1"
+    });
+  }
+
+  detailChartInstance = new Chart(canvas.getContext("2d"), {
     type: "line",
-    data: {
-      labels: toutesDates.map(d => d.slice(5)),
-      datasets: [
-        {
-          label: "EF Course (m/min ÷ BPM)",
-          data: toutesDates.map(d => mapCap[d] ? mapCap[d].ef : null),
-          borderColor: "#38bdf8",
-          backgroundColor: "#38bdf8",
-          borderWidth: 2,
-          pointRadius: 4,
-          spanGaps: true,
-          tension: 0.2,
-          yAxisID: "y"
-        },
-        {
-          label: "EF Vélo (W ÷ BPM)",
-          data: toutesDates.map(d => mapVelo[d] ? mapVelo[d].ef : null),
-          borderColor: "#f59e0b",
-          backgroundColor: "#f59e0b",
-          borderWidth: 2,
-          pointRadius: 4,
-          spanGaps: true,
-          tension: 0.2,
-          yAxisID: "y1"
-        }
-      ]
-    },
+    data: { labels, datasets },
     options: {
       responsive: true,
       interaction: { mode: "index", intersect: false },
-      plugins: {
-        legend: { labels: { color: "#cbd5e1", font: { size: 11 } } },
-        tooltip: {
-          callbacks: {
-            afterLabel: (ctx) => {
-              const dateIso = toutesDates[ctx.dataIndex];
-              if (ctx.datasetIndex === 0 && mapCap[dateIso]) {
-                const p = mapCap[dateIso];
-                const bpmInfo = p.bpm_moy_z2 || p.bpm_moy;
-                const segInfo = p.duree_z2_retenue_min ? ` • ${p.duree_z2_retenue_min} min en Z2 pure` : "";
-                return `  → ${p.vitesse_kmh} km/h à ${bpmInfo} BPM (${p.distance_km} km${segInfo})`;
-              }
-              if (ctx.datasetIndex === 1 && mapVelo[dateIso]) {
-                const p = mapVelo[dateIso];
-                const bpmInfo = p.bpm_moy_z2 || p.bpm_moy;
-                const segInfo = p.duree_z2_retenue_min ? ` • ${p.duree_z2_retenue_min} min en Z2 pure` : "";
-                return `  → ${p.np_w} W à ${bpmInfo} BPM (${p.duree_min} min${segInfo})`;
-              }
-              return "";
-            }
-          }
-        }
-      },
+      plugins: { legend: { labels: { color: "#cbd5e1" } } },
       scales: {
-        x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { display: false } },
-        y: {
-          type: "linear",
-          position: "left",
-          ticks: { color: "#94a3b8", font: { size: 10 } },
-          grid: { color: "#1e293b" },
-          title: { display: true, text: "EF Course", color: "#94a3b8", font: { size: 10 } }
-        },
-        y1: {
-          type: "linear",
-          position: "right",
-          ticks: { color: "#94a3b8", font: { size: 10 } },
-          grid: { drawOnChartArea: false },
-          title: { display: true, text: "EF Vélo", color: "#94a3b8", font: { size: 10 } }
-        }
+        x: { ticks: { color: "#94a3b8", maxTicksLimit: 10 }, grid: { display: false } },
+        y: { position: "left", ticks: { color: "#fda4af" }, grid: { color: "rgba(148,163,184,0.08)" } },
+        y1: { position: "right", ticks: { color: "#7dd3fc" }, grid: { drawOnChartArea: false } }
       }
     }
   });
+}
+
+function renderDetailZonesFC(act) {
+  const container = document.getElementById("detail-zones");
+  if (!container) return;
+
+  const zones = Array.isArray(act.zones_fc) ? act.zones_fc : [];
+  if (zones.length === 0) {
+    container.innerHTML = `<span class="text-xs text-slate-500">Aucune répartition cardiaque disponible.</span>`;
+    return;
+  }
+
+  container.innerHTML = zones
+    .map((z) => {
+      const label = z.zone || `Z${z.zoneNumber || "?"}`;
+      const minVal = z.temps_min ?? (z.secsInZone ? Math.round(z.secsInZone / 60) : 0);
+      return `
+        <span class="px-2.5 py-1 rounded-lg text-xs bg-slate-950 border border-slate-800 text-slate-300">
+          <strong class="text-white">${escapeHtml(label)}</strong> : ${minVal} min
+        </span>`;
+    })
+    .join("");
+}
+
+function renderDetailLaps(act) {
+  const box = document.getElementById("detail-laps-box");
+  const tbody = document.getElementById("detail-laps-body");
+  if (!box || !tbody) return;
+
+  const laps = Array.isArray(act.laps) ? act.laps : [];
+  if (laps.length === 0) {
+    box.classList.add("hidden");
+    tbody.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hidden");
+
+  tbody.innerHTML = laps
+    .map((lap, idx) => {
+      const dist = lap.distance_km > 0 ? `${Number(lap.distance_km).toFixed(2)} km` : "-";
+      const duree = lap.duree_min !== undefined ? formaterDureeMin(lap.duree_min) : "-";
+      const allure = lap.allure || (lap.vitesse_kmh > 0 ? `${lap.vitesse_kmh} km/h` : "-");
+      const fc = lap.bpm_moy ? `${lap.bpm_moy}/${lap.bpm_max || "-"}` : "-";
+      const pwr = lap.puissance_moy ? `${lap.puissance_moy} W` : "-";
+      const cad = lap.cadence_moy ? `${lap.cadence_moy}` : "-";
+      const gct = lap.gct_ms ? `${lap.gct_ms} ms` : "-";
+      return `
+        <tr class="text-slate-300">
+          <td class="py-1.5 pr-3 font-mono text-slate-400">#${lap.tour || idx + 1}</td>
+          <td class="py-1.5 pr-3">${escapeHtml(lap.type || "-")}</td>
+          <td class="py-1.5 pr-3">${dist}</td>
+          <td class="py-1.5 pr-3 font-mono">${duree}</td>
+          <td class="py-1.5 pr-3 text-sky-300">${escapeHtml(allure)}</td>
+          <td class="py-1.5 pr-3">${fc}</td>
+          <td class="py-1.5 pr-3 text-amber-300">${pwr}</td>
+          <td class="py-1.5 pr-3">${cad}</td>
+          <td class="py-1.5">${gct}</td>
+        </tr>`;
+    })
+    .join("");
 }
 
 function fermerDetailDrawer() {
-  document.getElementById("detail-drawer").classList.add("hidden");
   seanceInspecteeId = null;
+  document.getElementById("detail-drawer")?.classList.add("hidden");
 }
 
-async function ouvrirDetailSeance(activityId) {
-  if (!activityId) return;
-  const res = await fetch(`/api/activite/${activityId}`);
-  if (!res.ok) {
-    afficherToast("Impossible de charger le détail de la séance.", "error");
-    return;
-  }
-  const d = await res.json();
-  seanceInspecteeId = activityId;
+function renderGraphiques(macro, activites) {
+  const semaines = macro?.semaines || [];
 
-  const drawer = document.getElementById("detail-drawer");
-  drawer.classList.remove("hidden");
-
-  const isMuscu = d.sport === "strength_training";
-  const sportTitre = isMuscu ? "Musculation (local)" : d.sport;
-  document.getElementById("detail-titre").innerText = `${d.nom_seance} (${sportTitre})`;
-  document.getElementById("detail-sous-titre").innerText =
-    `Date : ${d.date} • ${d.distance_km > 0 ? d.distance_km + " km en " : ""}${d.duree_min} min${d.denivele_pos ? " • D+ : " + d.denivele_pos + " m" : ""}`;
-
-  const detailMuscuActions = document.getElementById("detail-muscu-actions");
-  if (isMuscu) {
-    detailMuscuActions.classList.remove("hidden");
-    detailMuscuActions.innerHTML = `
-      <button type="button" onclick="chargerSeanceMuscuDansFormulaire(event, '${activityId}', 'edit')" class="bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 px-3 py-1.5 rounded-lg text-xs font-semibold transition">
-        Modifier
-      </button>
-      <button type="button" onclick="chargerSeanceMuscuDansFormulaire(event, '${activityId}', 'duplicate')" class="bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 px-3 py-1.5 rounded-lg text-xs font-semibold transition">
-        Dupliquer
-      </button>
-    `;
-  } else {
-    detailMuscuActions.classList.add("hidden");
-    detailMuscuActions.innerHTML = "";
+  // 1. Volume & Charge Hebdomadaire (8 sem.)
+  const macroBadge = document.getElementById("macro-volume-badge");
+  const totHeures8s = semaines.reduce((acc, s) => acc + (Number(s.duree_totale_heures) || 0), 0);
+  if (macroBadge) {
+    macroBadge.innerText = `${totHeures8s.toFixed(1)} h sur 8 sem.`;
   }
 
-  const cartes = [
-    { label: "Training Load", val: d.training_load || "-" },
-    { label: "TE Aéro / Anaéro", val: `${d.te_aerobie || 0} / ${d.te_anaerobie || 0}` },
-    { label: "Puissance Moy / NP", val: d.puissance_moy ? `${d.puissance_moy}W / ${d.np_watts}W` : "-" },
-    { label: "Variability Index", val: d.variability_index || "-" },
-    { label: "Cadence Moy", val: d.cadence_moy ? `${d.cadence_moy}` : "-" },
-    { label: "Découplage Brut", val: `${d.decouplage_pct} %` },
-  ];
-
-  const decIso = d.decouplage_isole;
-  if (decIso && decIso.disponible) {
-    const signe = decIso.decouplage_isole_pct > 0 ? "+" : "";
-    const seuilRef = decIso.plafond_z2_reference_bpm || profilActuel?.plafond_z2_bpm || 149;
-    const alerteZ2 = decIso.franchissement_plafond_z2 ? ` • ⚠ >${seuilRef} bpm M2` : "";
-    cartes.push({
-      label: "Découplage Isolé (hors 10')",
-      val: `${signe}${decIso.decouplage_isole_pct} %`,
-      sub: `FC M1→M2 : ${decIso.bpm_moy_moitie_1}→${decIso.bpm_moy_moitie_2} bpm${alerteZ2}`,
-      accent: decIso.decouplage_isole_pct > 8 ? "text-rose-400" : (decIso.decouplage_isole_pct >= 5 ? "text-amber-400" : "text-emerald-400")
-    });
-  }
-
-  const efZ2 = d.ef_segments_z2;
-  if (efZ2 && efZ2.ef) {
-    const uniteEf = d.sport && d.sport.toLowerCase().includes("run") ? "(m/min)/bpm" : "W/bpm";
-    cartes.push({
-      label: "EF Z2 (segments purs)",
-      val: `${efZ2.ef} ${uniteEf}`,
-      sub: `${efZ2.duree_z2_retenue_min} min en Z2 (${efZ2.bpm_moy_z2} bpm moy)`,
-      accent: "text-sky-300"
-    });
-  }
-
-  const dyn = d.dynamiques || {};
-  if (dyn.groupe_musculaire) cartes.push({ label: "Focus Muscu", val: dyn.groupe_musculaire });
-  if (dyn.rpe_effort) cartes.push({ label: "Difficulté (RPE)", val: dyn.rpe_effort });
-  if (dyn.total_series) cartes.push({ label: "Séries / Reps", val: `${dyn.total_series} séries / ${dyn.total_repetitions || 0} reps` });
-  if (dyn.tonnage_total_kg !== undefined) cartes.push({ label: "Tonnage total", val: `${dyn.tonnage_total_kg} kg` });
-  if (dyn.temps_contact_sol_ms) cartes.push({ label: "Contact Sol", val: `${dyn.temps_contact_sol_ms} ms` });
-  if (dyn.derive_contact_sol_ms !== undefined) cartes.push({ label: "Dérive GCT", val: `${dyn.derive_contact_sol_ms > 0 ? "+" : ""}${dyn.derive_contact_sol_ms} ms` });
-  if (dyn.oscillation_verticale_cm) cartes.push({ label: "Oscillation Vert.", val: `${dyn.oscillation_verticale_cm} cm` });
-  if (dyn.longueur_foulee_m) cartes.push({ label: "Longueur Foulée", val: `${dyn.longueur_foulee_m} m` });
-  if (dyn.respiration_rpm) cartes.push({ label: "Respiration", val: `${dyn.respiration_rpm} rpm` });
-  if (d.swolf) cartes.push({ label: "SWOLF", val: `${d.swolf}` });
-
-  document.getElementById("detail-metrics-grid").innerHTML = cartes.map(c => `
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-      <p class="text-[11px] text-slate-400">${c.label}</p>
-      <p class="text-sm font-bold ${c.accent || "text-slate-100"} mt-0.5">${c.val}</p>
-      ${c.sub ? `<p class="text-[10px] text-slate-400 mt-0.5">${c.sub}</p>` : ""}
-    </div>
-  `).join("");
-
-  const muscuBox = document.getElementById("detail-muscu-box");
-  const muscuList = document.getElementById("detail-muscu-list");
-  const exosListe = dyn.exercices_liste || [];
-  if (exosListe.length > 0) {
-    muscuBox.classList.remove("hidden");
-    muscuList.innerHTML = exosListe.map((ex, i) => {
-      const lignesSeries = (ex.series || []).map((s, idx) => {
-        const p = s.poids_kg > 0 ? `${s.poids_kg} kg` : "Poids du corps";
-        return `<li class="text-slate-300">Série ${idx + 1} : <strong class="text-sky-300">${s.reps} reps</strong> @ <strong class="text-purple-300">${p}</strong></li>`;
-      }).join("");
-      return `
-        <div class="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
-          <p class="font-bold text-slate-100 mb-1">${i + 1}. ${escapeHtml(ex.nom)}</p>
-          <ul class="space-y-0.5 pl-2 border-l border-purple-500/40">${lignesSeries}</ul>
-        </div>
-      `;
-    }).join("");
-  } else {
-    muscuBox.classList.add("hidden");
-    muscuList.innerHTML = "";
-  }
-
-  document.getElementById("detail-zones").innerHTML = (d.zones_fc || []).map(z => `
-    <span class="text-xs bg-slate-900 border border-slate-800 px-2.5 py-1 rounded-lg text-slate-300">
-      <strong class="text-sky-400">${z.zone}</strong> (≥${z.seuil_bas} bpm) : ${z.minutes} min
-    </span>
-  `).join("");
-
-  const lapsBox = document.getElementById("detail-laps-box");
-  const lapsBody = document.getElementById("detail-laps-body");
-  if ((d.laps || []).length > 0) {
-    lapsBox.classList.remove("hidden");
-    lapsBody.innerHTML = d.laps.map(l => `
-      <tr>
-        <td class="py-1.5 pr-3 font-semibold">${l.tour}</td>
-        <td class="py-1.5 pr-3 text-slate-400">${l.type}</td>
-        <td class="py-1.5 pr-3">${l.distance_km} km</td>
-        <td class="py-1.5 pr-3">${l.duree_min} min</td>
-        <td class="py-1.5 pr-3 text-sky-300">${l.allure}</td>
-        <td class="py-1.5 pr-3">${l.bpm_moy} / ${l.bpm_max}</td>
-        <td class="py-1.5 pr-3">${l.puissance_w ? l.puissance_w + " W" : "-"}</td>
-        <td class="py-1.5 pr-3">${l.cadence || "-"}</td>
-        <td class="py-1.5">${l.gct_ms ? l.gct_ms + " ms" : "-"}</td>
-      </tr>
-    `).join("");
-  } else {
-    lapsBox.classList.add("hidden");
-    lapsBody.innerHTML = "";
-  }
-
-  const chartBox = document.getElementById("detail-chart-box");
-  const courbe = d.courbe || [];
-  if (courbe.length > 0) {
-    chartBox.classList.remove("hidden");
-    const hasPower = courbe.some(p => p.pwr && p.pwr > 0);
-    if (detailChartInstance) detailChartInstance.destroy();
-    detailChartInstance = new Chart(document.getElementById("detailChart"), {
-      type: "line",
+  const macroCanvas = document.getElementById("macroVolumeChart");
+  if (macroCanvas) {
+    if (macroVolumeChartInstance) macroVolumeChartInstance.destroy();
+    macroVolumeChartInstance = new Chart(macroCanvas.getContext("2d"), {
+      type: "bar",
       data: {
-        labels: courbe.map(p => `${p.t}m`),
+        labels: semaines.map((s) => s.label),
         datasets: [
           {
-            label: "FC (BPM)",
-            data: courbe.map(p => p.hr),
+            label: "Course (km)",
+            data: semaines.map((s) => s.course_km || 0),
+            backgroundColor: "rgba(56, 189, 248, 0.75)",
+            yAxisID: "y"
+          },
+          {
+            label: "Vélo (h)",
+            data: semaines.map((s) => s.velo_heures || 0),
+            backgroundColor: "rgba(251, 191, 36, 0.75)",
+            yAxisID: "y"
+          },
+          {
+            label: "Natation (km)",
+            data: semaines.map((s) => s.natation_km || 0),
+            backgroundColor: "rgba(16, 185, 129, 0.75)",
+            yAxisID: "y"
+          },
+          {
+            label: "Charge Garmin",
+            data: semaines.map((s) => s.charge_totale || 0),
+            type: "line",
             borderColor: "#f43f5e",
-            borderWidth: 1.5,
-            pointRadius: 0,
-            yAxisID: "y",
-          },
-          {
-            label: hasPower ? "Puissance (W)" : "Vitesse (km/h)",
-            data: courbe.map(p => hasPower ? p.pwr : p.vit_kmh),
-            borderColor: "#38bdf8",
-            borderWidth: 1.5,
-            pointRadius: 0,
-            yAxisID: "y1",
-          },
-          {
-            label: "Altitude (m)",
-            data: courbe.map(p => p.ele),
-            borderColor: "#64748b",
-            backgroundColor: "rgba(100, 116, 139, 0.12)",
-            fill: true,
-            borderWidth: 1,
-            pointRadius: 0,
-            yAxisID: "y2",
+            backgroundColor: "rgba(244, 63, 94, 0.2)",
+            tension: 0.3,
+            yAxisID: "y1"
           }
         ]
       },
       options: {
         responsive: true,
         interaction: { mode: "index", intersect: false },
-        plugins: { legend: { labels: { color: "#cbd5e1", font: { size: 11 } } } },
+        plugins: { legend: { labels: { color: "#cbd5e1", boxWidth: 12 } } },
         scales: {
-          x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { display: false } },
-          y: { type: "linear", position: "left", ticks: { color: "#f43f5e", font: { size: 10 } }, grid: { color: "#1e293b" }, title: { display: true, text: "BPM", color: "#f43f5e", font: { size: 10 } } },
-          y1: { type: "linear", position: "right", ticks: { color: "#38bdf8", font: { size: 10 } }, grid: { drawOnChartArea: false }, title: { display: true, text: hasPower ? "Watts" : "km/h", color: "#38bdf8", font: { size: 10 } } },
-          y2: { display: false }
+          x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
+          y: { position: "left", ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.08)" } },
+          y1: { position: "right", ticks: { color: "#fda4af" }, grid: { drawOnChartArea: false } }
         }
       }
     });
-  } else {
-    chartBox.classList.add("hidden");
-  }
-}
-
-function styleBadgeDiscipline(disc) {
-  const d = (disc || "").toLowerCase();
-  if (d.includes("nat") || d.includes("swim")) {
-    return "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
-  }
-  if (d.includes("vélo") || d.includes("velo") || d.includes("cycl")) {
-    return "bg-amber-500/15 text-amber-300 border-amber-500/30";
-  }
-  if (d.includes("musc") || d.includes("strength") || d.includes("renf")) {
-    return "bg-purple-500/15 text-purple-300 border-purple-500/30";
-  }
-  if (d.includes("repos")) {
-    return "bg-slate-800 text-slate-400 border-slate-700";
-  }
-  return "bg-sky-500/15 text-sky-300 border-sky-500/30";
-}
-
-function filtrerHistorique(filtre, btnEl) {
-  filtreHistoriqueActif = filtre;
-  document.querySelectorAll(".hist-filter-btn").forEach((b) => {
-    b.classList.remove("bg-slate-800", "text-white", "font-semibold");
-    b.classList.add("text-slate-400", "font-medium");
-  });
-  if (btnEl) {
-    btnEl.classList.remove("text-slate-400", "font-medium");
-    btnEl.classList.add("bg-slate-800", "text-white", "font-semibold");
-  }
-  renderTableauHistorique();
-}
-
-function renderTableauHistorique() {
-  const actBody = document.getElementById("activites-body");
-  const countBadge = document.getElementById("history-count-badge");
-  if (!actBody) return;
-
-  const filtrees = toutesActivites.filter((a) => {
-    if (filtreHistoriqueActif === "all") return true;
-    const sport = (a[1] || "").toLowerCase();
-    return sport.includes(filtreHistoriqueActif);
-  });
-
-  if (countBadge) countBadge.innerText = filtrees.length;
-
-  if (!filtrees.length) {
-    actBody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-500">Aucune séance dans cette catégorie.</td></tr>`;
-    return;
   }
 
-  actBody.innerHTML = filtrees.map((a) => {
-    const actId = a[12];
-    const isMuscu = a[1] === "strength_training";
-    const sportLabel = isMuscu ? "Musculation" : a[1];
-    const distDurLabel = a[2] > 0 ? `${a[2]} km • ${a[3]} min` : `${a[3]} min`;
-    const load = a[13] ? `Load ${a[13]}` : "";
-    const np = a[14] ? ` • NP ${a[14]}W` : "";
-    const dplus = a[15] ? ` • +${a[15]}m` : "";
-    const decVal = Number(a[8] || 0);
-    const decColor = decVal > 5 ? "text-amber-400" : "text-slate-300";
+  // 2. Efficiency Factor (EF) en Zone 2 Pure
+  const runEF = macro?.ef_course_z2 || [];
+  const bikeEF = macro?.ef_velo_z2 || [];
+  const badgesEl = document.getElementById("ef-badges");
+  const emptyMsgEl = document.getElementById("ef-empty-msg");
+  const efCanvas = document.getElementById("efChart");
 
-    const boutonsMuscu = isMuscu
-      ? `
-        <button onclick="chargerSeanceMuscuDansFormulaire(event, '${actId}', 'edit')" class="bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded text-xs font-medium transition">
-          Modifier
-        </button>
-        <button onclick="chargerSeanceMuscuDansFormulaire(event, '${actId}', 'duplicate')" class="bg-sky-500/15 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 px-2 py-0.5 rounded text-xs font-medium transition">
-          Dupliquer
-        </button>
-      `
-      : "";
+  if (badgesEl) {
+    const chips = [];
+    if (runEF.length > 0) {
+      const evo = macro.ef_course_evolution_pct;
+      const evoTxt = evo !== null && evo !== undefined ? ` (${evo >= 0 ? "+" : ""}${evo}%)` : "";
+      chips.push(
+        `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">CAP EF : ${runEF[runEF.length - 1].ef}${evoTxt}</span>`
+      );
+    }
+    if (bikeEF.length > 0) {
+      const evo = macro.ef_velo_evolution_pct;
+      const evoTxt = evo !== null && evo !== undefined ? ` (${evo >= 0 ? "+" : ""}${evo}%)` : "";
+      chips.push(
+        `<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">Vélo EF : ${bikeEF[bikeEF.length - 1].ef}${evoTxt}</span>`
+      );
+    }
+    badgesEl.innerHTML = chips.join("");
+  }
 
-    return `
-      <tr onclick="ouvrirDetailSeance('${actId}')" class="hover:bg-slate-800/50 cursor-pointer transition">
-        <td class="py-2.5 pr-3 font-medium text-slate-200 whitespace-nowrap">${escapeHtml(a[0])}</td>
-        <td class="py-2.5 pr-3 whitespace-nowrap">
-          <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${styleBadgeDiscipline(a[1])}">
-            ${escapeHtml(sportLabel)}
-          </span>
-        </td>
-        <td class="py-2.5 pr-3 text-slate-300 whitespace-nowrap">${distDurLabel}</td>
-        <td class="py-2.5 pr-3 text-slate-300 whitespace-nowrap">${a[4]} / ${a[5]} bpm</td>
-        <td class="py-2.5 pr-3 text-emerald-400 font-medium">${a[6]} min</td>
-        <td class="py-2.5 pr-3 text-rose-400">${a[7]} min</td>
-        <td class="py-2.5 pr-3 font-medium ${decColor}">${isMuscu ? "-" : decVal + " %"}</td>
-        <td class="py-2.5 pr-3 text-xs text-slate-300">${load}${np}${dplus || "-"}</td>
-        <td class="py-2.5 text-right whitespace-nowrap">
-          <div class="inline-flex items-center gap-1.5">
-            ${boutonsMuscu}
-            <button onclick="supprimerSeance(event, '${actId}', '${a[0]} - ${sportLabel}')" class="bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded text-xs font-medium transition">
-              Supprimer
-            </button>
-          </div>
-        </td>
-      </tr>`;
-  }).join("");
+  if (efCanvas) {
+    if (efChartInstance) {
+      efChartInstance.destroy();
+      efChartInstance = null;
+    }
+
+    if (runEF.length === 0 && bikeEF.length === 0) {
+      efCanvas.classList.add("hidden");
+      emptyMsgEl?.classList.remove("hidden");
+    } else {
+      efCanvas.classList.remove("hidden");
+      emptyMsgEl?.classList.add("hidden");
+
+      const allDates = [...new Set([...runEF.map((p) => p.date), ...bikeEF.map((p) => p.date)])].sort();
+      const runMap = Object.fromEntries(runEF.map((p) => [p.date, p.ef]));
+      const bikeMap = Object.fromEntries(bikeEF.map((p) => [p.date, p.ef]));
+
+      const datasets = [];
+      if (runEF.length > 0) {
+        datasets.push({
+          label: "EF CAP (m/min / BPM)",
+          data: allDates.map((d) => runMap[d] ?? null),
+          borderColor: "#10b981",
+          backgroundColor: "rgba(16, 185, 129, 0.15)",
+          tension: 0.3,
+          spanGaps: true,
+          yAxisID: "y"
+        });
+      }
+      if (bikeEF.length > 0) {
+        datasets.push({
+          label: "EF Vélo (W / BPM)",
+          data: allDates.map((d) => bikeMap[d] ?? null),
+          borderColor: "#fbbf24",
+          backgroundColor: "rgba(251, 191, 36, 0.15)",
+          tension: 0.3,
+          spanGaps: true,
+          yAxisID: runEF.length > 0 ? "y1" : "y"
+        });
+      }
+
+      const scales = {
+        x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
+        y: { position: "left", ticks: { color: "#6ee7b7" }, grid: { color: "rgba(148,163,184,0.08)" } }
+      };
+      if (runEF.length > 0 && bikeEF.length > 0) {
+        scales.y1 = { position: "right", ticks: { color: "#fcd34d" }, grid: { drawOnChartArea: false } };
+      }
+
+      efChartInstance = new Chart(efCanvas.getContext("2d"), {
+        type: "line",
+        data: { labels: allDates, datasets },
+        options: {
+          responsive: true,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { labels: { color: "#cbd5e1", boxWidth: 12 } } },
+          scales
+        }
+      });
+    }
+  }
+
+  // 3. Répartition Cardiaque par Séance (15 dernières activités)
+  const hrCanvas = document.getElementById("hrChart");
+  if (hrCanvas) {
+    if (chartInstance) chartInstance.destroy();
+    const recent = [...(activites || [])].reverse();
+    chartInstance = new Chart(hrCanvas.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: recent.map((a) => `${(a[0] || "").slice(5)} (${a[1] || ""})`),
+        datasets: [
+          {
+            label: "Zone 2 (min)",
+            data: recent.map((a) => Math.round(Number(a[6]) || 0)),
+            backgroundColor: "rgba(16, 185, 129, 0.8)"
+          },
+          {
+            label: "> Zone 2 (min)",
+            data: recent.map((a) => Math.round(Number(a[7]) || 0)),
+            backgroundColor: "rgba(244, 63, 94, 0.8)"
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: "#cbd5e1", boxWidth: 12 } } },
+        scales: {
+          x: { stacked: true, ticks: { color: "#94a3b8" }, grid: { display: false } },
+          y: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.08)" } }
+        }
+      }
+    });
+  }
 }
 
 async function chargerDashboard() {
-  majCompteARebours();
-  const res = await fetch("/api/dashboard");
-  const data = await res.json();
+  try {
+    const res = await fetch("/api/dashboard");
+    if (!res.ok) return;
+    const data = await res.json();
 
-  if (data.profil) {
-    renderProfilAthlete(data.profil);
-  }
-  const plafondZ2 = data.profil?.plafond_z2_bpm || 149;
+    profilEntrainementActif = data.profil_entrainement || null;
+    profilsEntrainement = data.profils_entrainement || [];
+    majCompteARebours();
 
-  // KPIs Physio & ACWR
-  const acwrObj = data.macro?.acwr;
-  const acwrEl = document.getElementById("physio-acwr");
-  const acwrSubEl = document.getElementById("physio-acwr-sub");
-  if (acwrObj && acwrObj.disponible) {
-    acwrEl.innerText = acwrObj.acwr.toFixed(2);
-    acwrEl.className = "text-xl font-bold mt-1 " + (
-      acwrObj.niveau_alerte === "optimal" ? "text-emerald-400" :
-      acwrObj.niveau_alerte === "danger" ? "text-rose-400" :
-      "text-amber-400"
-    );
-    acwrSubEl.innerText = `${acwrObj.charge_aigue_7j} / ${acwrObj.charge_chronique_hebdo_28j} hebdo`;
-  } else {
-    acwrEl.innerText = "-";
-    acwrSubEl.innerText = "28j requis";
-  }
+    if (data.profil) {
+      renderProfilAthlete(data.profil);
+    }
 
-  if (data.physio) {
-    document.getElementById("physio-hrv").innerText = data.physio.hrv_nuit ? `${data.physio.hrv_nuit} ms` : "-";
-    document.getElementById("physio-rhr").innerText = data.physio.fc_repos ? `${data.physio.fc_repos} bpm` : "-";
-    document.getElementById("physio-tr").innerText = data.physio.training_readiness ? `${data.physio.training_readiness} / 100` : "-";
-    document.getElementById("physio-sleep").innerText = data.physio.score_sommeil ? `${data.physio.score_sommeil} / 100` : "-";
-    document.getElementById("physio-date").innerText = data.physio.date || "-";
-  }
+    const physio = data.physio || {};
+    const acwr = data.macro?.acwr || {};
+    document.getElementById("physio-acwr").innerText = acwr.disponible ? `${acwr.acwr}` : "-";
+    document.getElementById("physio-acwr-sub").innerText = acwr.statut || "Données insuffisantes";
+    document.getElementById("physio-hrv").innerText = physio.hrv_nuit ? `${physio.hrv_nuit} ms` : "-";
+    document.getElementById("physio-date").innerText = physio.date || "-";
+    document.getElementById("physio-rhr").innerText = physio.fc_repos ? `${physio.fc_repos} bpm` : "-";
+    document.getElementById("physio-tr").innerText = physio.training_readiness ? `${physio.training_readiness}/100` : "-";
+    document.getElementById("physio-sleep").innerText = physio.score_sommeil ? `${physio.score_sommeil}/100` : "-";
 
-  // KPI Cap Macro Excel & Rendu page Programme Excel complet
-  planningExcelActuel = data.planning_excel || null;
-  const excelVal = document.getElementById("excel-macro-val");
-  const excelSub = document.getElementById("excel-macro-sub");
-  const excelBadge = document.getElementById("excel-macro-badge");
-  if (planningExcelActuel && planningExcelActuel.actif && planningExcelActuel.semaine_a_planifier) {
-    const sc = planningExcelActuel.semaine_a_planifier;
-    excelVal.innerText = `${sc.semaine_code} • ${sc.volume_total_min} min`;
-    excelSub.innerText = sc.phase;
-    if (excelBadge) excelBadge.innerText = "Ouvrir →";
-  } else {
-    excelVal.innerText = "Non importé";
-    excelSub.innerText = "Importer .xlsx";
-    if (excelBadge) excelBadge.innerText = "";
-  }
-  renderPageProgrammeExcel(planningExcelActuel);
+    planningExcelActuel = data.planning_excel || { actif: false };
+    const macroVal = document.getElementById("excel-macro-val");
+    const macroSub = document.getElementById("excel-macro-sub");
+    if (planningExcelActuel.actif && planningExcelActuel.semaine_a_planifier) {
+      const c = planningExcelActuel.semaine_a_planifier;
+      macroVal.innerText = `${c.semaine_code} • ${c.volume_total_min} min`;
+      macroSub.innerText = c.phase || "Plan actif";
+    } else {
+      macroVal.innerText = "Non importé";
+      macroSub.innerText = "Importer ou générer trame";
+    }
+    renderPageProgrammeExcel(planningExcelActuel);
 
-  renderGraphiquesMacro(data.macro);
+    renderPlanIA(data.rapport);
 
-  // Historique
-  toutesActivites = data.activites || [];
-  renderTableauHistorique();
+    toutesActivites = data.activites || [];
+    renderActivites();
 
-  // Graphique Z2 vs >Z2
-  const rev = [...toutesActivites].reverse();
-  if (chartInstance) chartInstance.destroy();
-  chartInstance = new Chart(document.getElementById("hrChart"), {
-    type: "bar",
-    data: {
-      labels: rev.map(a => `${a[0]} (${a[1] === "strength_training" ? "Musculation" : a[1]})`),
-      datasets: [
-        { label: `Temps ≤ ${plafondZ2} BPM (min)`, data: rev.map(a => a[6]), backgroundColor: "#10b981", borderRadius: 3 },
-        { label: `Temps > ${plafondZ2} BPM (min)`, data: rev.map(a => a[7]), backgroundColor: "#f43f5e", borderRadius: 3 }
-      ]
-    },
-    options: {
-      responsive: true,
-      plugins: { legend: { labels: { color: "#cbd5e1", font: { size: 11 } } } },
-      scales: {
-        x: { stacked: true, ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { display: false } },
-        y: { stacked: true, ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1e293b" } }
+    activitesIgnorees = data.ignorees || [];
+    const btnIgn = document.getElementById("ignorees-btn");
+    const cntIgn = document.getElementById("ignorees-count");
+    if (btnIgn && cntIgn) {
+      if (activitesIgnorees.length > 0) {
+        cntIgn.innerText = `${activitesIgnorees.length}`;
+        btnIgn.classList.remove("hidden");
+      } else {
+        btnIgn.classList.add("hidden");
       }
     }
-  });
 
-  // Plan du Coach IA (Cartes par jour)
-  const grid = document.getElementById("training-grid");
-  if (data.rapport) {
-    document.getElementById("rapport-date").innerText = "Généré le " + data.rapport.date;
-    const badge = document.getElementById("semaine-badge");
-    if (data.rapport.numero_semaine) {
-      badge.innerText = `Semaine ${data.rapport.numero_semaine} • ${data.rapport.periode_semaine}`;
-      badge.classList.remove("hidden");
-    }
-    const plan = JSON.parse(data.rapport.contenu);
-    document.getElementById("bilan-texte").innerText = plan.bilan_semaine || "";
-
-    const alertesHtml = (plan.alertes_fatigue || []).map(
-      item => `<li class="text-rose-300 font-medium">⚠ ${escapeHtml(item)}</li>`
-    );
-    const ajustementsHtml = (plan.ajustements_cles || []).map(
-      item => `<li>${escapeHtml(item)}</li>`
-    );
-    const listeCompletes = [...alertesHtml, ...ajustementsHtml];
-    document.getElementById("ajustements-liste").innerHTML = listeCompletes.length
-      ? listeCompletes.join("")
-      : `<li class="text-slate-500 italic list-none">Aucun ajustement particulier.</li>`;
-
-    planActuel = plan.programme_semaine_suivante || [];
-    if (!planActuel.length) {
-      grid.innerHTML = `<div class="col-span-full glass-card rounded-xl p-8 text-center text-sm text-slate-400">Aucune séance générée.</div>`;
-    } else {
-      grid.innerHTML = planActuel.map((s, idx) => {
-        const dateLabel = (s.date_fr && !s.jour.includes("/")) ? escapeHtml(s.date_fr) : "";
-        const discLow = (s.discipline || "").toLowerCase();
-        const isMuscu = discLow.includes("musc") || discLow.includes("renf");
-        const isRepos = discLow.includes("repos");
-
-        const btnGarmin = (isMuscu || isRepos)
-          ? `<span class="text-[11px] text-slate-500 px-2 py-0.5 rounded bg-slate-900 border border-slate-800">Local</span>`
-          : `<button onclick="envoyerSurGarmin(${idx}, this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 transition">+ Garmin</button>`;
-
-        const nutritionHtml = s.nutrition
-          ? `<div class="text-xs text-emerald-300/95 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5 leading-snug">
-               <span class="font-semibold">Nutrition :</span> ${escapeHtml(s.nutrition)}
-             </div>`
-          : "";
-
-        const arbitrageHtml = s.justification_ecart_excel
-          ? `<div class="text-xs text-slate-200 bg-sky-500/10 border-l-2 border-sky-400 rounded-r-lg px-2.5 py-1.5 leading-snug">
-               <span class="font-semibold text-sky-300">Arbitrage vs Excel :</span> ${escapeHtml(s.justification_ecart_excel)}
-             </div>`
-          : "";
-
-        return `
-          <article class="glass-card rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-slate-700 transition">
-            <div class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <div>
-                  <span class="text-sm font-bold text-white">${escapeHtml(s.jour)}</span>
-                  ${dateLabel ? `<span class="text-xs text-slate-400 ml-1.5">${dateLabel}</span>` : ""}
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border ${styleBadgeDiscipline(s.discipline)}">
-                    ${escapeHtml(s.discipline)}
-                  </span>
-                  ${btnGarmin}
-                </div>
-              </div>
-
-              <div class="bg-slate-950/70 border border-slate-800/80 rounded-lg p-2.5 space-y-1">
-                <div class="flex items-baseline justify-between gap-2">
-                  <span class="text-sm font-bold text-sky-300">${escapeHtml(s.volume)}</span>
-                  <span class="text-[11px] font-medium text-slate-400">${escapeHtml(s.intensite)}</span>
-                </div>
-                <div class="text-xs font-medium text-amber-300/90">${escapeHtml(s.cible_cardio_allure)}</div>
-              </div>
-
-              <p class="text-xs sm:text-[13px] text-slate-300 leading-relaxed">
-                ${escapeHtml(s.consignes)}
-              </p>
-            </div>
-
-            <div class="space-y-2 pt-1">
-              ${nutritionHtml}
-              ${arbitrageHtml}
-            </div>
-          </article>
-        `;
-      }).join("");
-    }
-  } else {
-    grid.innerHTML = `
-      <div class="col-span-full glass-card rounded-xl p-8 text-center space-y-2">
-        <p class="text-sm text-slate-300 font-medium">Aucun programme généré pour cette semaine.</p>
-        <p class="text-xs text-slate-500">Synchronise ta montre Garmin puis clique sur « Générer Training IA ».</p>
-      </div>`;
-  }
-
-  // Corbeille
-  const ignorees = data.ignorees || [];
-  const ignBtn = document.getElementById("ignorees-btn");
-  const ignCount = document.getElementById("ignorees-count");
-  const ignList = document.getElementById("ignorees-list");
-
-  if (ignorees.length > 0) {
-    ignBtn.classList.remove("hidden");
-    ignCount.innerText = ignorees.length;
-    ignList.innerHTML = ignorees.map(item => {
-      const titre = (item.date_act && item.sport)
-        ? `${item.date_act} • ${item.sport} (${item.distance_km || 0} km / ${item.duree_min || 0} min)`
-        : `Activité Garmin #${item.activity_id}`;
-      return `
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs">
-          <div>
-            <div class="font-medium text-slate-200">${escapeHtml(titre)}</div>
-            <div class="text-slate-500">Masquée le ${escapeHtml(item.date_suppression)}</div>
-          </div>
-          <button onclick="restaurerSeance('${item.activity_id}', this)" class="bg-sky-500/15 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 px-3 py-1 rounded-lg font-medium transition">
-            Restaurer
-          </button>
-        </div>`;
-    }).join("");
-  } else {
-    ignBtn.classList.add("hidden");
-  }
-
-  // Ouvrir l'onglet demandé dans l'URL (#excel, #charts, #history) si présent
-  const hashOnglet = (window.location.hash || "").replace("#", "");
-  if (["plan", "excel", "charts", "history"].includes(hashOnglet)) {
-    changerOnglet(hashOnglet);
+    renderGraphiques(data.macro, toutesActivites);
+  } catch (e) {
+    console.error("Erreur chargement dashboard:", e);
   }
 }
 
-chargerDashboard();
+document.addEventListener("DOMContentLoaded", () => {
+  const hash = (window.location.hash || "").replace("#", "");
+  if (["plan", "excel", "charts", "history"].includes(hash)) {
+    changerOnglet(hash);
+  }
+  chargerDashboard();
+});
