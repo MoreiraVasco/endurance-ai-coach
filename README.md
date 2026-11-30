@@ -68,8 +68,8 @@ pip install fastapi uvicorn google-genai python-dotenv garminconnect openpyxl
 
 Crée un fichier .env à la racine du projet et renseigne tes identifiants :
 
-GEMINI_API_KEY=votre_cle_api_gemini
-GARMIN_EMAIL=votre.email@exemple.com
+GEMINI_API_KEY="votre_cle_api_gemini"
+GARMIN_EMAIL="votre.email@exemple.com"
 GARMIN_PASSWORD="votre_mot_de_passe_garmin"
 
 
