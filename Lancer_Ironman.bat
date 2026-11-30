@@ -11,6 +11,6 @@ set "PYTHON_EXE=python"
 if exist ".venv\Scripts\python.exe" set "PYTHON_EXE=.venv\Scripts\python.exe"
 if exist "venv\Scripts\python.exe" set "PYTHON_EXE=venv\Scripts\python.exe"
 
-:: Ouvre le navigateur après 2 secondes et démarre le serveur
-start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:8000"
+:: Ouvre le navigateur après 3 secondes et démarre le serveur
+start "" cmd /c "timeout /t 3 /nobreak >nul && start http://localhost:8000"
 "%PYTHON_EXE%" -m uvicorn app:app --host 127.0.0.1 --port 8000

@@ -1,11 +1,19 @@
+# Environnement et cache Python
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+
+# Secrets et tokens
 .env
 .garmin_tokens/
 .garth/
 *token*.json
+
+# Données personnelles et base locale
 ironman.db
 *.sqlite3
 *.xlsx
+
+# Données exemples
+!exemple_planning.xlsx
