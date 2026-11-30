@@ -59,4 +59,4 @@ GARMIN_PASSWORD="ton_mot_de_passe_garmin"
   ```bash
   uvicorn app:app --host 0.0.0.0 --port 8000 --reload
   ```
-Ouvre ensuite ton navigateur à l'adresse `[http://127.0.0.1:8000](http://127.0.0.1:8000)`.
+Ouvre ensuite ton navigateur à l'adresse `(http://localhost:8000/)`.
