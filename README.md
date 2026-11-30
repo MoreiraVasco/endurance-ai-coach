@@ -60,3 +60,49 @@ GARMIN_PASSWORD="ton_mot_de_passe_garmin"
   uvicorn app:app --host 0.0.0.0 --port 8000 --reload
   ```
 Ouvre ensuite ton navigateur à l'adresse `(http://localhost:8000/)`.
+
+## 📊 Format du fichier Excel à importer (`.xlsx`)
+
+L'importeur (`excel_service.py`) accepte un classeur **Excel (`.xlsx`)** (ou un fichier Google Sheets exporté au format `.xlsx`). Il détecte automatiquement les onglets hebdomadaire et quotidien grâce à leurs en-têtes de colonnes, normalise les dates (`AAAA-MM-JJ` ou `JJ/MM–JJ/MM`) ainsi que les durées en minutes, et alimente la base locale `ironman.db`.
+
+### 1. Onglet `Planning_Hebdo_Import` (Vue macroscopique hebdomadaire)
+
+Définit le volume cible et les directives globales de chaque semaine d'entraînement :
+
+| Colonne | Format / Exemple | Description |
+| :--- | :--- | :--- |
+| **`Semaine`** | `S01`, `S02`... | Identifiant unique de la semaine |
+| **`Date début`** | `2026-10-05` | Date du lundi (format ISO `AAAA-MM-JJ`) |
+| **`Date fin`** | `2026-10-11` | Date du dimanche (format ISO `AAAA-MM-JJ`) |
+| **`Phase`** | `Base`, `Seuil/tempo`, `Assimilation` | Bloc de périodisation en cours |
+| **`Volume total (min)`** | `465` | Volume hebdomadaire total en minutes |
+| **`Natation`** | `95` | Volume natation prévu (en minutes) |
+| **`Vélo`** | `250` | Volume cyclisme prévu (en minutes) |
+| **`CAP`** | `120` | Volume course à pied prévu (en minutes) |
+| **`Musculation`** | `0` | Volume renforcement prévu (en minutes) |
+| **`Consignes clés`** | `CAP Z2 < 150 bpm \| Vélo long : 60-70 g glucides/h` | Règles et priorités transmises au Coach IA |
+
+---
+
+### 2. Onglet `Planning quotidien` (Détail séance par séance)
+
+Décrit chaque séance journalière servant de référence de comparaison au Coach IA (`justification_ecart_excel`) :
+
+| Colonne | Format / Exemple | Description |
+| :--- | :--- | :--- |
+| **`Semaine`** | `S09` | Identifiant de la semaine (doit correspondre à l'onglet hebdo) |
+| **`Date début`** | `2026-11-30` | Date du lundi de la semaine (`AAAA-MM-JJ`) |
+| **`Dates`** | `30/11–06/12` | Plage de dates lisible de la semaine |
+| **`Phase`** | `Seuil/tempo` | Nom de la phase d'entraînement |
+| **`Jour`** | `Lun`, `Mar`, `Mer`, `Jeu`, `Ven`, `Sam`, `Dim` | Jour de la semaine |
+| **`Discipline`** | `Natation`, `Vélo`, `CAP`, `Repos`, `Musculation` | Sport ou jour de repos |
+| **`Durée min`** | `65` (`0` si repos) | Durée cible en minutes |
+| **`Distance cible`** | `11.5 km`, `1.9 km`, `85 km` | Distance indicative de la séance |
+| **`Intensité`** | `Z1/Z2`, `Z2`, `Seuil`, `Technique`, `Repos` | Zone cardiaque ou filière travaillée |
+| **`Contenu`** | `Échauffement Z2 + 5x5 min seuil (récup 2 min)` | Structure détaillée de la séance |
+| **`Nutrition / consigne`** | `60-70 g glucides/h + 500-750 ml/h` | Protocole d'hydratation, nutrition ou limite FC |
+| **`Statut séance`** | `À faire`, `Fait`, `Partiel`, `Annulé` | État d'avancement (les semaines `À faire` sont ciblées en priorité) |
+| **`RPE réel`** *(optionnel)* | `6` | Ressenti d'effort sur 10 |
+| **`Notes`** *(optionnel)* | Texte libre | Observations complémentaires |
+
+> **Note :** D'autres onglets informatifs (comme `À lire` ou `Repères & Nutrition`) peuvent être présents dans le classeur sans perturber l'importation.
