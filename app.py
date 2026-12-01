@@ -99,9 +99,11 @@ class ProfilEntrainementInput(BaseModel):
     nb_velo: int = Field(3, ge=0, le=14)
     nb_course: int = Field(3, ge=0, le=14)
     nb_renfo: int = Field(1, ge=0, le=14)
+    quotas_ia_auto: bool = False
     volume_hebdo_cible_h: float = Field(10.5, ge=0.5, le=45.0)
     duree_max_sortie_longue_velo: int = Field(240, ge=0, le=720)
     distance_max_sortie_longue_cap: float = Field(24.0, ge=0.0, le=100.0)
+    sortie_longue_ia_auto: bool = False
     jours_fixes: dict[str, list[str]] = Field(default_factory=dict)
     jours_repos: list[str] = Field(default_factory=list)
     regles_agencement: list[str] = Field(default_factory=list)

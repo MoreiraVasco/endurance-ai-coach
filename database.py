@@ -236,9 +236,11 @@ def init_db() -> None:
                 nb_velo INTEGER NOT NULL DEFAULT 3,
                 nb_course INTEGER NOT NULL DEFAULT 3,
                 nb_renfo INTEGER NOT NULL DEFAULT 1,
+                quotas_ia_auto INTEGER NOT NULL DEFAULT 0,
                 volume_hebdo_cible_h REAL NOT NULL DEFAULT 10.5,
                 duree_max_sortie_longue_velo INTEGER NOT NULL DEFAULT 240,
                 distance_max_sortie_longue_cap REAL NOT NULL DEFAULT 24.0,
+                sortie_longue_ia_auto INTEGER NOT NULL DEFAULT 0,
                 jours_fixes TEXT NOT NULL DEFAULT '{}',
                 jours_repos TEXT NOT NULL DEFAULT '[]',
                 regles_agencement TEXT NOT NULL DEFAULT '[]',
@@ -401,6 +403,18 @@ def init_db() -> None:
         if "z2_auto" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN z2_auto INTEGER DEFAULT 0")
 
+        cols_profils_ent = {
+            row[1] for row in conn.execute("PRAGMA table_info(profils_entrainement)").fetchall()
+        }
+        if "quotas_ia_auto" not in cols_profils_ent:
+            conn.execute(
+                "ALTER TABLE profils_entrainement ADD COLUMN quotas_ia_auto INTEGER NOT NULL DEFAULT 0"
+            )
+        if "sortie_longue_ia_auto" not in cols_profils_ent:
+            conn.execute(
+                "ALTER TABLE profils_entrainement ADD COLUMN sortie_longue_ia_auto INTEGER NOT NULL DEFAULT 0"
+            )
+
 
 # ==============================================================================
 # GESTION MULTI-PROFILS D'ENTRAÎNEMENT & OBJECTIFS (profils_entrainement)
@@ -423,16 +437,18 @@ def _serialiser_profil_entrainement(row: tuple) -> dict:
         "nb_velo": int(row[9] if row[9] is not None else 3),
         "nb_course": int(row[10] if row[10] is not None else 3),
         "nb_renfo": int(row[11] if row[11] is not None else 1),
-        "volume_hebdo_cible_h": round(float(row[12] if row[12] is not None else 10.5), 1),
-        "duree_max_sortie_longue_velo": int(row[13] if row[13] is not None else 240),
-        "distance_max_sortie_longue_cap": round(float(row[14] if row[14] is not None else 24.0), 1),
-        "jours_fixes": _normaliser_jours_fixes(row[15]),
-        "jours_repos": _normaliser_liste_jours(row[16]),
-        "regles_agencement": _normaliser_regles_agencement(row[17]),
-        "materiel_disponible": row[18] or "",
-        "consignes_specifiques": row[19] or "",
-        "date_creation": row[20] or "",
-        "date_maj": row[21] or "",
+        "quotas_ia_auto": bool(row[12]) if row[12] is not None else False,
+        "volume_hebdo_cible_h": round(float(row[13] if row[13] is not None else 10.5), 1),
+        "duree_max_sortie_longue_velo": int(row[14] if row[14] is not None else 240),
+        "distance_max_sortie_longue_cap": round(float(row[15] if row[15] is not None else 24.0), 1),
+        "sortie_longue_ia_auto": bool(row[16]) if row[16] is not None else False,
+        "jours_fixes": _normaliser_jours_fixes(row[17]),
+        "jours_repos": _normaliser_liste_jours(row[18]),
+        "regles_agencement": _normaliser_regles_agencement(row[19]),
+        "materiel_disponible": row[20] or "",
+        "consignes_specifiques": row[21] or "",
+        "date_creation": row[22] or "",
+        "date_maj": row[23] or "",
         "echeance": echeance,
     }
 
@@ -459,6 +475,7 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
     nb_velo = int(data.get("nb_velo") if data.get("nb_velo") is not None else 0)
     nb_course = int(data.get("nb_course") if data.get("nb_course") is not None else 0)
     nb_renfo = int(data.get("nb_renfo") if data.get("nb_renfo") is not None else 0)
+    quotas_ia_auto = 1 if data.get("quotas_ia_auto") else 0
 
     for lbl, val in (
         ("natation", nb_natation),
@@ -481,6 +498,8 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
     if dist_max_cap < 0.0 or dist_max_cap > 100.0:
         raise ValueError("La distance max de sortie longue CAP doit être comprise entre 0 et 100 km.")
 
+    sortie_longue_ia_auto = 1 if data.get("sortie_longue_ia_auto") else 0
+
     jours_fixes = _normaliser_jours_fixes(data.get("jours_fixes"))
     jours_repos = _normaliser_liste_jours(data.get("jours_repos"))
     regles_agencement = _normaliser_regles_agencement(data.get("regles_agencement"))
@@ -498,9 +517,11 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
         "nb_velo": nb_velo,
         "nb_course": nb_course,
         "nb_renfo": nb_renfo,
+        "quotas_ia_auto": quotas_ia_auto,
         "volume_hebdo_cible_h": volume_hebdo_cible_h,
         "duree_max_sortie_longue_velo": duree_max_velo,
         "distance_max_sortie_longue_cap": dist_max_cap,
+        "sortie_longue_ia_auto": sortie_longue_ia_auto,
         "jours_fixes": jours_fixes,
         "jours_repos": jours_repos,
         "regles_agencement": regles_agencement,
@@ -512,7 +533,8 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
 _COLS_PROFIL_ENTRAINEMENT = """
     id, est_actif, nom_profil, nom_competition, date_competition, format_epreuve,
     objectif_principal, objectif_chrono, nb_natation, nb_velo, nb_course, nb_renfo,
-    volume_hebdo_cible_h, duree_max_sortie_longue_velo, distance_max_sortie_longue_cap,
+    COALESCE(quotas_ia_auto, 0), volume_hebdo_cible_h, duree_max_sortie_longue_velo,
+    distance_max_sortie_longue_cap, COALESCE(sortie_longue_ia_auto, 0),
     jours_fixes, jours_repos, regles_agencement, materiel_disponible,
     consignes_specifiques, date_creation, date_maj
 """
@@ -574,10 +596,11 @@ def creer_profil_entrainement(
         INSERT INTO profils_entrainement (
             est_actif, nom_profil, nom_competition, date_competition, format_epreuve,
             objectif_principal, objectif_chrono, nb_natation, nb_velo, nb_course, nb_renfo,
-            volume_hebdo_cible_h, duree_max_sortie_longue_velo, distance_max_sortie_longue_cap,
+            quotas_ia_auto, volume_hebdo_cible_h, duree_max_sortie_longue_velo,
+            distance_max_sortie_longue_cap, sortie_longue_ia_auto,
             jours_fixes, jours_repos, regles_agencement, materiel_disponible,
             consignes_specifiques, date_creation, date_maj
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             doit_activer,
@@ -591,9 +614,11 @@ def creer_profil_entrainement(
             clean["nb_velo"],
             clean["nb_course"],
             clean["nb_renfo"],
+            clean["quotas_ia_auto"],
             clean["volume_hebdo_cible_h"],
             clean["duree_max_sortie_longue_velo"],
             clean["distance_max_sortie_longue_cap"],
+            clean["sortie_longue_ia_auto"],
             json.dumps(clean["jours_fixes"], ensure_ascii=False),
             json.dumps(clean["jours_repos"], ensure_ascii=False),
             json.dumps(clean["regles_agencement"], ensure_ascii=False),
@@ -637,9 +662,11 @@ def modifier_profil_entrainement(
             nb_velo = ?,
             nb_course = ?,
             nb_renfo = ?,
+            quotas_ia_auto = ?,
             volume_hebdo_cible_h = ?,
             duree_max_sortie_longue_velo = ?,
             distance_max_sortie_longue_cap = ?,
+            sortie_longue_ia_auto = ?,
             jours_fixes = ?,
             jours_repos = ?,
             regles_agencement = ?,
@@ -660,9 +687,11 @@ def modifier_profil_entrainement(
             clean["nb_velo"],
             clean["nb_course"],
             clean["nb_renfo"],
+            clean["quotas_ia_auto"],
             clean["volume_hebdo_cible_h"],
             clean["duree_max_sortie_longue_velo"],
             clean["distance_max_sortie_longue_cap"],
+            clean["sortie_longue_ia_auto"],
             json.dumps(clean["jours_fixes"], ensure_ascii=False),
             json.dumps(clean["jours_repos"], ensure_ascii=False),
             json.dumps(clean["regles_agencement"], ensure_ascii=False),

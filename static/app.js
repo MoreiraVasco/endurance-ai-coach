@@ -122,18 +122,21 @@ function majCompteARebours() {
   }
 
   const nomComp = p.nom_competition || p.nom_profil || "Objectif";
+  const quotasResume = p.quotas_ia_auto
+    ? "Séances optimisées par l'IA"
+    : `${p.nb_natation} Nat, ${p.nb_velo} Vélo, ${p.nb_course} CAP, ${p.nb_renfo} Renfo`;
   const ech = p.echeance || {};
   if (ech.valide && ech.jours_restants !== null && ech.jours_restants !== undefined) {
     const signe = ech.jours_restants >= 0 ? `J-${ech.jours_restants}` : `J+${Math.abs(ech.jours_restants)}`;
     badge.innerText = `${nomComp} • ${formaterDateFr(p.date_competition)} • ${signe}`;
     badge.title = `${ech.phase_periodisation || ""} (${ech.semaines_restantes} semaines)`;
     if (subHeader) {
-      subHeader.innerText = `${ech.phase_periodisation || "Préparation"} • Cible ${p.volume_hebdo_cible_h} h/sem. (${p.nb_natation} Nat, ${p.nb_velo} Vélo, ${p.nb_course} CAP, ${p.nb_renfo} Renfo)`;
+      subHeader.innerText = `${ech.phase_periodisation || "Préparation"} • Cible ${p.volume_hebdo_cible_h} h/sem. (${quotasResume})`;
     }
   } else {
     badge.innerText = `${nomComp} • ${p.format_epreuve || "Profil actif"}`;
     if (subHeader) {
-      subHeader.innerText = `Cible ${p.volume_hebdo_cible_h} h/sem. (${p.nb_natation} Nat, ${p.nb_velo} Vélo, ${p.nb_course} CAP, ${p.nb_renfo} Renfo)`;
+      subHeader.innerText = `Cible ${p.volume_hebdo_cible_h} h/sem. (${quotasResume})`;
     }
   }
 }
@@ -251,9 +254,11 @@ function nouveauProfilObjectif() {
     nb_velo: 2,
     nb_course: 3,
     nb_renfo: 1,
+    quotas_ia_auto: false,
     volume_hebdo_cible_h: 8.5,
     duree_max_sortie_longue_velo: 180,
     distance_max_sortie_longue_cap: 18.0,
+    sortie_longue_ia_auto: false,
     jours_fixes: { natation: ["Lundi", "Jeudi"] },
     jours_repos: ["Vendredi"],
     regles_agencement: [
@@ -337,6 +342,11 @@ function remplirFormulaireObjectif(p) {
   document.getElementById("obj-input-max-velo").value = p.duree_max_sortie_longue_velo ?? 240;
   document.getElementById("obj-input-max-cap").value = p.distance_max_sortie_longue_cap ?? 24.0;
 
+  const cbQuotasAuto = document.getElementById("obj-input-quotas-ia-auto");
+  if (cbQuotasAuto) cbQuotasAuto.checked = Boolean(p.quotas_ia_auto);
+  const cbSlAuto = document.getElementById("obj-input-sl-ia-auto");
+  if (cbSlAuto) cbSlAuto.checked = Boolean(p.sortie_longue_ia_auto);
+
   const jf = p.jours_fixes || {};
   joursFixesTemp = {
     natation: Array.isArray(jf.natation) ? [...jf.natation] : [],
@@ -355,8 +365,39 @@ function remplirFormulaireObjectif(p) {
   document.getElementById("obj-input-consignes").value = p.consignes_specifiques || "";
 
   renderSelecteursJoursObjectif();
-  majCompteurSeancesObjectif();
+  toggleModeIaProfilObjectif();
   majApercuEcheanceObjectif();
+}
+
+function toggleModeIaProfilObjectif() {
+  const quotasAuto = Boolean(document.getElementById("obj-input-quotas-ia-auto")?.checked);
+  const slAuto = Boolean(document.getElementById("obj-input-sl-ia-auto")?.checked);
+
+  ["obj-input-nb-nat", "obj-input-nb-velo", "obj-input-nb-cap", "obj-input-nb-renfo"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = quotasAuto;
+  });
+
+  ["obj-input-max-velo", "obj-input-max-cap"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = slAuto;
+  });
+
+  const cardQuotas = document.getElementById("obj-card-quotas-ia");
+  if (cardQuotas) {
+    cardQuotas.classList.toggle("border-emerald-500/50", quotasAuto);
+    cardQuotas.classList.toggle("bg-emerald-950/15", quotasAuto);
+    cardQuotas.classList.toggle("border-slate-800", !quotasAuto);
+  }
+
+  const cardSl = document.getElementById("obj-card-sl-ia");
+  if (cardSl) {
+    cardSl.classList.toggle("border-cyan-500/50", slAuto);
+    cardSl.classList.toggle("bg-cyan-950/15", slAuto);
+    cardSl.classList.toggle("border-slate-800", !slAuto);
+  }
+
+  majCompteurSeancesObjectif();
 }
 
 function toggleFormatPersonnalise() {
@@ -372,6 +413,9 @@ function toggleFormatPersonnalise() {
 }
 
 function majCompteurSeancesObjectif() {
+  const quotasAuto = Boolean(document.getElementById("obj-input-quotas-ia-auto")?.checked);
+  const slAuto = Boolean(document.getElementById("obj-input-sl-ia-auto")?.checked);
+
   const nNat = parseInt(document.getElementById("obj-input-nb-nat")?.value || "0", 10) || 0;
   const nVelo = parseInt(document.getElementById("obj-input-nb-velo")?.value || "0", 10) || 0;
   const nCap = parseInt(document.getElementById("obj-input-nb-cap")?.value || "0", 10) || 0;
@@ -379,11 +423,19 @@ function majCompteurSeancesObjectif() {
   const tot = nNat + nVelo + nCap + nRenfo;
 
   const badge = document.getElementById("obj-live-total-seances");
-  if (badge) badge.innerText = `${tot} séance(s) / semaine`;
+  if (badge) {
+    badge.innerText = quotasAuto
+      ? "✦ Nombre de séances optimisé par l'IA"
+      : `${tot} séance(s) / semaine`;
+  }
 
   const maxVeloMin = parseInt(document.getElementById("obj-input-max-velo")?.value || "0", 10) || 0;
   const lblVeloH = document.getElementById("obj-live-max-velo-h");
-  if (lblVeloH) lblVeloH.innerText = `soit ${(maxVeloMin / 60).toFixed(1)} h`;
+  if (lblVeloH) {
+    lblVeloH.innerText = slAuto
+      ? "Optimisé par l'IA"
+      : `soit ${(maxVeloMin / 60).toFixed(1)} h`;
+  }
 }
 
 function majApercuEcheanceObjectif() {
@@ -504,6 +556,7 @@ function collecterPayloadProfilObjectif() {
     nb_velo: parseInt(document.getElementById("obj-input-nb-velo").value || "0", 10),
     nb_course: parseInt(document.getElementById("obj-input-nb-cap").value || "0", 10),
     nb_renfo: parseInt(document.getElementById("obj-input-nb-renfo").value || "0", 10),
+    quotas_ia_auto: Boolean(document.getElementById("obj-input-quotas-ia-auto")?.checked),
     volume_hebdo_cible_h: parseFloat(document.getElementById("obj-input-vol-h").value || "10.5"),
     duree_max_sortie_longue_velo: parseInt(
       document.getElementById("obj-input-max-velo").value || "240",
@@ -512,6 +565,7 @@ function collecterPayloadProfilObjectif() {
     distance_max_sortie_longue_cap: parseFloat(
       document.getElementById("obj-input-max-cap").value || "24.0"
     ),
+    sortie_longue_ia_auto: Boolean(document.getElementById("obj-input-sl-ia-auto")?.checked),
     jours_fixes: joursFixesTemp,
     jours_repos: joursReposTemp,
     regles_agencement: regles,
@@ -569,30 +623,6 @@ async function enregistrerProfilObjectif(btn) {
     btn.disabled = false;
     btn.innerText = txtOrig;
   }
-}
-
-async function enregistrerSeanceMusculation(payload) {
-  const isEdit = Boolean(muscuEditId);
-  const url = isEdit
-    ? `/api/musculation/${encodeURIComponent(muscuEditId)}`
-    : "/api/musculation";
-  const method = isEdit ? "PUT" : "POST";
-
-  const resp = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-
-  if (!resp.ok) {
-    const err = await resp.json().catch(() => ({}));
-    throw new Error(err.detail || "Erreur lors de l'enregistrement de la séance");
-  }
-
-  muscuEditId = null;
-  const submitBtn = document.getElementById("muscu-submit-btn");
-  if (submitBtn) submitBtn.textContent = "Ajouter la séance";
-  return resp.json();
 }
 
 async function activerProfilObjectifSelectionne(btn) {
@@ -2488,10 +2518,15 @@ function renderDetailZonesFC(act) {
   container.innerHTML = zones
     .map((z) => {
       const label = z.zone || `Z${z.zoneNumber || "?"}`;
-      const minVal = z.temps_min ?? (z.secsInZone ? Math.round(z.secsInZone / 60) : 0);
+      const rawMin =
+        z.minutes ??
+        z.temps_min ??
+        (z.secsInZone ? Math.round((Number(z.secsInZone) / 60) * 10) / 10 : 0);
+      const minVal = Number(rawMin) || 0;
+      const seuilTxt = z.seuil_bas ? ` <span class="text-slate-500">(≥${z.seuil_bas})</span>` : "";
       return `
         <span class="px-2.5 py-1 rounded-lg text-xs bg-slate-950 border border-slate-800 text-slate-300">
-          <strong class="text-white">${escapeHtml(label)}</strong> : ${minVal} min
+          <strong class="text-white">${escapeHtml(label)}</strong>${seuilTxt} : ${minVal} min
         </span>`;
     })
     .join("");
@@ -2516,8 +2551,8 @@ function renderDetailLaps(act) {
       const duree = lap.duree_min !== undefined ? formaterDureeMin(lap.duree_min) : "-";
       const allure = lap.allure || (lap.vitesse_kmh > 0 ? `${lap.vitesse_kmh} km/h` : "-");
       const fc = lap.bpm_moy ? `${lap.bpm_moy}/${lap.bpm_max || "-"}` : "-";
-      const pwr = lap.puissance_moy ? `${lap.puissance_moy} W` : "-";
-      const cad = lap.cadence_moy ? `${lap.cadence_moy}` : "-";
+      const pwr = lap.puissance_w ? `${lap.puissance_w} W` : "-";
+      const cad = lap.cadence ? `${lap.cadence}` : "-";
       const gct = lap.gct_ms ? `${lap.gct_ms} ms` : "-";
       return `
         <tr class="text-slate-300">

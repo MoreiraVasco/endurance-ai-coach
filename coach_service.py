@@ -79,6 +79,9 @@ def formater_profil_pour_prompt(
             f"Phase : {echeance.get('phase_periodisation', 'Développement général')}"
         )
 
+    quotas_ia_auto = bool(p.get("quotas_ia_auto"))
+    sortie_longue_ia_auto = bool(p.get("sortie_longue_ia_auto"))
+
     nb_nat = int(p.get("nb_natation") or 0)
     nb_velo = int(p.get("nb_velo") or 0)
     nb_cap = int(p.get("nb_course") or 0)
@@ -130,6 +133,36 @@ def formater_profil_pour_prompt(
     materiel = (p.get("materiel_disponible") or "").strip() or "Équipement standard triathlon."
     consignes_libres = (p.get("consignes_specifiques") or "").strip() or "Aucune consigne particulière."
 
+    if quotas_ia_auto:
+        titre_sec2 = "2. VOLUME HEBDOMADAIRE & RÉPARTITION DES SÉANCES (MODE IA AUTO ACTIVÉ) :"
+        bloc_quotas_txt = (
+            "   - Quotas hebdomadaires par discipline : OPTIMISATION LIBRE PAR LE COACH IA.\n"
+            "     * L'athlète t'a délégué le choix optimal du nombre de séances par discipline (Natation, Vélo, Course à pied, Renforcement).\n"
+            "     * Détermine le nombre exact de séances et leur équilibre selon le format de l'épreuve, la phase de périodisation, le volume cible ({vol_h} h), l'ACWR et la récupération nocturne, tout en honorant les éventuels jours fixes et jours de repos."
+        ).format(vol_h=vol_h)
+    else:
+        titre_sec2 = f"2. VOLUME HEBDOMADAIRE & QUOTAS STRICTEMENT ATTENDUS ({total_seances} séances/semaine) :"
+        bloc_quotas_txt = (
+            "   - Quotas hebdomadaires par discipline :\n"
+            f"     * Natation : {nb_nat} séance(s)\n"
+            f"     * Vélo : {nb_velo} séance(s)\n"
+            f"     * Course à pied : {nb_cap} séance(s)\n"
+            f"     * Renforcement / Musculation : {nb_renfo} séance(s)"
+        )
+
+    if sortie_longue_ia_auto:
+        bloc_sl_txt = (
+            "   - Durée / distance des sorties longues : CALIBRAGE PROGRESSIF LIBRE PAR LE COACH IA.\n"
+            "     * L'athlète t'a délégué l'optimisation de la durée de la sortie longue vélo et de la distance de la sortie longue course à pied.\n"
+            "     * Calibre-les de manière progressive et sécurisée en fonction de l'échéance (J-jours), de la phase de périodisation, de l'historique récent des sorties longues, de l'ACWR et de la fatigue."
+        )
+    else:
+        bloc_sl_txt = (
+            "   - Plafonds de sécurité sur les sorties longues (ne jamais dépasser) :\n"
+            f"     * Sortie longue vélo maximale : {max_velo_min} min ({round(max_velo_min / 60.0, 1)} h)\n"
+            f"     * Sortie longue course à pied maximale : {max_cap_km} km"
+        )
+
     return f"""CADRE DYNAMIQUE DU PROFIL D'ENTRAÎNEMENT ACTIF (« {nom_profil} ») :
 1. COMPÉTITION & PÉRIODISATION :
    - Épreuve : {nom_comp} — Format : {format_epreuve}
@@ -137,16 +170,10 @@ def formater_profil_pour_prompt(
    - Objectif principal : {obj_principal}
    - Objectif chronométrique : {obj_chrono}
 
-2. VOLUME HEBDOMADAIRE & QUOTAS STRICTEMENT ATTENDUS ({total_seances} séances/semaine) :
+{titre_sec2}
    - Enveloppe horaire cible de référence : {vol_h} h / semaine (soit ~{vol_min} min), à moduler à la baisse en cas d'alerte fatigue/ACWR ou de semaine d'assimilation.
-   - Quotas hebdomadaires par discipline :
-     * Natation : {nb_nat} séance(s)
-     * Vélo : {nb_velo} séance(s)
-     * Course à pied : {nb_cap} séance(s)
-     * Renforcement / Musculation : {nb_renfo} séance(s)
-   - Plafonds de sécurité sur les sorties longues (ne jamais dépasser) :
-     * Sortie longue vélo maximale : {max_velo_min} min ({round(max_velo_min / 60.0, 1)} h)
-     * Sortie longue course à pied maximale : {max_cap_km} km
+{bloc_quotas_txt}
+{bloc_sl_txt}
 
 3. CONTRAINTES D'AGENDA & RÈGLES D'AGENCEMENT (NON NÉGOCIABLES) :
    - Jours fixes imposés par discipline :
@@ -360,17 +387,27 @@ def generer_plan_ia(
             "phase_periodisation": echeance.get("phase_periodisation"),
             "objectif_principal": profil_entrainement.get("objectif_principal"),
             "objectif_chrono": profil_entrainement.get("objectif_chrono"),
-            "quotas_hebdomadaires": {
-                "natation": profil_entrainement.get("nb_natation"),
-                "velo": profil_entrainement.get("nb_velo"),
-                "course": profil_entrainement.get("nb_course"),
-                "renfo": profil_entrainement.get("nb_renfo"),
-            },
+            "quotas_ia_auto": bool(profil_entrainement.get("quotas_ia_auto")),
+            "quotas_hebdomadaires": (
+                "Optimisation libre par le Coach IA"
+                if profil_entrainement.get("quotas_ia_auto")
+                else {
+                    "natation": profil_entrainement.get("nb_natation"),
+                    "velo": profil_entrainement.get("nb_velo"),
+                    "course": profil_entrainement.get("nb_course"),
+                    "renfo": profil_entrainement.get("nb_renfo"),
+                }
+            ),
             "volume_hebdo_cible_h": profil_entrainement.get("volume_hebdo_cible_h"),
-            "plafonds_sortie_longue": {
-                "velo_max_min": profil_entrainement.get("duree_max_sortie_longue_velo"),
-                "cap_max_km": profil_entrainement.get("distance_max_sortie_longue_cap"),
-            },
+            "sortie_longue_ia_auto": bool(profil_entrainement.get("sortie_longue_ia_auto")),
+            "plafonds_sortie_longue": (
+                "Calibrage progressif libre par le Coach IA"
+                if profil_entrainement.get("sortie_longue_ia_auto")
+                else {
+                    "velo_max_min": profil_entrainement.get("duree_max_sortie_longue_velo"),
+                    "cap_max_km": profil_entrainement.get("distance_max_sortie_longue_cap"),
+                }
+            ),
             "jours_fixes": profil_entrainement.get("jours_fixes"),
             "jours_repos": profil_entrainement.get("jours_repos"),
             "regles_agencement": profil_entrainement.get("regles_agencement"),

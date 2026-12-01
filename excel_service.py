@@ -104,12 +104,18 @@ def _construire_en_tete_objectif(profil_entrainement: dict) -> dict:
         "objectif_principal": obj_p,
         "objectif_chrono": obj_c,
         "volume_cible_h": vol_h,
-        "quotas_profil": {
-            "natation": int(p.get("nb_natation") or 0),
-            "velo": int(p.get("nb_velo") or 0),
-            "course": int(p.get("nb_course") or 0),
-            "renfo": int(p.get("nb_renfo") or 0),
-        },
+        "quotas_ia_auto": bool(p.get("quotas_ia_auto")),
+        "sortie_longue_ia_auto": bool(p.get("sortie_longue_ia_auto")),
+        "quotas_profil": (
+            {"mode": "IA Auto"}
+            if p.get("quotas_ia_auto")
+            else {
+                "natation": int(p.get("nb_natation") or 0),
+                "velo": int(p.get("nb_velo") or 0),
+                "course": int(p.get("nb_course") or 0),
+                "renfo": int(p.get("nb_renfo") or 0),
+            }
+        ),
     }
 
 
@@ -132,10 +138,27 @@ def _prestructurer_creneaux_semaine(
     puissance_velo_z2 = (zones.get("zones_velo_watts") or {}).get("Z2_endurance", "Endurance Z2")
     allure_nat_z2 = (zones.get("zones_natation_css") or {}).get("Z2_endurance_aerobie", "Endurance Z2")
 
-    nb_nat = int(p.get("nb_natation") or 0)
-    nb_velo = int(p.get("nb_velo") or 0)
-    nb_cap = int(p.get("nb_course") or 0)
-    nb_renfo = int(p.get("nb_renfo") or 0)
+    quotas_ia_auto = bool(p.get("quotas_ia_auto"))
+    sortie_longue_ia_auto = bool(p.get("sortie_longue_ia_auto"))
+    fmt_norm = _norm_texte(p.get("format_epreuve") or "")
+
+    if quotas_ia_auto:
+        est_course_pure = ("marathon" in fmt_norm or "semi" in fmt_norm) and "triathlon" not in fmt_norm and "ironman" not in fmt_norm
+        if est_course_pure:
+            nb_nat = 0
+            nb_velo = 1 if volume_semaine_min >= 360 else 0
+            nb_cap = 5 if volume_semaine_min >= 450 else (4 if volume_semaine_min >= 300 else 3)
+            nb_renfo = 1
+        else:
+            nb_nat = 3 if volume_semaine_min >= 720 else 2
+            nb_velo = 4 if volume_semaine_min >= 780 else (3 if volume_semaine_min >= 480 else 2)
+            nb_cap = 4 if volume_semaine_min >= 720 else (3 if volume_semaine_min >= 420 else 2)
+            nb_renfo = 1
+    else:
+        nb_nat = int(p.get("nb_natation") or 0)
+        nb_velo = int(p.get("nb_velo") or 0)
+        nb_cap = int(p.get("nb_course") or 0)
+        nb_renfo = int(p.get("nb_renfo") or 0)
 
     if est_assimilation:
         nb_nat = max(1, nb_nat - 1) if nb_nat > 1 else nb_nat
@@ -143,8 +166,23 @@ def _prestructurer_creneaux_semaine(
         nb_cap = max(1, nb_cap - 1) if nb_cap > 2 else nb_cap
         nb_renfo = 0 if nb_renfo <= 1 else nb_renfo - 1
 
-    max_velo_min = int(p.get("duree_max_sortie_longue_velo") or 240)
-    max_cap_km = float(p.get("distance_max_sortie_longue_cap") or 24.0)
+    if sortie_longue_ia_auto:
+        phase_norm = _norm_texte(phase)
+        if "affut" in phase_norm or "taper" in phase_norm:
+            max_velo_min, max_cap_km = 110, 12.0
+        elif "assim" in phase_norm:
+            max_velo_min, max_cap_km = 135, 14.0
+        elif "specif" in phase_norm:
+            max_velo_min = 270 if "ironman" in fmt_norm and "half" not in fmt_norm and "70.3" not in fmt_norm else 180
+            max_cap_km = 26.0 if "ironman" in fmt_norm and "half" not in fmt_norm and "70.3" not in fmt_norm else 18.0
+        elif "develop" in phase_norm or "build" in phase_norm:
+            max_velo_min = 225 if "ironman" in fmt_norm and "half" not in fmt_norm and "70.3" not in fmt_norm else 150
+            max_cap_km = 21.0 if "ironman" in fmt_norm and "half" not in fmt_norm and "70.3" not in fmt_norm else 16.0
+        else:
+            max_velo_min, max_cap_km = 180, 16.0
+    else:
+        max_velo_min = int(p.get("duree_max_sortie_longue_velo") or 240)
+        max_cap_km = float(p.get("distance_max_sortie_longue_cap") or 24.0)
     jours_fixes = p.get("jours_fixes") or {}
     jours_repos = set(p.get("jours_repos") or [])
     regles = set(p.get("regles_agencement") or [])
@@ -434,10 +472,13 @@ def generer_classeur_excel_profil(
         tot_min = nat_min + velo_min + cap_min + muscu_min
         nb_act = sum(1 for c in creneaux_sem if _norm_texte(c["discipline"]) != "repos")
 
-        focus_txt = (
-            f"Quotas profil : {p.get('nb_natation', 0)} Nat / {p.get('nb_velo', 0)} Vélo / "
-            f"{p.get('nb_course', 0)} CAP / {p.get('nb_renfo', 0)} Renfo"
-        )
+        if p.get("quotas_ia_auto"):
+            focus_txt = "Quotas séances : Optimisés automatiquement (IA Auto)"
+        else:
+            focus_txt = (
+                f"Quotas profil : {p.get('nb_natation', 0)} Nat / {p.get('nb_velo', 0)} Vélo / "
+                f"{p.get('nb_course', 0)} CAP / {p.get('nb_renfo', 0)} Renfo"
+            )
         if p.get("consignes_specifiques"):
             focus_txt += f" • {p['consignes_specifiques'][:110]}"
 
@@ -587,9 +628,26 @@ def generer_classeur_excel_profil(
     lignes_rep = [
         ["Compétition cible", p.get("nom_competition") or "-", p.get("format_epreuve") or "-", f"Date cible : {p.get('date_competition') or 'Non fixée'}"],
         ["Objectif principal", p.get("objectif_principal") or "-", f"Chrono : {p.get('objectif_chrono') or '-'}", f"Phase actuelle : {echeance.get('phase_periodisation')}"],
-        ["Volume hebdo cible", f"{p.get('volume_hebdo_cible_h', 0)} h", f"{vol_cible_min} min / semaine", f"Quotas : {p.get('nb_natation', 0)} Nat, {p.get('nb_velo', 0)} Vélo, {p.get('nb_course', 0)} CAP, {p.get('nb_renfo', 0)} Renfo"],
-        ["Plafond sortie longue Vélo", f"{p.get('duree_max_sortie_longue_velo', 0)} min", f"{round((p.get('duree_max_sortie_longue_velo', 0) or 0) / 60, 1)} h max", "Limitation progressive pour éviter la surcharge"],
-        ["Plafond sortie longue CAP", f"{p.get('distance_max_sortie_longue_cap', 0)} km", "Endurance Z2 stricte", f"Plafond cardiaque Z2 : <= {(profil_athlete or {}).get('plafond_z2_bpm', 149)} BPM"],
+        [
+            "Volume hebdo cible",
+            f"{p.get('volume_hebdo_cible_h', 0)} h",
+            f"{vol_cible_min} min / semaine",
+            "Quotas séances : Optimisés par l'IA"
+            if p.get("quotas_ia_auto")
+            else f"Quotas : {p.get('nb_natation', 0)} Nat, {p.get('nb_velo', 0)} Vélo, {p.get('nb_course', 0)} CAP, {p.get('nb_renfo', 0)} Renfo",
+        ],
+        [
+            "Plafond sortie longue Vélo",
+            "Optimisé par l'IA" if p.get("sortie_longue_ia_auto") else f"{p.get('duree_max_sortie_longue_velo', 0)} min",
+            "Calibrage progressif auto" if p.get("sortie_longue_ia_auto") else f"{round((p.get('duree_max_sortie_longue_velo', 0) or 0) / 60, 1)} h max",
+            "Limitation progressive pour éviter la surcharge",
+        ],
+        [
+            "Plafond sortie longue CAP",
+            "Optimisé par l'IA" if p.get("sortie_longue_ia_auto") else f"{p.get('distance_max_sortie_longue_cap', 0)} km",
+            "Endurance Z2 stricte",
+            f"Plafond cardiaque Z2 : <= {(profil_athlete or {}).get('plafond_z2_bpm', 149)} BPM",
+        ],
         ["Jours fixes imposés", json.dumps(p.get("jours_fixes") or {}, ensure_ascii=False), f"Jours repos : {', '.join(p.get('jours_repos') or []) or 'Aucun'}", "Verrouillés dans le pré-remplissage hebdomadaire"],
         ["Matériel disponible", p.get("materiel_disponible") or "-", "-", "Adapté aux contraintes logistiques"],
     ]
