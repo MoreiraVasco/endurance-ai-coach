@@ -8,13 +8,7 @@
   <title>Triathlon & Endurance AI Coach – Cockpit</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    body { background-color: #070b14; color: #f1f5f9; }
-    .glass-card { background-color: rgba(15, 23, 42, 0.85); border: 1px solid rgba(30, 41, 59, 0.9); }
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #090d16; }
-    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
-  </style>
+  <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body class="min-h-screen font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200">
 
@@ -212,6 +206,18 @@
           <button type="button" onclick="genererTrameDepuisProfil(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition">
             Générer trame depuis Profil actif
           </button>
+          <select id="macro-ia-weeks-select" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-950 border border-sky-500/40 text-sky-200" title="Horizon du macro-planning IA">
+            <option value="4">4 sem.</option>
+            <option value="8" selected>8 sem.</option>
+            <option value="12">12 sem.</option>
+            <option value="16">16 sem.</option>
+            <option value="20">20 sem.</option>
+            <option value="24">24 sem.</option>
+            <option value="0">Auto (jusqu'à la course)</option>
+          </select>
+          <button type="button" onclick="genererMacroPlanningExcelIA(this)" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-lg shadow-sky-500/20 transition">
+            Générer Planning Excel IA
+          </button>
           <button type="button" onclick="document.getElementById('input-excel').click()" class="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
             Importer un fichier Excel (.xlsx)
           </button>
@@ -220,6 +226,7 @@
           </a>
         </div>
       </div>
+
 
       <!-- Contenu complet une fois importé -->
       <div id="excel-page-content" class="hidden space-y-5">
@@ -236,6 +243,20 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center gap-1.5 bg-slate-950/90 border border-sky-500/30 rounded-lg p-1">
+                <select id="macro-ia-weeks-select-active" class="px-2 py-1 rounded text-xs font-semibold bg-slate-950 text-sky-200 focus:outline-none" title="Horizon du macro-planning IA">
+                  <option value="4">4 sem.</option>
+                  <option value="8" selected>8 sem.</option>
+                  <option value="12">12 sem.</option>
+                  <option value="16">16 sem.</option>
+                  <option value="20">20 sem.</option>
+                  <option value="24">24 sem.</option>
+                  <option value="0">Auto (course)</option>
+                </select>
+                <button type="button" onclick="genererMacroPlanningExcelIA(this)" class="px-3 py-1 rounded text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition" title="Générer un macro-planning complet personnalisé par Gemini IA et télécharger le .xlsx">
+                  Générer Planning Excel IA
+                </button>
+              </div>
               <button type="button" onclick="allerSemaineCibleExcel()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
                 ★ Semaine cible
               </button>
@@ -588,18 +609,22 @@
             <div>
               <label class="text-slate-400 block mb-1">Natation / sem.</label>
               <input type="number" id="obj-input-nb-nat" min="0" max="14" value="2" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-emerald-300 font-bold text-center disabled:opacity-40 disabled:cursor-not-allowed transition" />
+              <span id="obj-live-nb-nat" class="text-[10px] text-slate-400 block text-center mt-0.5">Fixe</span>
             </div>
             <div>
               <label class="text-slate-400 block mb-1">Vélo / sem.</label>
               <input type="number" id="obj-input-nb-velo" min="0" max="14" value="3" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-amber-300 font-bold text-center disabled:opacity-40 disabled:cursor-not-allowed transition" />
+              <span id="obj-live-nb-velo" class="text-[10px] text-slate-400 block text-center mt-0.5">Fixe</span>
             </div>
             <div>
               <label class="text-slate-400 block mb-1">Course / sem.</label>
               <input type="number" id="obj-input-nb-cap" min="0" max="14" value="3" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sky-300 font-bold text-center disabled:opacity-40 disabled:cursor-not-allowed transition" />
+              <span id="obj-live-nb-cap" class="text-[10px] text-slate-400 block text-center mt-0.5">Fixe</span>
             </div>
             <div>
               <label class="text-slate-400 block mb-1">Renfo / sem.</label>
               <input type="number" id="obj-input-nb-renfo" min="0" max="14" value="1" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-purple-300 font-bold text-center disabled:opacity-40 disabled:cursor-not-allowed transition" />
+              <span id="obj-live-nb-renfo" class="text-[10px] text-slate-400 block text-center mt-0.5">Fixe</span>
             </div>
             <div>
               <label class="text-slate-400 block mb-1">Volume cible (h)</label>
@@ -612,27 +637,54 @@
             </div>
             <div>
               <label class="text-slate-400 block mb-1">Max SL CAP (km)</label>
-              <input type="number" id="obj-input-max-cap" min="0" max="100" step="0.5" value="24" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sky-200 font-semibold text-center disabled:opacity-40 disabled:cursor-not-allowed transition" />
+              <input type="number" id="obj-input-max-cap" min="0" max="100" step="0.5" value="24" oninput="majCompteurSeancesObjectif()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sky-200 font-semibold text-center disabled:opacity-40 disabled:cursor-not-allowed transition" />
+              <span id="obj-live-max-cap-info" class="text-[10px] text-slate-400 block text-center mt-0.5">Plafond fixe</span>
             </div>
           </div>
 
-          <!-- Options délégation IA (Nombre de séances & Durée des sorties longues) -->
+          <!-- Options délégation IA par discipline (Nombre de séances & Durée des sorties longues) -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            <label id="obj-card-quotas-ia" class="flex items-start gap-2.5 bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 cursor-pointer hover:border-emerald-500/40 transition">
-              <input type="checkbox" id="obj-input-quotas-ia-auto" onchange="toggleModeIaProfilObjectif()" class="mt-0.5 rounded bg-slate-900 border-slate-700 accent-emerald-400" />
+            <div id="obj-card-quotas-ia" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 space-y-2 transition">
               <div class="space-y-0.5">
-                <span class="text-xs font-semibold text-slate-200 block">Laisser l'IA optimiser le nombre de séances</span>
-                <span class="text-[11px] text-slate-400 block leading-snug">L'IA détermine la répartition optimale par discipline selon la phase, le volume cible et ta récupération.</span>
+                <span class="text-xs font-semibold text-slate-200 block">Optimiser le nombre de séances via l'IA (par discipline)</span>
+                <span class="text-[11px] text-slate-400 block leading-snug">Coche les disciplines où l'IA choisit librement le nombre de séances selon la phase, le volume cible et ta récupération.</span>
               </div>
-            </label>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
+                  <input type="checkbox" id="obj-input-quotas-ia-nat" onchange="toggleModeIaProfilObjectif()" class="rounded bg-slate-950 border-slate-700 accent-emerald-400" />
+                  <span class="text-[11px] font-medium text-emerald-300">Natation</span>
+                </label>
+                <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 hover:border-amber-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
+                  <input type="checkbox" id="obj-input-quotas-ia-velo" onchange="toggleModeIaProfilObjectif()" class="rounded bg-slate-950 border-slate-700 accent-amber-400" />
+                  <span class="text-[11px] font-medium text-amber-300">Vélo</span>
+                </label>
+                <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 hover:border-sky-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
+                  <input type="checkbox" id="obj-input-quotas-ia-cap" onchange="toggleModeIaProfilObjectif()" class="rounded bg-slate-950 border-slate-700 accent-sky-400" />
+                  <span class="text-[11px] font-medium text-sky-300">Course à pied</span>
+                </label>
+                <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 hover:border-purple-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
+                  <input type="checkbox" id="obj-input-quotas-ia-renfo" onchange="toggleModeIaProfilObjectif()" class="rounded bg-slate-950 border-slate-700 accent-purple-400" />
+                  <span class="text-[11px] font-medium text-purple-300">Renforcement</span>
+                </label>
+              </div>
+            </div>
 
-            <label id="obj-card-sl-ia" class="flex items-start gap-2.5 bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 cursor-pointer hover:border-cyan-500/40 transition">
-              <input type="checkbox" id="obj-input-sl-ia-auto" onchange="toggleModeIaProfilObjectif()" class="mt-0.5 rounded bg-slate-900 border-slate-700 accent-cyan-400" />
+            <div id="obj-card-sl-ia" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 space-y-2 transition">
               <div class="space-y-0.5">
-                <span class="text-xs font-semibold text-slate-200 block">Laisser l'IA optimiser la durée des séances longues</span>
-                <span class="text-[11px] text-slate-400 block leading-snug">L'IA calibre progressivement la sortie longue vélo et CAP selon l'échéance, l'ACWR et la fatigue.</span>
+                <span class="text-xs font-semibold text-slate-200 block">Optimiser les sorties longues via l'IA (par discipline)</span>
+                <span class="text-[11px] text-slate-400 block leading-snug">Coche les disciplines où l'IA calibre progressivement la durée ou distance de la sortie longue selon l'échéance et l'ACWR.</span>
               </div>
-            </label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 hover:border-amber-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
+                  <input type="checkbox" id="obj-input-sl-ia-velo" onchange="toggleModeIaProfilObjectif()" class="rounded bg-slate-950 border-slate-700 accent-amber-400" />
+                  <span class="text-[11px] font-medium text-amber-200">Sortie longue Vélo</span>
+                </label>
+                <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 hover:border-sky-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
+                  <input type="checkbox" id="obj-input-sl-ia-cap" onchange="toggleModeIaProfilObjectif()" class="rounded bg-slate-950 border-slate-700 accent-sky-400" />
+                  <span class="text-[11px] font-medium text-sky-200">Sortie longue CAP</span>
+                </label>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -700,6 +752,20 @@
       <!-- Pied de modale -->
       <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
         <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5 bg-slate-950/90 border border-sky-500/30 rounded-lg p-1">
+            <select id="macro-ia-weeks-select-modal" class="px-2 py-1 rounded text-xs font-semibold bg-slate-950 text-sky-200 focus:outline-none" title="Horizon du macro-planning IA">
+              <option value="4">4 sem.</option>
+              <option value="8" selected>8 sem.</option>
+              <option value="12">12 sem.</option>
+              <option value="16">16 sem.</option>
+              <option value="20">20 sem.</option>
+              <option value="24">24 sem.</option>
+              <option value="0">Auto (course)</option>
+            </select>
+            <button type="button" onclick="genererMacroPlanningExcelIA(this)" class="px-3 py-1 rounded text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
+              Générer Planning Excel IA
+            </button>
+          </div>
           <button type="button" onclick="genererTrameDepuisProfil(this)" class="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition">
             Générer trame Excel depuis ce profil
           </button>
@@ -968,6 +1034,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=18"></script>
+  <script type="module" src="/static/js/main.js"></script>
 </body>
 </html>

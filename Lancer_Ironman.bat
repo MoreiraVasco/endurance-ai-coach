@@ -16,7 +16,9 @@ if exist ".venv\Scripts\python.exe" (
 )
 
 echo [3/3] Ouverture du navigateur et lancement du serveur...
-start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:7255"
-"%PYTHON_CMD%" -m uvicorn app:app --host 0.0.0.0 --port 7255
+start "" cmd /c "timeout /t 3 /nobreak >nul && start http://127.0.0.1:7255"
+rem Ecoute uniquement sur ce PC : l'application n'a pas d'authentification et pilote le compte Garmin.
+rem Pour y acceder depuis un autre appareil du reseau local, remplacer 127.0.0.1 par 0.0.0.0 en connaissance de cause.
+"%PYTHON_CMD%" -m uvicorn app:app --host 127.0.0.1 --port 7255
 
 pause

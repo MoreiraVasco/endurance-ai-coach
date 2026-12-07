@@ -1,19 +1,26 @@
-# Environnement et cache Python
+# Environnements & cache Python
 __pycache__/
 *.py[cod]
+*$py.class
 .venv/
 venv/
+env/
 
-# Secrets et tokens
+# Secrets & jetons Garmin / API
 .env
-.garmin_tokens/
 .garth/
+.garmin_tokens/
 *token*.json
 
-# Données personnelles et base locale
-ironman.db
+# Données locales (base SQLite & plannings Excel)
+# « data/* » (et non « data/ ») : un dossier entièrement ignoré empêcherait les exceptions ci-dessous.
+data/*
+*.db
 *.sqlite3
 *.xlsx
+*.xlsm
 
-# Données exemples
-!exemple_planning.xlsx
+# Fichiers d'exemple et icônes versionnés (déplacés de ressource/ vers data/)
+!data/exemple_planning.xlsx
+!data/icone_coach_ia.ico
+!data/icone_coach_ia.jpg

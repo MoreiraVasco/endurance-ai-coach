@@ -8,9 +8,15 @@ Application web locale développée avec **FastAPI** pour piloter une préparati
 
 * **Synchronisation Garmin Connect :** extraction automatique des séances (natation, cyclisme, course à pied) et des métriques physiologiques (fréquence cardiaque, allure/puissance, charge d'entraînement).
 * **Suivi de charge & efficacité :** calcul et visualisation sur tableau de bord dynamique (**Chart.js**) de l'**ACWR** (*Acute:Chronic Workload Ratio*), de l'état de fatigue et du découplage / efficacité aérobie (**EF**).
-* **Import de planning macroscopique (`.xlsx`) :** lecture du programme théorique semaine par semaine et suivi de l'avancement.
-* **Génération & arbitrage par IA (Gemini) :** création du programme hebdomadaire détaillé au format JSON structuré, avec justification systématique des écarts par rapport au planning Excel (`justification_ecart_excel`).
-* **Base locale privée (SQLite) :** stockage local dans `ironman.db` incluant les séances saisies manuellement (ex. renforcement musculaire) sans les renvoyer vers des services tiers.
+* **Coach Macro (Gemini) :** génération d'un macro-planning complet (jusqu'à la course ou sur N semaines) à partir du profil d'entraînement actif et des 28 derniers jours Garmin. Le plan est construit par blocs de 8 semaines (un bloc incomplet est redemandé ; un plan qui reste incomplet n'est jamais importé), exporté en `.xlsx` puis importé en base.
+* **Coach Hebdomadaire (Gemini) :** programme détaillé de la semaine, aligné sur la semaine correspondante du macro-planning, avec justification des écarts (`justification_ecart_excel`), étapes structurées envoyables sur la montre Garmin et date réelle de chaque séance.
+* **Garde-fous communs aux deux coachs :** quotas fixes par discipline (0 = aucune séance), jours fixes, jours de repos obligatoires, plafonds des sorties longues (volume, consignes et étapes Garmin recalculés), semaine de course verrouillée. Chaque correction automatique est affichée sous le bilan du coach.
+* **Import de planning macroscopique (`.xlsx`) :** lecture du programme théorique semaine par semaine et suivi de l'avancement ; les séances réalisées (même jour, même discipline qu'une activité Garmin ou manuelle) passent automatiquement à « Fait ».
+* **Base locale privée (SQLite) :** stockage local dans `data/ironman.db` incluant les séances saisies manuellement (ex. renforcement musculaire) sans les renvoyer vers des services tiers.
+
+### Semaine planifiée
+
+Une seule règle pour toute l'application : **du lundi au vendredi**, le coach planifie la **semaine en cours** ; **le samedi et le dimanche**, il planifie la **semaine suivante**. En cours de semaine, les jours déjà passés ne sont plus planifiés et les séances déjà réalisées sont déduites des quotas.
 
 ---
 
@@ -18,14 +24,24 @@ Application web locale développée avec **FastAPI** pour piloter une préparati
 
 ```text
 ironman_app/
-├── app.py               # Serveur FastAPI et routes API (/api/dashboard, /api/sync-garmin, etc.)
-├── coach_service.py     # Intégration Google Gemini, prompt engineering et validation JSON
-├── garmin_service.py    # Authentification et récupération des données Garmin Connect
-├── excel_service.py     # Lecture et import des plannings d'entraînement Excel (.xlsx)
-├── database.py          # Gestion de la base SQLite locale (ironman.db)
-├── config.py            # Chargement des variables d'environnement et paramètres globaux
-├── Lancer_Ironman.bat   # Script de lancement rapide sous Windows
-└── static/              # Interface web (HTML/CSS/JS) et graphiques Chart.js
+├── app.py                      # Application FastAPI (montage des routes et de l'interface)
+├── config.py                   # Variables d'environnement (.env) et paramètres globaux
+├── Lancer_Ironman.bat          # Lancement rapide sous Windows (http://127.0.0.1:7255)
+├── core/
+│   ├── database.py             # Connexion SQLite, création et migration des tables
+│   ├── repositories.py         # Requêtes métier (profils, activités, contexte macro, suivi « Fait »)
+│   └── utils.py                # Règle de la semaine planifiée, disciplines, lecture tolérante des valeurs
+├── routers/                    # Routes API : coach, macro_plan, profile, workouts
+├── services/
+│   ├── coach_unifier.py        # Contexte athlète unifié, appel Gemini régulé, garde-fous communs
+│   ├── prompts.py              # Coach Hebdomadaire (prompt + validation du JSON)
+│   ├── gemini_macro_planner.py # Coach Macro (génération par blocs de 8 semaines)
+│   ├── excel_macro_exporter.py # Export .xlsx du macro-planning IA
+│   ├── excel_service.py        # Import / export des plannings Excel
+│   ├── garmin_service.py       # Garmin Connect : activités, récupération, envoi des séances
+│   └── metrics_service.py      # Zones, ACWR, découplage, efficacité aérobie
+├── static/                     # Interface web (index.html, css/, js/ en modules ES)
+└── data/                       # Base SQLite et fichiers locaux (ignorés par Git, sauf exemples)
 ```
 
 ---
@@ -41,7 +57,7 @@ ironman_app/
 ```bash
 git clone https://github.com/MoreiraVasco/ironman_app.git
 cd ironman_app
-pip install fastapi uvicorn google-genai garminconnect pandas openpyxl python-dotenv
+pip install fastapi uvicorn google-genai garminconnect openpyxl python-dotenv
 ```
 
 ### 3. Configuration (`.env`)
@@ -51,19 +67,23 @@ Crée un fichier `.env` à la racine du projet pour renseigner tes identifiants 
 GEMINI_API_KEY="ta_cle_api_gemini"
 GARMIN_EMAIL="ton.email@exemple.com"
 GARMIN_PASSWORD="ton_mot_de_passe_garmin"
+# Optionnel : modèle Gemini (sinon la valeur par défaut de config.py)
+# GEMINI_MODEL="..."
 ```
 
 ### 4. Lancement de l'application
 * **Sous Windows :** double-clique sur `Lancer_Ironman.bat`.
 * **En ligne de commande :**
   ```bash
-  uvicorn app:app --host 0.0.0.0 --port 8000 --reload
+  uvicorn app:app --host 127.0.0.1 --port 7255 --reload
   ```
-Ouvre ensuite ton navigateur à l'adresse `(http://localhost:8000/)`.
+Ouvre ensuite ton navigateur à l'adresse `http://127.0.0.1:7255/`.
+
+> **Sécurité :** l'application n'a pas d'authentification et agit sur ton compte Garmin. Elle écoute donc uniquement sur ton PC (`127.0.0.1`). N'utilise `--host 0.0.0.0` que sur un réseau de confiance.
 
 ## 📊 Format du fichier Excel à importer (`.xlsx`)
 
-L'importeur (`excel_service.py`) accepte un classeur **Excel (`.xlsx`)** (ou un fichier Google Sheets exporté au format `.xlsx`). Il détecte automatiquement les onglets hebdomadaire et quotidien grâce à leurs en-têtes de colonnes, normalise les dates (`AAAA-MM-JJ` ou `JJ/MM–JJ/MM`) ainsi que les durées en minutes, et alimente la base locale `ironman.db`.
+L'importeur (`services/excel_service.py`) accepte un classeur **Excel (`.xlsx`)** (ou un fichier Google Sheets exporté au format `.xlsx`). Il détecte automatiquement les onglets hebdomadaire et quotidien grâce à leurs en-têtes de colonnes, normalise les dates (`AAAA-MM-JJ` ou `JJ/MM–JJ/MM`) ainsi que les durées en minutes, et alimente la base locale `ironman.db`.
 
 ### 1. Onglet `Planning_Hebdo_Import` (Vue macroscopique hebdomadaire)
 
@@ -105,4 +125,6 @@ Décrit chaque séance journalière servant de référence de comparaison au Coa
 | **`RPE réel`** *(optionnel)* | `6` | Ressenti d'effort sur 10 |
 | **`Notes`** *(optionnel)* | Texte libre | Observations complémentaires |
 
-> **Note :** D'autres onglets informatifs (comme `À lire` ou `Repères & Nutrition`) peuvent être présents dans le classeur sans perturber l'importation.
+> **Note :** D'autres onglets informatifs (comme `À lire` ou `Repères & Nutrition`) peuvent être présents dans le classeur sans perturber l'importation. La ligne d'en-tête est recherchée parmi les 10 premières lignes : elle doit contenir au moins 3 libellés courts, dont `Semaine` et `Discipline` (onglet quotidien) ou `Volume total` (onglet hebdomadaire).
+>
+> À chaque nouvel import, les semaines déjà commencées de l'ancien plan sont archivées (table `planning_macro_archive`) pour que l'alerte « cycle 3:1 » du coach garde l'historique prévu/réalisé.
