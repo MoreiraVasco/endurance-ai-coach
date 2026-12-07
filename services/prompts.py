@@ -2,15 +2,17 @@ import json
 from datetime import date, timedelta
 from typing import Any
 
-from core.database import JOURS_SEMAINE_ORDRE, get_connection
+from core.database import JOURS_SEMAINE_ORDRE, _normaliser_objectifs_intermediaires, get_connection
 from core.repositories import get_profil_athlete, get_profil_entrainement_actif
 from core.utils import date_du_jour_semaine, lundi_semaine_cible, parse_int_tolerant
 from services.coach_unifier import (
+    DISCIPLINE_SEANCE_OBJECTIF,
     LIBELLES_DISCIPLINES_FIXES,
     LIBELLES_REGLES_AGENCEMENT,
     appeler_gemini_json,
     construire_contexte_unifie_athlete,
     formater_cadre_profil_unifie,
+    libelle_objectif_intermediaire,
     normaliser_et_valider_seances_semaine,
 )
 
@@ -105,6 +107,91 @@ FORMAT DE SORTIE STRICT (JSON UNIQUEMENT, SANS MARKDOWN) :
 """
 
 
+# État de forme déclaré par l'athlète au moment de générer le training de la semaine
+ETATS_FORME = {
+    "rien": "Rien à signaler",
+    "bien": "En forme",
+    "fatigue": "Fatigué(e)",
+    "malade": "Malade",
+    "blessure": "Blessé(e)",
+}
+LIBELLES_DISCIPLINES_ETAT = {
+    "natation": "Natation",
+    "velo": "Vélo",
+    "course": "Course à pied",
+    "renfo": "Renforcement",
+}
+_CONSIGNES_ETAT_FORME = {
+    "bien": (
+        "L'athlète se sent en forme : suis le macro-planning et le profil normalement, sans dépasser "
+        "l'enveloppe prévue sous prétexte qu'il se sent bien."
+    ),
+    "fatigue": (
+        "L'athlète se déclare fatigué : allège la semaine (volume d'environ 20 à 30 % sous l'enveloppe prévue), "
+        "aucune séance intense (seuil, VMA, fractionné) avant le milieu de semaine, privilégie le Z1-Z2 et "
+        "ajoute un jour de repos si le profil le permet."
+    ),
+    "malade": (
+        "L'athlète se déclare malade : priorité à la guérison. Repos ou activité très légère (Z1, 45 min maximum) "
+        "les 2 à 3 premiers jours, aucune intensité de la semaine, puis reprise progressive en Z1-Z2 seulement. "
+        "En cas de fièvre ou de symptômes sous le cou (poitrine, courbatures généralisées) : repos complet. "
+        "Le volume peut descendre nettement sous l'enveloppe du macro-planning."
+    ),
+    "blessure": (
+        "L'athlète se déclare blessé : ne programme aucune séance qui sollicite la zone blessée. Remplace-les si possible "
+        "par une discipline indolore (ex. natation avec pull-buoy ou vélo souple pour une blessure de course à pied), "
+        "sans intensité, et adapte le renforcement (aucun exercice sur la zone touchée). Signale la blessure dans "
+        "`alertes_fatigue` et conseille de consulter si la douleur persiste ou augmente."
+    ),
+}
+_MOTIFS_EVICTION = {
+    "blessure": "blessure déclarée, discipline à éviter",
+    "malade": "maladie déclarée, discipline à éviter",
+}
+
+
+def normaliser_etat_forme(etat_forme: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Valide l'état de forme déclaré : état inconnu -> « rien », précisions limitées à 500 caractères."""
+    if not isinstance(etat_forme, dict):
+        return None
+    etat = str(etat_forme.get("etat") or "rien").strip().lower()
+    if etat not in ETATS_FORME:
+        etat = "rien"
+    demandees = {str(d).strip().lower() for d in (etat_forme.get("disciplines_a_eviter") or [])}
+    return {
+        "etat": etat,
+        "libelle": ETATS_FORME[etat],
+        "precisions": " ".join(str(etat_forme.get("precisions") or "").split())[:500],
+        "disciplines_a_eviter": [d for d in LIBELLES_DISCIPLINES_ETAT if d in demandees],
+    }
+
+
+def _bloc_etat_forme(etat: dict[str, Any] | None) -> str:
+    """Consigne sur l'état de forme déclaré ; fatigue, maladie et blessure priment sur les quotas et le macro-planning."""
+    if not etat or (etat["etat"] == "rien" and not etat["precisions"] and not etat["disciplines_a_eviter"]):
+        return ""
+    prioritaire = etat["etat"] in ("fatigue", "malade", "blessure") or bool(etat["disciplines_a_eviter"])
+    lignes = [
+        "ÉTAT DE FORME DÉCLARÉ PAR L'ATHLÈTE"
+        + (" (PRIORITAIRE SUR LES QUOTAS DU PROFIL ET L'ENVELOPPE DU MACRO-PLANNING)" if prioritaire else "")
+        + f" : {etat['libelle']}."
+    ]
+    if etat["etat"] in _CONSIGNES_ETAT_FORME:
+        lignes.append(_CONSIGNES_ETAT_FORME[etat["etat"]])
+    if etat["precisions"]:
+        lignes.append(f"Précisions de l'athlète : « {etat['precisions']} ».")
+    if etat["disciplines_a_eviter"]:
+        noms = ", ".join(LIBELLES_DISCIPLINES_ETAT[d] for d in etat["disciplines_a_eviter"])
+        lignes.append(
+            f"Disciplines à éviter cette semaine : {noms}. N'en programme AUCUNE séance, ni enchaînement qui en contient : "
+            "leur quota est ramené à 0 et toute séance de ces disciplines sera retirée automatiquement. "
+            "Tu peux remplacer les séances qu'elles auraient eues par une discipline indolore, même au-delà du quota "
+            "fixe de celle-ci (jamais si ce quota est 0), sans dépasser le nombre de séances remplacées."
+        )
+    lignes.append("Commence `ajustements_cles` par une phrase expliquant comment cet état a été pris en compte.")
+    return "\n".join(lignes)
+
+
 def _valider_etapes_recursive(etapes_raw: list) -> list[dict]:
     """Nettoie et valide récursivement les étapes simples et les blocs de répétition Garmin."""
     etapes_propres = []
@@ -148,11 +235,16 @@ def nettoyer_et_valider_json(
     lundi_semaine: date | None = None,
     jours_exclus: list[str] | None = None,
     quotas_consommes: dict[str, int] | None = None,
+    etat_forme: dict[str, Any] | None = None,
+    seances_habituelles: dict[str, float] | None = None,
 ) -> str:
     """
     Normalise et valide la réponse JSON avec les mêmes règles déterministes que le Macro-Planner.
     Chaque séance reçoit sa date réelle (`date_iso`) dans la semaine planifiée et les corrections
     appliquées par les garde-fous sont listées dans `corrections_garde_fous`.
+    L'état de forme déclaré (déjà normalisé) est conservé dans `etat_forme_declare` et ses disciplines
+    à éviter sont retirées du programme (`seances_habituelles` : séances par semaine sur 28 jours, utilisées
+    pour estimer les séances remplaçables quand le quota de la discipline à éviter est en IA auto).
     """
     if isinstance(texte_brut, dict):
         data = dict(texte_brut)
@@ -185,6 +277,9 @@ def nettoyer_et_valider_json(
         jours_exclus=jours_exclus,
         quotas_consommes=quotas_consommes,
         journal=journal,
+        disciplines_a_eviter=(etat_forme or {}).get("disciplines_a_eviter"),
+        motif_eviction=_MOTIFS_EVICTION.get((etat_forme or {}).get("etat"), "discipline à éviter cette semaine"),
+        seances_habituelles=seances_habituelles,
     )
 
     programme_valide = []
@@ -213,7 +308,42 @@ def nettoyer_et_valider_json(
         "jours_exclus": [j for j in JOURS_SEMAINE_ORDRE if j in set(jours_exclus or [])],
     }
     data["corrections_garde_fous"] = journal
+    if etat_forme:
+        data["etat_forme_declare"] = etat_forme
     return json.dumps(data, ensure_ascii=False)
+
+
+def _bloc_objectifs_semaine(profil_entrainement: dict[str, Any], semaine: dict[str, Any]) -> str:
+    """Objectifs intermédiaires dans la semaine à planifier, ou dans les 7 jours avant / après (règles : cadre du profil)."""
+    lundi = date.fromisoformat(semaine["lundi"])
+    dimanche = lundi + timedelta(days=6)
+    date_principale = (profil_entrainement.get("date_competition") or "").strip()[:10]
+    lignes = []
+    for o in _normaliser_objectifs_intermediaires(profil_entrainement.get("objectifs_intermediaires")):
+        d = date.fromisoformat(o["date"])
+        if o["date"] == date_principale or not (lundi - timedelta(days=7) <= d <= dimanche + timedelta(days=7)):
+            continue
+        quand = f"{JOURS_SEMAINE_ORDRE[d.weekday()]} {d.strftime('%d/%m')}"
+        libelle = libelle_objectif_intermediaire(o)
+        if d < lundi:
+            lignes.append(
+                f"- Course passée le {quand} : {libelle}. Adapte le début de semaine à la récupération prévue par ce niveau."
+            )
+        elif d > dimanche:
+            lignes.append(f"- Course la semaine suivante, le {quand} : {libelle}. Prépare la fin de semaine selon ce niveau.")
+        else:
+            lignes.append(
+                f"- CETTE SEMAINE, le {quand} : {libelle}. Programme la course ce jour-là avec la discipline "
+                f"« {DISCIPLINE_SEANCE_OBJECTIF[o['sport']]} » : échauffement, stratégie d'allure et nutrition dans "
+                "`consignes`. Organise le reste de la semaine selon ce niveau et résume ta stratégie de course dans "
+                "`ajustements_cles`."
+            )
+    if not lignes:
+        return ""
+    return (
+        "OBJECTIFS INTERMÉDIAIRES AUTOUR DE LA SEMAINE À PLANIFIER (règles par niveau : section 5 du cadre du profil) :\n"
+        + "\n".join(lignes)
+    )
 
 
 def _bloc_semaine_a_planifier(semaine: dict[str, Any], date_du_jour: str) -> str:
@@ -248,8 +378,13 @@ def generer_plan_ia(
     profil_athlete: dict,
     planning_excel: dict,
     profil_entrainement: dict | None = None,
+    etat_forme: dict[str, Any] | None = None,
 ) -> str:
-    """Interroge Gemini avec le contexte unifié partagé avec le Coach Macro."""
+    """
+    Interroge Gemini avec le contexte unifié partagé avec le Coach Macro.
+    `etat_forme` = {"etat": rien|bien|fatigue|malade|blessure, "precisions": str, "disciplines_a_eviter": [...]}.
+    """
+    etat = normaliser_etat_forme(etat_forme)
     with get_connection() as conn:
         if profil_entrainement is None:
             profil_entrainement = get_profil_entrainement_actif(conn)
@@ -273,11 +408,15 @@ def generer_plan_ia(
     lundi_cible = date.fromisoformat(semaine["lundi"])
     jours_exclus = list(semaine.get("jours_deja_ecoules") or [])
 
+    bloc_etat = _bloc_etat_forme(etat)
+    bloc_objectifs = _bloc_objectifs_semaine(profil_entrainement, semaine)
     prompt = (
         f"{COACH_BASE_SYSTEM_PROMPT}\n\n"
         f"{cadre_dynamique_prompt}\n\n"
         f"{_bloc_semaine_a_planifier(semaine, contexte_unifie['date_du_jour'])}\n\n"
-        "DONNÉES TÉLÉMÉTRIQUES UNIFIÉES ET CONTEXTE DE L'ATHLÈTE :\n"
+        + (f"{bloc_objectifs}\n\n" if bloc_objectifs else "")
+        + (f"{bloc_etat}\n\n" if bloc_etat else "")
+        + "DONNÉES TÉLÉMÉTRIQUES UNIFIÉES ET CONTEXTE DE L'ATHLÈTE :\n"
         f"{json.dumps(contexte_unifie, ensure_ascii=False, separators=(',', ':'))}"
     )
 
@@ -293,4 +432,9 @@ def generer_plan_ia(
         lundi_semaine=lundi_cible,
         jours_exclus=jours_exclus,
         quotas_consommes=semaine.get("seances_deja_realisees_cette_semaine") or {},
+        etat_forme=etat,
+        seances_habituelles={
+            d: (v or {}).get("seances_hebdo_moy")
+            for d, v in ((contexte_unifie.get("historique_garmin_28j") or {}).get("par_sport_hebdo_moy") or {}).items()
+        },
     )

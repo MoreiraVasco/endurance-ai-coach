@@ -15,6 +15,28 @@ export const DISCIPLINES_JOURS_FIXES = [
   { key: "renfo", label: "Renforcement" }
 ];
 
+// État de forme déclaré avant la génération du training hebdomadaire
+export const ETATS_FORME = {
+  rien: "Rien à signaler",
+  bien: "En forme",
+  fatigue: "Fatigué(e)",
+  malade: "Malade",
+  blessure: "Blessé(e)"
+};
+
+// Objectifs intermédiaires (courses pendant la préparation) et niveau d'envie de performer
+export const NIVEAUX_OBJECTIF = {
+  1: "Pour le plaisir",
+  2: "Bien performer",
+  3: "Performance maximale"
+};
+export const SPORTS_OBJECTIF = {
+  course: "Course à pied",
+  velo: "Vélo",
+  natation: "Natation",
+  triathlon: "Triathlon / multisport"
+};
+
 export const state = {
   // Profils & seuils
   profilActuel: null,
@@ -28,9 +50,12 @@ export const state = {
     renfo: []
   },
   joursReposTemp: [],
+  objectifsIntermediairesTemp: [],
 
   // Plan IA & activités
   planActuel: [],
+  dernierEtatForme: null,
+  dateDernierRapport: null,
   toutesActivites: [],
   activitesIgnorees: [],
   filtreHistoriqueActif: "all",

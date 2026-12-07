@@ -1,8 +1,9 @@
 import asyncio
 import json
 from datetime import date, datetime, timedelta
+from typing import Literal
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from config import GARMIN_EMAIL, GARMIN_PASSWORD
 from core.database import get_connection
@@ -32,7 +33,14 @@ class WorkoutGarminInput(BaseModel):
     seance: dict
 
 
-def _generer_training_sync() -> dict:
+class EtatFormeInput(BaseModel):
+    """État de forme déclaré avant la génération du training de la semaine (facultatif)."""
+    etat: Literal["rien", "bien", "fatigue", "malade", "blessure"] = "rien"
+    precisions: str = Field("", max_length=500)
+    disciplines_a_eviter: list[Literal["natation", "velo", "course", "renfo"]] = Field(default_factory=list)
+
+
+def _generer_training_sync(etat_forme: dict | None = None) -> dict:
     with get_connection() as conn:
         profil_athlete = get_profil_athlete(conn)
         profil_entrainement = get_profil_entrainement_actif(conn)
@@ -55,6 +63,7 @@ def _generer_training_sync() -> dict:
         profil_athlete=profil_athlete,
         planning_excel=planning_excel,
         profil_entrainement=profil_entrainement,
+        etat_forme=etat_forme,
     )
     plan_obj = json.loads(json_valide)
 
@@ -136,9 +145,11 @@ def obtenir_dashboard():
 
 
 @router.post("/generer-training")
-async def generer_training():
+async def generer_training(etat_forme: EtatFormeInput | None = None):
     try:
-        plan = await asyncio.to_thread(_generer_training_sync)
+        plan = await asyncio.to_thread(
+            _generer_training_sync, etat_forme.model_dump() if etat_forme else None
+        )
         return {"status": "ok", "plan": plan}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

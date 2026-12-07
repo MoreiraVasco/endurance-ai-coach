@@ -13,6 +13,9 @@ export function styleBadgeDiscipline(discipline) {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "");
+  if (d.includes("objectif") || d.includes("competition")) {
+    return "bg-rose-500/15 text-rose-300 border-rose-500/40";
+  }
   if (d.includes("nat") || d.includes("swim")) {
     return "bg-emerald-500/15 text-emerald-300 border-emerald-500/40";
   }

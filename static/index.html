@@ -25,6 +25,7 @@
             <span id="countdown-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
               Chargement objectif...
             </span>
+            <span id="objectif-intermediaire-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30"></span>
           </div>
           <p id="header-subtitle" class="text-xs text-slate-400 hidden sm:block">Télémétrie Garmin • Pilotage Zone 2 & Arbitrage Macro</p>
         </div>
@@ -58,7 +59,7 @@
           Sync Garmin
         </button>
 
-        <button type="button" onclick="lancerAction('/api/generer-training', this)" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-lg shadow-sky-500/20 transition">
+        <button type="button" id="btn-generer-training" onclick="ouvrirModalEtatForme()" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-lg shadow-sky-500/20 transition">
           Générer Training IA
         </button>
       </div>
@@ -594,6 +595,26 @@
               <input type="text" id="obj-input-objectif-chrono" placeholder="ex. Sub 12h00" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100" />
             </div>
           </div>
+
+          <!-- Objectifs intermédiaires : courses pendant la préparation, avec un niveau d'envie de performer -->
+          <div class="border-t border-slate-800 pt-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="text-slate-200 font-semibold">Objectifs intermédiaires</span>
+                <span class="text-slate-500">— courses pendant la prépa, la compétition principale reste prioritaire</span>
+              </div>
+              <button type="button" onclick="ajouterObjectifIntermediaire()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 transition">
+                + Ajouter une course
+              </button>
+            </div>
+            <div id="obj-objectifs-intermediaires-container" class="space-y-2"></div>
+            <p class="text-[11px] text-slate-500 leading-relaxed">
+              Envie de performer : <span class="text-slate-300">Pour le plaisir</span> = course d'entraînement, sans affûtage ;
+              <span class="text-slate-300">Bien performer</span> = veille légère et lendemain facile, le reste de la prépa continue ;
+              <span class="text-slate-300">Performance maximale</span> = semaine allégée et récupération après.
+              La course est ajoutée automatiquement au programme le jour J.
+            </p>
+          </div>
         </div>
 
         <!-- 2. Volume & Quotas par activité -->
@@ -841,6 +862,57 @@
         <button onclick="fermerModalProfil()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">Annuler</button>
         <button onclick="enregistrerProfilAthlete(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
           Enregistrer les seuils
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODALE ÉTAT DE FORME (avant la génération du training hebdomadaire)     -->
+  <!-- ======================================================================= -->
+  <div id="etat-forme-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h2 class="text-lg font-bold text-white">Ton état cette semaine</h2>
+          <p class="text-xs text-slate-400">Le coach hebdomadaire en tient compte en priorité</p>
+        </div>
+        <button type="button" onclick="fermerModalEtatForme()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label for="etat-forme-select" class="text-slate-400 block mb-1">État</label>
+          <select id="etat-forme-select" onchange="majChampsEtatForme()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100">
+            <option value="rien">Rien à signaler</option>
+            <option value="bien">En forme</option>
+            <option value="fatigue">Fatigué(e)</option>
+            <option value="malade">Malade</option>
+            <option value="blessure">Blessé(e)</option>
+          </select>
+          <p id="etat-forme-aide" class="text-slate-500 mt-1"></p>
+        </div>
+
+        <div id="etat-forme-disciplines-bloc" class="hidden">
+          <span class="text-slate-400 block mb-1">Sports à éviter : aucune séance ne sera programmée</span>
+          <div class="flex flex-wrap gap-x-4 gap-y-2 text-slate-200">
+            <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="etat-forme-discipline" value="natation" class="rounded bg-slate-900 border-slate-700 text-sky-500" /> Natation</label>
+            <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="etat-forme-discipline" value="velo" class="rounded bg-slate-900 border-slate-700 text-sky-500" /> Vélo</label>
+            <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="etat-forme-discipline" value="course" class="rounded bg-slate-900 border-slate-700 text-sky-500" /> Course à pied</label>
+            <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="etat-forme-discipline" value="renfo" class="rounded bg-slate-900 border-slate-700 text-sky-500" /> Renforcement</label>
+          </div>
+        </div>
+
+        <div>
+          <label for="etat-forme-precisions" class="text-slate-400 block mb-1">Précisions (facultatif)</label>
+          <textarea id="etat-forme-precisions" rows="3" maxlength="500" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100"></textarea>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+        <button type="button" onclick="fermerModalEtatForme()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">Annuler</button>
+        <button type="button" onclick="confirmerGenerationTraining()" class="px-4 py-2 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
+          Générer le training
         </button>
       </div>
     </div>

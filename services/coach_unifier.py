@@ -11,7 +11,13 @@ from google import genai
 from google.genai import types
 
 import config
-from core.database import JOURS_SEMAINE_ORDRE, calculer_echeance_et_phase
+from core.database import (
+    JOURS_SEMAINE_ORDRE,
+    NIVEAUX_OBJECTIF,
+    SPORTS_OBJECTIF,
+    _normaliser_objectifs_intermediaires,
+    calculer_echeance_et_phase,
+)
 from core.repositories import (
     get_analyses_macro_8_semaines,
     get_contexte_macro_planning,
@@ -241,6 +247,325 @@ def _ligne_quota(flags: dict[str, Any], discipline: str) -> str:
     return f"     * {libelle} : {nb} séance(s) strictement attendue(s)"
 
 
+# --------------------------------------------------------------------------- objectifs intermédiaires
+CONSIGNES_NIVEAU_OBJECTIF = {
+    1: (
+        "course d'entraînement, sans affûtage ni récupération spécifique : elle remplace une séance de sa "
+        "discipline (idéalement la séance de qualité de la semaine) et le volume de la semaine reste celui "
+        "de la prépa principale."
+    ),
+    2: (
+        "mini-affûtage : aucune séance intense ni longue les 2 jours précédents, veille légère (une séance "
+        "d'activation de 45 min au plus), lendemain en récupération active (une séance facile d'une heure "
+        "au plus) ; le reste de la semaine suit la prépa principale."
+    ),
+    3: (
+        "affûtage court : volume de la semaine réduit d'environ 30 %, dernière séance intense 3 à 4 jours "
+        "avant, veille très légère (30 min au plus), repos complet le lendemain puis 2 à 3 jours faciles "
+        "(davantage après une longue distance) ; signale l'impact sur la prépa principale."
+    ),
+}
+_CONSIGNES_JOUR_J_OBJECTIF = {
+    1: "Course d'entraînement : allure contrôlée, au ressenti, sans se mettre dans le rouge.",
+    2: "Échauffement de 15 à 20 min avec quelques accélérations, départ prudent puis course à l'objectif.",
+    3: "Échauffement complet, départ maîtrisé puis engagement total jusqu'à l'arrivée.",
+}
+# Libellés contrôlés (jamais le nom libre de la course) : la discipline canonique reste celle du sport
+DISCIPLINE_SEANCE_OBJECTIF = {
+    "course": "Course à pied — Objectif",
+    "velo": "Vélo — Objectif",
+    "natation": "Natation — Objectif",
+    "triathlon": "Compétition — Objectif intermédiaire",
+}
+_RE_DISTANCE_OBJECTIF = re.compile(r"(\d[\d ]*(?:[.,]\d+)?)\s*(km|k|m)\b")
+# Indices d'une séance intense (texte sans accents) : à adoucir la veille ou le lendemain d'un objectif
+_RE_SEANCE_INTENSE = re.compile(
+    r"\bz(?:one)?\s?[3-5]\b|seuil|vma|fraction|interval|tempo|\bpma\b|sprint|allure (?:specifique|objectif|course)"
+    r"|\d+\s*[x×]\s*\d"
+)
+
+
+def libelle_objectif_intermediaire(objectif: dict[str, Any]) -> str:
+    """« 10 km de Paris (Course à pied, 10 km, objectif « 40 min ») — niveau 2 « Bien performer » »."""
+    details = [SPORTS_OBJECTIF.get(objectif["sport"], objectif["sport"])]
+    if objectif.get("distance"):
+        details.append(objectif["distance"])
+    if objectif.get("objectif"):
+        details.append(f"objectif « {objectif['objectif']} »")
+    niveau = objectif["niveau"]
+    return f"{objectif['nom']} ({', '.join(details)}) — niveau {niveau} « {NIVEAUX_OBJECTIF[niveau]} »"
+
+
+def _chrono_objectif_min(texte: str | None) -> int:
+    """Chrono visé lu dans un texte libre (« 1h45 », « sub 3h », « 1:45:00 », « 39:30 », « sous 40 min ») ; 0 si absent."""
+    t = sans_accents(texte)
+    m = re.search(r"(\d{1,2})\s*h\s*(\d{1,2})?", t)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2) or 0)
+    m = re.search(r"(\d{1,2}):(\d{2}):(\d{2})", t)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2))
+    m = re.search(r"(\d{1,3}):(\d{2})", t)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"(\d{1,3})\s*(?:min|mn|')", t)
+    return int(m.group(1)) if m else 0
+
+
+def _distance_objectif_km(objectif: dict[str, Any]) -> float:
+    """Distance lue dans le champ libre « distance » (« 10 km », « 10k », « 1 500 m », « semi », « marathon »)."""
+    t = sans_accents(objectif.get("distance"))
+    m = _RE_DISTANCE_OBJECTIF.search(t)
+    if m:
+        valeur = parse_float_tolerant(m.group(1).replace(" ", ""), 0.0)
+        return round(valeur / 1000.0, 2) if m.group(2) == "m" else valeur
+    if objectif.get("sport") == "course":
+        if "semi" in t:
+            return 21.1
+        if "marathon" in t:
+            return 42.2
+    return 0.0
+
+
+def _format_triathlon_objectif(objectif: dict[str, Any]) -> tuple[int, float]:
+    """Durée (min) et distance totale (km) typiques d'un triathlon d'après son format (XS, S, M, 70.3, Ironman)."""
+    t = sans_accents(f"{objectif.get('distance')} {objectif.get('nom')}")
+    mots = set(re.split(r"[\s/(),]+", t))
+    if any(k in t for k in ("70.3", "70,3", "half", "113")) or "l" in mots:
+        return 330, 113.0
+    if any(k in t for k in ("ironman", "xxl", "226", "full")):
+        return 720, 226.0
+    if any(k in t for k in ("olymp", "51,5", "51.5")) or mots & {"m", "cd"}:
+        return 150, 51.5
+    if "xs" in mots or "decouverte" in t:
+        return 50, 12.9
+    if "sprint" in t or "s" in mots:
+        return 80, 25.75
+    return 120, 0.0
+
+
+def estimer_duree_objectif(objectif: dict[str, Any], profil_athlete: dict[str, Any] | None = None) -> tuple[int, float]:
+    """Durée (min, arrondie à 5) et distance (km) d'une course objectif : chrono visé, sinon seuils de l'athlète."""
+    pa = profil_athlete or {}
+    sport = objectif.get("sport")
+    if sport == "triathlon":
+        duree, km = _format_triathlon_objectif(objectif)
+    else:
+        km = _distance_objectif_km(objectif)
+        if sport == "course":
+            allure_sec = parse_float_tolerant(pa.get("allure_seuil_cap_sec"), 0.0) or 300.0
+            texte = sans_accents(f"{objectif.get('distance')} {objectif.get('nom')}")
+            if "trail" in texte or km > 42.2:
+                facteur = 1.5
+            elif km <= 10:
+                facteur = 1.03
+            elif km <= 21.1:
+                facteur = 1.08
+            else:
+                facteur = 1.15
+            duree = km * allure_sec * facteur / 60.0 if km else 60
+        elif sport == "velo":
+            duree = km / 28.0 * 60.0 if km else 150
+        else:
+            css_sec = parse_float_tolerant(pa.get("css_natation_sec"), 0.0) or 120.0
+            duree = km * 10.0 * css_sec * 1.05 / 60.0 if km else 45
+    chrono = _chrono_objectif_min(objectif.get("objectif"))
+    if chrono:
+        duree = chrono
+    return max(10, int(round(duree / 5.0)) * 5), round(km, 2)
+
+
+def formater_objectifs_intermediaires(profil_entrainement: dict[str, Any], date_ref: date | None = None) -> str:
+    """Section du cadre unifié : objectifs intermédiaires à venir (ou courus depuis moins de 14 jours) et règles par niveau."""
+    ref = date_ref or date.today()
+    date_principale = (profil_entrainement.get("date_competition") or "").strip()[:10]
+    objectifs = [
+        o
+        for o in _normaliser_objectifs_intermediaires(profil_entrainement.get("objectifs_intermediaires"))
+        if o["date"] != date_principale and (date.fromisoformat(o["date"]) - ref).days >= -14
+    ]
+    if not objectifs:
+        return ""
+    lignes = ["5. OBJECTIFS INTERMÉDIAIRES PENDANT LA PRÉPARATION (la compétition principale reste prioritaire) :"]
+    for o in objectifs:
+        ecart = (date.fromisoformat(o["date"]) - ref).days
+        quand = f"J-{ecart}" if ecart >= 0 else f"courue il y a {-ecart} jour(s)"
+        lignes.append(f"   - {o['date']} ({quand}) : {libelle_objectif_intermediaire(o)}")
+    lignes.append("   Règles selon le niveau d'envie de performer :")
+    for niveau in sorted({o["niveau"] for o in objectifs}):
+        lignes.append(f"   - Niveau {niveau} « {NIVEAUX_OBJECTIF[niveau]} » : {CONSIGNES_NIVEAU_OBJECTIF[niveau]}")
+    lignes.append(
+        "   - Le jour J, la course est posée automatiquement à sa date (veille et lendemain encadrés selon le niveau) "
+        "et compte comme une séance de sa discipline dans les quotas. Ne décale jamais l'affûtage ni le pic de forme "
+        "de la compétition principale pour ces objectifs."
+    )
+    return "\n".join(lignes)
+
+
+def _jour_semaine_ou_none(index: int) -> str | None:
+    return JOURS_SEMAINE_ORDRE[index] if 0 <= index <= 6 else None
+
+
+def _objectifs_intermediaires_semaine(
+    profil_entrainement: dict[str, Any],
+    lundi_semaine: date | None,
+    a_eviter: set[str],
+    exclus: set[str],
+    notes: list[str],
+    motif_eviction: str,
+) -> list[dict[str, Any]]:
+    """
+    Objectifs intermédiaires dont le jour J, la veille ou le lendemain tombe dans la semaine.
+    Une course d'une discipline à éviter (ex. blessure déclarée) n'est pas programmée.
+    """
+    if not lundi_semaine:
+        return []
+    date_principale = (profil_entrainement.get("date_competition") or "").strip()[:10]
+    resultat: list[dict[str, Any]] = []
+    for o in _normaliser_objectifs_intermediaires(profil_entrainement.get("objectifs_intermediaires")):
+        if o["date"] == date_principale:
+            continue
+        ecart = (date.fromisoformat(o["date"]) - lundi_semaine).days
+        if ecart < -1 or ecart > 7:
+            continue
+        jour = _jour_semaine_ou_none(ecart)
+        sport_canon = o["sport"] if o["sport"] in QUOTAS_DISCIPLINES else None
+        if ({sport_canon} if sport_canon else {"natation", "velo", "course"}) & a_eviter:
+            if jour and jour not in exclus:
+                notes.append(f"Objectif « {o['nom']} » du {jour} non programmé : {motif_eviction}.")
+            continue
+        # Séance du coach reconnue comme la course (fusionnée si elle la mentionne) ; séances en conflit le jour J
+        canons_base = {sport_canon, "competition", "autre"} if sport_canon else {"competition", "autre", "brick"}
+        resultat.append({
+            **o,
+            "jour": jour,
+            "veille": _jour_semaine_ou_none(ecart - 1),
+            "lendemain": _jour_semaine_ou_none(ecart + 1),
+            "sport_canon": sport_canon,
+            "exclusif": o["niveau"] >= 2 or sport_canon is None,
+            "canons_base": canons_base,
+            "canons_conflit": canons_base | ({"brick"} if sport_canon in ("velo", "course") else set()),
+            "base": None,
+        })
+    return resultat
+
+
+def _seance_objectif_intermediaire(objectif: dict[str, Any], profil_athlete: dict[str, Any]) -> dict[str, Any]:
+    """Séance de course du jour J ; les consignes, la nutrition et les étapes proposées par le coach sont conservées."""
+    base = objectif.get("base") or {}
+    duree, km = estimer_duree_objectif(objectif, profil_athlete)
+    niveau = objectif["niveau"]
+    sport_txt = SPORTS_OBJECTIF.get(objectif["sport"], objectif["sport"])
+    precisions_coach = str(base.get("consignes") or base.get("contenu") or "").strip()
+    entete = (
+        f"JOUR J — {objectif['nom']} ({', '.join(x for x in (sport_txt, objectif['distance']) if x)}), "
+        f"objectif intermédiaire de niveau {niveau} « {NIVEAUX_OBJECTIF[niveau]} »."
+    )
+    return {
+        "jour": objectif["jour"],
+        "discipline": DISCIPLINE_SEANCE_OBJECTIF[objectif["sport"]],
+        "duree_min": duree,
+        "distance_km": km,
+        "distance_cible": objectif["distance"] or (f"{km:g} km" if km else "-"),
+        "volume": f"{objectif['distance']} (~{_formater_duree_humaine(duree)})"
+        if objectif["distance"]
+        else f"~{_formater_duree_humaine(duree)}",
+        "intensite": f"Compétition — {NIVEAUX_OBJECTIF[niveau]}",
+        "cible_cardio_allure": objectif["objectif"]
+        or str(base.get("cible_cardio_allure") or "").strip()
+        or ("Au ressenti" if niveau == 1 else "Allure course"),
+        "consignes": " ".join(x for x in (entete, _CONSIGNES_JOUR_J_OBJECTIF[niveau], precisions_coach) if x),
+        "nutrition": str(base.get("nutrition") or base.get("nutrition_consigne") or "").strip()
+        or "Repas digeste 3 h avant, hydratation régulière ; glucides en course si l'effort dépasse 1 h.",
+        "justification_ecart_excel": f"Objectif intermédiaire du profil (niveau {niveau} « {NIVEAUX_OBJECTIF[niveau]} »).",
+        "etapes_garmin": base.get("etapes_garmin") if isinstance(base.get("etapes_garmin"), list) else [],
+    }
+
+
+def _encadrer_veille_lendemain(
+    seances: list[dict[str, Any]],
+    regles: dict[str, dict[str, Any]],
+    notes: list[str],
+    cibles_faciles: dict[str, dict[str, str]] | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Veille et lendemain d'un objectif : `regles[jour]` = {"type": "veille" | "lendemain", "max": durée max
+    (0 = repos complet), "motif", "sport", "intensite", "consigne"}. Une seule séance est gardée (de préférence
+    du sport de la course, sinon la plus courte), plafonnée et facile. Une séance d'endurance raccourcie ou
+    intense décrivait une autre séance : ses consignes sont remplacées, et si elle était intense, sa cible
+    (`cibles_faciles[type][discipline]`) et ses étapes Garmin aussi. Un renforcement garde ses exercices, en léger.
+    """
+    par_jour: dict[str, list[dict[str, Any]]] = {}
+    for s in seances:
+        par_jour.setdefault(s["jour"], []).append(s)
+    resultat: list[dict[str, Any]] = []
+    for jour, liste in par_jour.items():
+        regle = regles.get(jour)
+        if not regle:
+            resultat.extend(liste)
+            continue
+        if regle["max"] <= 0:
+            for s in liste:
+                notes.append(f"{s['discipline']} du {jour} retirée : {regle['motif']} (repos complet).")
+            continue
+        garde = min(
+            liste,
+            key=lambda s: (canoniser_discipline(s["discipline"]) != regle["sport"], int(s["duree_min"] or 0)),
+        )
+        for s in liste:
+            if s is not garde:
+                notes.append(f"{s['discipline']} du {jour} retirée : {regle['motif']} (une seule séance courte).")
+        garde = dict(garde)
+        canon = canoniser_discipline(garde["discipline"])
+        renfo = canon == "renfo"
+        duree = int(garde["duree_min"] or 0)
+        raccourcie = duree > regle["max"]
+        intense = not renfo and bool(_RE_SEANCE_INTENSE.search(sans_accents(
+            f"{garde.get('intensite') or ''} {garde.get('cible_cardio_allure') or ''} {garde.get('consignes') or ''}"
+        )))
+        if raccourcie:
+            ratio = regle["max"] / duree
+            notes.append(
+                f"{jour} — {garde['discipline']} ramenée de {_formater_duree_humaine(duree)} à "
+                f"{_formater_duree_humaine(regle['max'])} ({regle['motif']})."
+            )
+            garde["duree_min"] = regle["max"]
+            garde["distance_km"] = round(float(garde.get("distance_km") or 0.0) * ratio, 2)
+            if garde["distance_km"] > 0:
+                if canon == "natation":
+                    metres = int(round(garde["distance_km"] * 10.0)) * 100
+                    garde["distance_cible"] = f"{metres:,}".replace(",", " ") + " m"
+                else:
+                    garde["distance_cible"] = f"{garde['distance_km']:g} km"
+            garde["volume"] = f"{_formater_duree_humaine(regle['max'])} (allégée)"
+            garde["etapes_garmin"] = _mettre_a_l_echelle_etapes(garde.get("etapes_garmin") or [], ratio)
+        elif intense:
+            notes.append(f"{jour} — {garde['discipline']} rendue facile ({regle['motif']}).")
+        motif = f"[{regle['motif'][0].upper()}{regle['motif'][1:]}]"
+        if renfo:
+            garde["intensite"] = "Léger — mobilité et gainage"
+            garde["consignes"] = (
+                f"{motif} Renforcement léger : mobilité et gainage, sans charge lourde. {garde.get('consignes') or ''}"
+            ).strip()
+        else:
+            garde["intensite"] = regle["intensite"]
+            garde["consignes"] = (
+                f"{motif} {regle['consigne']}"
+                if raccourcie or intense
+                else f"{motif} {regle['consigne']} {garde.get('consignes') or ''}".strip()
+            )
+        if intense:
+            cibles = (cibles_faciles or {}).get(regle.get("type") or "", {})
+            garde["cible_cardio_allure"] = cibles.get(canon) or cibles.get("autre") or ""
+            etape = {"type_etape": "corps", "description": regle["consigne"], "cible_type": "aucune",
+                     "distance_m": None, "duree_sec": int(garde["duree_min"]) * 60}
+            if canon == "natation" and float(garde.get("distance_km") or 0.0) > 0:
+                etape.update(distance_m=int(round(float(garde["distance_km"]) * 10.0)) * 100, duree_sec=None)
+            garde["etapes_garmin"] = [etape]
+        resultat.append(garde)
+    return resultat
+
+
 def formater_cadre_profil_unifie(
     profil_entrainement: dict[str, Any],
     profil_athlete: dict[str, Any] | None = None,
@@ -303,7 +628,7 @@ def formater_cadre_profil_unifie(
         lignes_regles.append(f"     * {txt_r}")
     bloc_regles = "\n".join(lignes_regles) if lignes_regles else "     * Alterner charge et récupération."
 
-    return f"""CADRE UNIFIÉ DU PROFIL D'ENTRAÎNEMENT ACTIF (« {nom_profil} ») :
+    cadre = f"""CADRE UNIFIÉ DU PROFIL D'ENTRAÎNEMENT ACTIF (« {nom_profil} ») :
 1. COMPÉTITION & PÉRIODISATION :
    - Épreuve : {nom_comp} — Format : {format_epreuve}
    - {ligne_echeance}
@@ -328,6 +653,8 @@ def formater_cadre_profil_unifie(
 4. MATÉRIEL & CONSIGNES SPÉCIFIQUES :
    - Matériel : {(p.get('materiel_disponible') or '').strip() or 'Standard triathlon'}
    - Consignes : {(p.get('consignes_specifiques') or '').strip() or 'Aucune consigne particulière'}"""
+    bloc_objectifs = formater_objectifs_intermediaires(p)
+    return f"{cadre}\n\n{bloc_objectifs}" if bloc_objectifs else cadre
 
 
 def construire_contexte_unifie_athlete(
@@ -653,13 +980,23 @@ def normaliser_et_valider_seances_semaine(
     jours_exclus: list[str] | None = None,
     quotas_consommes: dict[str, int] | None = None,
     journal: list[str] | None = None,
+    disciplines_a_eviter: list[str] | None = None,
+    motif_eviction: str = "discipline à éviter cette semaine",
+    seances_habituelles: dict[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Normalise et applique les garde-fous déterministes communs aux séances générées
     par le Coach Macro et par le Coach Hebdomadaire :
     - Jours déjà écoulés (génération en cours de semaine) : aucune séance n'y est conservée
+    - Disciplines à éviter (ex. blessure déclarée) : aucune séance de ces disciplines n'est conservée,
+      ni enchaînement vélo-course si le vélo ou la course est à éviter ; leurs quotas ne s'appliquent pas
+      et les séances libérées peuvent être remplacées au-delà du quota fixe (non nul) d'une autre discipline
+      (séances libérées = quota fixe restant, ou séances habituelles `seances_habituelles` si le quota est en IA auto)
     - Quotas fixes des 4 disciplines (natation, vélo, course, renfo ; 0 = aucune séance), en gardant
       en priorité les séances posées sur les jours fixes du profil (moins les séances déjà réalisées)
+    - Objectifs intermédiaires du profil : course posée à sa date et comptée dans le quota de sa discipline ;
+      jour J réservé à la course (niveaux 2-3, triathlon), veille plafonnée (niveaux 2-3), lendemain
+      plafonné (niveau 2) ou au repos (niveau 3) ; aucun déplacement de séance vers ces jours
     - Jours fixes : une séance de la discipline posée ailleurs est ramenée sur un jour fixe resté vide
     - Jours de repos obligatoires : repositionnement en deux passes sur le jour disponible le moins chargé
     - Plafonnement visible des sorties longues non-auto (vélo en min, CAP en km) : volume, distance,
@@ -681,7 +1018,44 @@ def normaliser_et_valider_seances_semaine(
     jours_disponibles = [j for j in JOURS_SEMAINE_ORDRE if j not in jours_repos and j not in exclus]
     fixes = _jours_fixes_par_discipline(profil_entrainement)
     consommes = {k: max(0, parse_int_tolerant(v, 0)) for k, v in (quotas_consommes or {}).items()}
+    a_eviter = {canoniser_discipline(str(d)) for d in (disciplines_a_eviter or [])} & set(QUOTAS_DISCIPLINES)
+    retirees_eviter: dict[str, int] = {}
     notes: list[str] = journal if journal is not None else []
+
+    # Objectifs intermédiaires (courses pendant la prépa) dont le jour J, la veille ou le lendemain tombe dans la semaine
+    objectifs = _objectifs_intermediaires_semaine(
+        profil_entrainement, lundi_semaine, a_eviter, exclus, notes, motif_eviction
+    )
+    objectifs_jour: dict[str, list[dict[str, Any]]] = {}
+    courses_par_disc: dict[str, int] = {}
+    jours_course_par_disc: dict[str, set[str]] = {}
+    bloques: set[str] = set()  # aucune autre séance : jour J exclusif, lendemain d'un niveau 3
+    regles_encadrement: dict[str, dict[str, Any]] = {}  # veille / lendemain : une séance courte au plus
+    for o in objectifs:
+        if o["jour"] and o["jour"] not in exclus:
+            objectifs_jour.setdefault(o["jour"], []).append(o)
+            if o["sport_canon"]:
+                courses_par_disc[o["sport_canon"]] = courses_par_disc.get(o["sport_canon"], 0) + 1
+                jours_course_par_disc.setdefault(o["sport_canon"], set()).add(o["jour"])
+            if o["exclusif"]:
+                bloques.add(o["jour"])
+        encadrements = []
+        if o["veille"] and o["niveau"] >= 2:
+            encadrements.append(("veille", o["veille"], 45 if o["niveau"] == 2 else 30,
+                                 f"veille de l'objectif « {o['nom']} »",
+                                 "Facile (Z1-Z2) + quelques accélérations courtes",
+                                 "Séance courte et facile, sans intensité, quelques accélérations courtes au plus."))
+        if o["lendemain"] and o["niveau"] >= 2:
+            encadrements.append(("lendemain", o["lendemain"], 60 if o["niveau"] == 2 else 0,
+                                 f"lendemain de l'objectif « {o['nom']} »",
+                                 "Récupération (Z1)", "Récupération active, très facile."))
+        for type_r, jour_r, duree_max, motif, intensite, consigne in encadrements:
+            if jour_r in exclus or (jour_r in regles_encadrement and regles_encadrement[jour_r]["max"] <= duree_max):
+                continue
+            regles_encadrement[jour_r] = {"type": type_r, "max": duree_max, "motif": motif, "sport": o["sport_canon"],
+                                          "intensite": intensite, "consigne": consigne}
+            if duree_max <= 0:
+                bloques.add(jour_r)
 
     plafond_z2 = int((profil_athlete or {}).get("plafond_z2_bpm") or 149)
     zones = (profil_athlete or {}).get("zones_calculees") or {}
@@ -704,6 +1078,34 @@ def normaliser_et_valider_seances_semaine(
         if jour in exclus:
             notes.append(f"{disc_raw} du {jour} retirée : ce jour est déjà passé.")
             continue
+        if disc_canon in a_eviter or (disc_canon == "brick" and a_eviter & {"velo", "course"}):
+            notes.append(f"{disc_raw} du {jour} retirée : {motif_eviction}.")
+            retirees_eviter[disc_canon] = retirees_eviter.get(disc_canon, 0) + 1
+            continue
+        if jour in objectifs_jour:
+            texte_seance = sans_accents(f"{disc_raw} {raw.get('consignes') or raw.get('contenu') or ''}")
+            course = next(
+                (
+                    o
+                    for o in objectifs_jour[jour]
+                    if o["base"] is None
+                    and disc_canon in o["canons_base"]
+                    and (
+                        disc_canon in ("competition", "autre")
+                        or any(k in texte_seance for k in ("objectif", "compet", sans_accents(o["nom"])))
+                    )
+                ),
+                None,
+            )
+            if course:
+                course["base"] = raw  # séance de course proposée par le coach : fusionnée dans la séance objectif
+                continue
+            bloquant = next(
+                (o for o in objectifs_jour[jour] if o["exclusif"] or disc_canon in o["canons_conflit"]), None
+            )
+            if bloquant:
+                notes.append(f"{disc_raw} du {jour} retirée : jour de l'objectif « {bloquant['nom']} ».")
+                continue
 
         seances.append({
             "jour": jour,
@@ -722,18 +1124,46 @@ def normaliser_et_valider_seances_semaine(
 
     # 2. Quotas fixes des 4 disciplines (0 = aucune séance) : on garde d'abord les séances posées
     #    sur un jour fixe de la discipline, puis celles hors jour de repos, dans l'ordre proposé.
-    for dc, (cle_auto, cle_nb, libelle) in QUOTAS_DISCIPLINES.items():
+    #    Les séances libérées par une discipline à éviter peuvent être remplacées au-delà du quota d'une autre
+    #    discipline (jamais si ce quota est 0). Séances libérées = quota fixe restant ou, en IA auto, séances
+    #    hebdomadaires habituelles restantes (au moins les séances de la discipline retirées ci-dessus).
+    remplacements = 0
+    for d in a_eviter:
+        cle_auto, cle_nb, _ = QUOTAS_DISCIPLINES[d]
         if flags[cle_auto]:
+            prevues = int(max(0.0, parse_float_tolerant((seances_habituelles or {}).get(d), 0.0)) + 0.5)
+        else:
+            prevues = flags[cle_nb]
+        remplacements += max(prevues - consommes.get(d, 0), retirees_eviter.get(d, 0), 0)
+    noms_eviter = ", ".join(lib for d, (_, _, lib) in QUOTAS_DISCIPLINES.items() if d in a_eviter)
+    for dc, (cle_auto, cle_nb, libelle) in QUOTAS_DISCIPLINES.items():
+        if flags[cle_auto] or dc in a_eviter:
             continue
         deja_faites = consommes.get(dc, 0)
-        quota = max(0, flags[cle_nb] - deja_faites)
+        en_course = courses_par_disc.get(dc, 0)
+        quota = max(0, flags[cle_nb] - deja_faites - en_course)
         items = [s for s in seances if s["disc_canon"] == dc]
-        detail = f"quota fixe de {flags[cle_nb]}" + (f" dont {deja_faites} déjà réalisée(s)" if deja_faites else "")
+        detail = (
+            f"quota fixe de {flags[cle_nb]}"
+            + (f" dont {deja_faites} déjà réalisée(s)" if deja_faites else "")
+            + (f" dont {en_course} course(s) objectif" if en_course else "")
+        )
         if len(items) < quota:
             notes.append(f"{libelle} : {len(items)} séance(s) au programme pour un {detail}.")
             continue
         if len(items) == quota:
             continue
+        if remplacements and flags[cle_nb] > 0:
+            en_plus = min(len(items) - quota, remplacements)
+            remplacements -= en_plus
+            quota += en_plus
+            notes.append(
+                f"{libelle} : {en_plus} séance(s) gardée(s) au-delà du {detail}, en remplacement de : "
+                f"{noms_eviter} ({motif_eviction})."
+            )
+            detail += f" + {en_plus} remplacement(s)"
+            if len(items) == quota:
+                continue
         jf = set(fixes.get(dc, []))
         rang = {id(s): i for i, s in enumerate(seances)}
         tries = sorted(
@@ -757,6 +1187,8 @@ def normaliser_et_valider_seances_semaine(
         for j_fixe in jours_f:
             if j_fixe in jours_repos or j_fixe in exclus:
                 continue
+            if j_fixe in bloques or j_fixe in regles_encadrement or j_fixe in jours_course_par_disc.get(dc, set()):
+                continue
             if any(s["disc_canon"] == dc and s["jour"] == j_fixe for s in seances):
                 continue
             candidates = [s for s in seances if s["disc_canon"] == dc and s["jour"] not in jours_f]
@@ -778,14 +1210,16 @@ def normaliser_et_valider_seances_semaine(
                 charge[s["jour"]] += 1
                 disciplines_jour[s["jour"]].add(s["disc_canon"])
         for s in a_deplacer:
-            if not jours_disponibles:
+            cibles = [j for j in jours_disponibles if j not in bloques]
+            if not cibles:
                 notes.append(f"{s['discipline']} du {s['jour']} retirée : aucun jour d'entraînement disponible.")
                 seances = [x for x in seances if x is not s]
                 continue
             jf = fixes.get(s["disc_canon"], [])
             cible = min(
-                jours_disponibles,
+                cibles,
                 key=lambda j, s=s, jf=jf: (
+                    j in regles_encadrement or j in jours_course_par_disc.get(s["disc_canon"], set()),
                     s["disc_canon"] in disciplines_jour[j],
                     charge[j],
                     0 if j in jf else 1,
@@ -905,6 +1339,48 @@ def normaliser_et_valider_seances_semaine(
             "etapes_garmin": etapes,
         })
 
+    # 5b. Objectifs intermédiaires : veille et lendemain encadrés selon le niveau, course posée le jour J
+    if regles_encadrement:
+        z1 = {
+            cle: (zones.get(groupe) or {}).get(sous_cle, "")
+            for cle, groupe, sous_cle in (
+                ("cardio", "zones_cardio_bpm", "Z1_recuperation"),
+                ("velo", "zones_velo_watts", "Z1_recuperation"),
+                ("course", "zones_course_allure", "Z1_recuperation"),
+                ("natation", "zones_natation_css", "Z1_technique_echauffement"),
+            )
+        }
+        bpm_z1 = z1["cardio"] or f"< {max(90, plafond_z2 - 19)} BPM"
+        cibles_faciles = {
+            "veille": {
+                "velo": f"Z2 ≤ {plafond_z2} BPM • {z_velo}".strip(" •"),
+                "course": f"Z2 ≤ {plafond_z2} BPM • {z_cap}".strip(" •"),
+                "natation": z_nat or "Z2 Technique",
+                "autre": f"Z1-Z2 ≤ {plafond_z2} BPM",
+            },
+            "lendemain": {
+                "velo": f"Z1 {bpm_z1} • {z1['velo']}".strip(" •"),
+                "course": f"Z1 {bpm_z1} • {z1['course']}".strip(" •"),
+                "natation": z1["natation"] or "Z1 Technique",
+                "autre": f"Z1 {bpm_z1}",
+            },
+        }
+        resultat_final = _encadrer_veille_lendemain(resultat_final, regles_encadrement, notes, cibles_faciles)
+    for jour_obj, liste_obj in objectifs_jour.items():
+        restantes = []
+        for s in resultat_final:
+            if s["jour"] == jour_obj:
+                canon_s = canoniser_discipline(s["discipline"])
+                bloquant = next((o for o in liste_obj if o["exclusif"] or canon_s in o["canons_conflit"]), None)
+                if bloquant:
+                    notes.append(f"{s['discipline']} du {jour_obj} retirée : jour de l'objectif « {bloquant['nom']} ».")
+                    continue
+            restantes.append(s)
+        resultat_final = restantes
+    for jour_obj in JOURS_SEMAINE_ORDRE:
+        for o in objectifs_jour.get(jour_obj, []):
+            resultat_final.append(_seance_objectif_intermediaire(o, profil_athlete or {}))
+
     # 6. Verrouillage déterministe du Jour J (Compétition), J-1 et J+1 si applicable
     date_comp_str = (profil_entrainement.get("date_competition") or "").strip()[:10]
     if lundi_semaine and date_comp_str:
@@ -933,7 +1409,9 @@ def normaliser_et_valider_seances_semaine(
                     for x in resultat_final
                     if x["jour"] not in {jour_comp, jour_veille, jour_lendemain}
                 ]
-                if jour_veille:
+                if jour_veille and "velo" in a_eviter:
+                    notes.append(f"Déblocage vélo du {jour_veille} (veille de course) non ajouté : {motif_eviction}.")
+                elif jour_veille:
                     filtres_comp.append({
                         "jour": jour_veille,
                         "discipline": "Vélo",

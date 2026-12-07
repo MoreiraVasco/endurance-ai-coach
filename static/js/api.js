@@ -90,8 +90,13 @@ export async function apiSaveMusculation(editId, payload) {
   return parseJsonResponse(res, "Erreur enregistrement musculation");
 }
 
-export async function apiPostAction(url) {
-  const res = await fetch(url, { method: "POST" });
+export async function apiPostAction(url, corps = null) {
+  const options = { method: "POST" };
+  if (corps) {
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(corps);
+  }
+  const res = await fetch(url, options);
   return parseJsonResponse(res, "Erreur exécution action");
 }
 

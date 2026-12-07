@@ -167,6 +167,63 @@ def _normaliser_regles_agencement(regles_raw) -> list[str]:
     return propres
 
 
+# Objectifs intermédiaires d'un profil (courses pendant la préparation de la compétition principale)
+NIVEAUX_OBJECTIF = {1: "Pour le plaisir", 2: "Bien performer", 3: "Performance maximale"}
+SPORTS_OBJECTIF = {
+    "course": "Course à pied",
+    "velo": "Vélo",
+    "natation": "Natation",
+    "triathlon": "Triathlon / multisport",
+}
+NB_MAX_OBJECTIFS_INTERMEDIAIRES = 20
+
+
+def _normaliser_objectifs_intermediaires(objectifs_raw, strict: bool = False) -> list[dict]:
+    """
+    Normalise la liste JSON des objectifs intermédiaires, triée par date :
+    {"nom", "date" (AAAA-MM-JJ), "sport", "distance", "niveau" (1 à 3), "objectif"}.
+    En mode strict (enregistrement), une date invalide lève une ValueError ; sinon l'entrée est ignorée.
+    """
+    if isinstance(objectifs_raw, str):
+        try:
+            objectifs_raw = json.loads(objectifs_raw or "[]")
+        except Exception:
+            objectifs_raw = []
+    if not isinstance(objectifs_raw, list):
+        return []
+    if strict and len(objectifs_raw) > NB_MAX_OBJECTIFS_INTERMEDIAIRES:
+        raise ValueError(f"{NB_MAX_OBJECTIFS_INTERMEDIAIRES} objectifs intermédiaires au maximum par profil.")
+
+    propres: list[dict] = []
+    for brut in objectifs_raw[:NB_MAX_OBJECTIFS_INTERMEDIAIRES]:
+        if not isinstance(brut, dict):
+            continue
+        sport = str(brut.get("sport") or "course").strip().lower()
+        if sport not in SPORTS_OBJECTIF:
+            sport = "course"
+        nom = " ".join(str(brut.get("nom") or "").split())[:120] or f"Course ({SPORTS_OBJECTIF[sport].lower()})"
+        date_txt = str(brut.get("date") or "").strip()[:10]
+        try:
+            datetime.strptime(date_txt, "%Y-%m-%d")
+        except ValueError:
+            if strict:
+                raise ValueError(f"Date manquante ou invalide pour l'objectif intermédiaire « {nom} ».")
+            continue
+        try:
+            niveau = int(brut.get("niveau") or 2)
+        except (TypeError, ValueError):
+            niveau = 2
+        propres.append({
+            "nom": nom,
+            "date": date_txt,
+            "sport": sport,
+            "distance": " ".join(str(brut.get("distance") or "").split())[:60],
+            "niveau": min(3, max(1, niveau)),
+            "objectif": " ".join(str(brut.get("objectif") or "").split())[:160],
+        })
+    return sorted(propres, key=lambda o: o["date"])
+
+
 def init_db() -> None:
     """Initialise les tables SQLite et migre les colonnes avancées sans effacer l'historique."""
     with get_connection() as conn:
@@ -257,7 +314,8 @@ def init_db() -> None:
                 materiel_disponible TEXT NOT NULL DEFAULT '',
                 consignes_specifiques TEXT NOT NULL DEFAULT '',
                 date_creation TEXT,
-                date_maj TEXT
+                date_maj TEXT,
+                objectifs_intermediaires TEXT NOT NULL DEFAULT '[]'
             )
         """)
         conn.execute("""
@@ -444,6 +502,7 @@ def init_db() -> None:
             "sortie_longue_ia_auto": "INTEGER NOT NULL DEFAULT 0",
             "sortie_longue_ia_auto_velo": "INTEGER NOT NULL DEFAULT 0",
             "sortie_longue_ia_auto_course": "INTEGER NOT NULL DEFAULT 0",
+            "objectifs_intermediaires": "TEXT NOT NULL DEFAULT '[]'",
         }
         for col, col_def in nouvelles_cols_profils.items():
             if col not in cols_profils_ent:

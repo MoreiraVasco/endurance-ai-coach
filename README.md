@@ -25,6 +25,29 @@ Application web locale développée avec **FastAPI** pour piloter une préparati
 
 Une seule règle pour toute l'application : **du lundi au vendredi**, le coach planifie la **semaine en cours** ; **le samedi et le dimanche**, il planifie la **semaine suivante**. En cours de semaine, les jours déjà passés ne sont plus planifiés et les séances déjà réalisées sont déduites des quotas.
 
+### État de forme de la semaine
+
+Le bouton **Générer Training IA** ouvre la fenêtre « Ton état cette semaine » : *Rien à signaler*, *En forme*, *Fatigué(e)*, *Malade* ou *Blessé(e)*, avec des précisions facultatives (500 caractères au plus).
+
+* **Prise en compte par le coach :** l'état et les précisions sont transmis au coach hebdomadaire avant les données Garmin. Fatigue, maladie et blessure priment sur les quotas du profil et sur le volume prévu par le macro-planning (semaine allégée, pas d'intensité, repos si besoin). Le coach explique en tête de ses ajustements comment il en a tenu compte.
+* **Blessure :** les sports cochés « à éviter » sont retirés du programme par le garde-fou, ainsi que les enchaînements vélo-course qui les contiennent et le déblocage vélo de la veille de course si le vélo est à éviter. Leurs séances peuvent être remplacées par un autre sport, au-delà de son quota fixe, mais jamais pour un sport au quota 0. Le nombre de remplacements est limité aux séances libérées : le quota fixe restant du sport à éviter ou, s'il est en IA auto, son nombre moyen de séances par semaine sur les 28 derniers jours.
+* **Suivi :** l'état apparaît en tête des points clés du plan. Il est enregistré avec le rapport et transmis au coach la semaine suivante. Un état déclaré il y a moins de 14 jours est proposé à nouveau à l'ouverture de la fenêtre.
+* **API :** `POST /api/generer-training` accepte un corps JSON facultatif `{"etat": "blessure", "precisions": "…", "disciplines_a_eviter": ["course"]}`. Sans corps, le comportement est celui d'avant.
+
+### Objectifs intermédiaires
+
+Un profil peut contenir, en plus de sa compétition principale, des **courses intermédiaires** (ex. un 10 km pendant la prépa d'un Ironman). Elles se règlent dans **Profil & Objectifs** (bloc 1), avec pour chacune : nom, date, sport (course à pied, vélo, natation, triathlon / multisport), distance, chrono visé et **niveau d'envie de performer**.
+
+| Niveau | Effet sur le programme |
+|---|---|
+| **1 — Pour le plaisir** | Course d'entraînement, sans affûtage : elle remplace une séance de sa discipline et le volume de la semaine ne change pas. |
+| **2 — Bien performer** | Pas de séance dure ni longue les 2 jours avant ; veille limitée à une séance facile de 45 min, lendemain à une séance de récupération d'1 h ; le reste de la prépa continue. |
+| **3 — Performance maximale** | Semaine allégée d'environ 30 %, veille limitée à 30 min, repos complet le lendemain puis quelques jours faciles. |
+
+* **Coachs :** les courses à venir (ou courues depuis moins de 14 jours) et les règles de leur niveau sont transmises au coach macro et au coach hebdomadaire. La compétition principale reste prioritaire : son affûtage n'est jamais décalé.
+* **Garde-fou commun :** le jour J, la course est ajoutée au programme (« Course à pied — Objectif », « Vélo — Objectif », « Natation — Objectif » ou « Compétition — Objectif intermédiaire »), avec une durée tirée du chrono visé ou estimée d'après tes seuils. Elle compte comme une séance de sa discipline dans les quotas. Aux niveaux 2 et 3 (et pour un triathlon), le jour J est réservé à la course ; la veille et le lendemain sont encadrés comme décrit ci-dessus (une seule séance gardée : si elle est trop longue ou intense, elle devient une séance courte et facile ; un renforcement reste, en version légère), et aucune séance n'y est déplacée. Une course dont le sport est déclaré « à éviter » (blessure) n'est pas programmée.
+* **Affichage :** la prochaine course apparaît dans l'en-tête à côté de la compétition principale, et les séances de course sont mises en évidence en rose dans le programme.
+
 ---
 
 ## 🗂️ Architecture du projet

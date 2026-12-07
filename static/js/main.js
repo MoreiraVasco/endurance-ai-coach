@@ -1,4 +1,4 @@
-import { state } from "./state.js";
+import { ETATS_FORME, NIVEAUX_OBJECTIF, state } from "./state.js";
 import * as api from "./api.js";
 import { genererMacroPlanningExcelIA } from "./macroPlanExport.js";
 
@@ -19,6 +19,10 @@ import {
   collecterPayloadProfilObjectif,
   enregistrerProfilObjectif,
   activerProfilObjectifSelectionne,
+  ajouterObjectifIntermediaire,
+  majObjectifIntermediaire,
+  renderObjectifsIntermediaires,
+  supprimerObjectifIntermediaire,
   supprimerProfilObjectifSelectionne,
   genererTrameDepuisProfil,
   ouvrirModalProfil,
@@ -165,6 +169,26 @@ export function majCompteARebours() {
     headerLabel.innerText = p.nom_profil || "Profil actif";
   }
 
+  // Prochain objectif intermédiaire (course pendant la prépa)
+  const badgeInter = document.getElementById("objectif-intermediaire-badge");
+  if (badgeInter) {
+    const d = new Date();
+    const aujourdHui = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const prochain = (p.objectifs_intermediaires || []).find(
+      (o) => o.date >= aujourdHui && o.date !== p.date_competition
+    );
+    if (prochain) {
+      const jours = Math.round(
+        (new Date(`${prochain.date}T12:00:00`) - new Date(`${aujourdHui}T12:00:00`)) / 86400000
+      );
+      badgeInter.innerText = `${prochain.nom} • ${formaterDateFr(prochain.date)} • ${jours ? `J-${jours}` : "aujourd'hui"}`;
+      badgeInter.title = `Objectif intermédiaire — envie de performer : ${NIVEAUX_OBJECTIF[prochain.niveau] || ""}`;
+      badgeInter.classList.remove("hidden");
+    } else {
+      badgeInter.classList.add("hidden");
+    }
+  }
+
   const nomComp = p.nom_competition || p.nom_profil || "Objectif";
   const quotasResume = p.quotas_ia_auto
     ? "Séances optimisées par l'IA"
@@ -219,20 +243,84 @@ export function changerOnglet(nom) {
   }
 }
 
-export async function lancerAction(url, btn) {
+// ---------------------------------------------------------------------------
+// État de forme déclaré avant la génération du training hebdomadaire
+// ---------------------------------------------------------------------------
+const AIDES_ETAT_FORME = {
+  rien: "Le coach suit ton profil et le macro-planning.",
+  bien: "Le coach suit le macro-planning, sans charge supplémentaire.",
+  fatigue: "Semaine allégée : volume réduit et pas d'intensité en début de semaine.",
+  malade: "Priorité à la guérison : repos ou séances très légères, puis reprise progressive.",
+  blessure: "Coche les sports qui font mal : leurs séances seront retirées et le coach pourra les remplacer par un sport sans douleur. Décris la blessure ci-dessous."
+};
+const EXEMPLES_ETAT_FORME = {
+  rien: "ex. déplacement mercredi, pas de piscine possible",
+  bien: "ex. bien récupéré de la sortie longue",
+  fatigue: "ex. grosse semaine de travail, mal dormi",
+  malade: "ex. rhume sans fièvre depuis lundi",
+  blessure: "ex. douleur au genou droit en descente depuis jeudi (4/10), vélo sans douleur"
+};
+// Un état déclaré il y a moins de 14 jours (ex. blessure en cours) est proposé à nouveau
+const DUREE_RAPPEL_ETAT_MS = 14 * 24 * 3600 * 1000;
+
+export function ouvrirModalEtatForme() {
+  const dateRapport = state.dateDernierRapport ? new Date(state.dateDernierRapport.replace(" ", "T")) : null;
+  const recent = state.dernierEtatForme && dateRapport && Date.now() - dateRapport.getTime() < DUREE_RAPPEL_ETAT_MS;
+  const etat = recent ? state.dernierEtatForme : { etat: "rien", precisions: "", disciplines_a_eviter: [] };
+
+  document.getElementById("etat-forme-select").value = ETATS_FORME[etat.etat] ? etat.etat : "rien";
+  document.getElementById("etat-forme-precisions").value = etat.precisions || "";
+  document.querySelectorAll('input[name="etat-forme-discipline"]').forEach((cb) => {
+    cb.checked = (etat.disciplines_a_eviter || []).includes(cb.value);
+  });
+  majChampsEtatForme();
+  document.getElementById("etat-forme-modal").classList.remove("hidden");
+}
+
+export function fermerModalEtatForme() {
+  document.getElementById("etat-forme-modal").classList.add("hidden");
+}
+
+export function majChampsEtatForme() {
+  const etat = document.getElementById("etat-forme-select").value;
+  document.getElementById("etat-forme-aide").innerText = AIDES_ETAT_FORME[etat] || "";
+  document.getElementById("etat-forme-precisions").placeholder = EXEMPLES_ETAT_FORME[etat] || EXEMPLES_ETAT_FORME.rien;
+  document.getElementById("etat-forme-disciplines-bloc").classList.toggle("hidden", etat !== "blessure");
+}
+
+function lireEtatFormeSaisi() {
+  const etat = document.getElementById("etat-forme-select").value;
+  return {
+    etat,
+    precisions: document.getElementById("etat-forme-precisions").value.trim().slice(0, 500),
+    disciplines_a_eviter:
+      etat === "blessure"
+        ? [...document.querySelectorAll('input[name="etat-forme-discipline"]:checked')].map((cb) => cb.value)
+        : []
+  };
+}
+
+export async function confirmerGenerationTraining() {
+  const etatForme = lireEtatFormeSaisi();
+  fermerModalEtatForme();
+  await lancerAction("/api/generer-training", document.getElementById("btn-generer-training"), etatForme);
+}
+
+export async function lancerAction(url, btn, corps = null) {
   const txtOrig = btn.innerText;
   btn.disabled = true;
   btn.innerText = "En cours...";
   if (url.includes("generer-training")) {
+    const etatTxt = corps && corps.etat && corps.etat !== "rien" ? ` (état : ${ETATS_FORME[corps.etat] || corps.etat})` : "";
     afficherToast(
-      `Génération du plan IA selon le profil « ${state.profilEntrainementActif?.nom_profil || "actif"} »...`,
+      `Génération du plan IA selon le profil « ${state.profilEntrainementActif?.nom_profil || "actif"} »${etatTxt}...`,
       "info",
       true
     );
   }
 
   try {
-    const data = await api.apiPostAction(url);
+    const data = await api.apiPostAction(url, corps);
 
     if (url.includes("sync-garmin")) {
       const recup = data.recuperation || {};
@@ -368,6 +456,7 @@ Object.assign(window, {
   activerProfilObjectifSelectionne,
   afficherToast,
   ajouterExerciceMuscu,
+  ajouterObjectifIntermediaire,
   ajouterSerieMuscu,
   ajusterSerieMuscu,
   allerSemaineCibleExcel,
@@ -388,7 +477,9 @@ Object.assign(window, {
   envoyerVersGarmin,
   escapeHtml,
   fermerDetailDrawer,
+  confirmerGenerationTraining,
   fermerModalCorbeille,
+  fermerModalEtatForme,
   fermerModalMuscu,
   fermerModalNoteExcel,
   fermerModalObjectif,
@@ -402,14 +493,17 @@ Object.assign(window, {
   importerPlanningExcel,
   lancerAction,
   majApercuEcheanceObjectif,
+  majChampsEtatForme,
   majCompteARebours,
   majCompteurSeancesObjectif,
   majCompteurSousOngletExcel,
+  majObjectifIntermediaire,
   naviguerSemaineExcel,
   nouveauProfilObjectif,
   ouvrirDetailSeance,
   ouvrirEditionMusculation,
   ouvrirModalCorbeille,
+  ouvrirModalEtatForme,
   ouvrirModalMuscu,
   ouvrirModalNoteExcel,
   ouvrirModalObjectif,
@@ -428,6 +522,7 @@ Object.assign(window, {
   renderFeuilleBruteActive,
   renderGraphiques,
   renderLigneSeanceExcel,
+  renderObjectifsIntermediaires,
   renderPageProgrammeExcel,
   renderPlanIA,
   renderPlanningQuotidienExcel,
@@ -442,6 +537,7 @@ Object.assign(window, {
   styleBadgeDiscipline,
   styleBadgeStatutExcel,
   supprimerExerciceMuscu,
+  supprimerObjectifIntermediaire,
   supprimerProfilObjectifSelectionne,
   supprimerSeance,
   supprimerSerieMuscu,

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from core.database import (
     _normaliser_jours_fixes,
     _normaliser_liste_jours,
+    _normaliser_objectifs_intermediaires,
     _normaliser_regles_agencement,
     calculer_echeance_et_phase,
     init_db,
@@ -72,6 +73,7 @@ def _serialiser_profil_entrainement(row: tuple) -> dict:
         "consignes_specifiques": row[27] or "",
         "date_creation": row[28] or "",
         "date_maj": row[29] or "",
+        "objectifs_intermediaires": _normaliser_objectifs_intermediaires(row[30]),
         "echeance": echeance,
     }
 
@@ -157,6 +159,18 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
     materiel_disponible = str(data.get("materiel_disponible") or "").strip()
     consignes_specifiques = str(data.get("consignes_specifiques") or "").strip()
 
+    # Absent du formulaire (ancien client) : None = objectifs intermédiaires existants conservés
+    objectifs_intermediaires = None
+    if data.get("objectifs_intermediaires") is not None:
+        objectifs_intermediaires = _normaliser_objectifs_intermediaires(
+            data.get("objectifs_intermediaires"), strict=True
+        )
+        for obj in objectifs_intermediaires:
+            if date_competition and obj["date"] == date_competition:
+                raise ValueError(
+                    f"L'objectif intermédiaire « {obj['nom']} » tombe le jour de la compétition principale."
+                )
+
     return {
         "nom_profil": nom_profil,
         "nom_competition": nom_competition,
@@ -184,6 +198,7 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
         "regles_agencement": regles_agencement,
         "materiel_disponible": materiel_disponible,
         "consignes_specifiques": consignes_specifiques,
+        "objectifs_intermediaires": objectifs_intermediaires,
     }
 
 
@@ -201,7 +216,8 @@ _COLS_PROFIL_ENTRAINEMENT = """
     COALESCE(sortie_longue_ia_auto_velo, 0),
     COALESCE(sortie_longue_ia_auto_course, 0),
     jours_fixes, jours_repos, regles_agencement, materiel_disponible,
-    consignes_specifiques, date_creation, date_maj
+    consignes_specifiques, date_creation, date_maj,
+    COALESCE(objectifs_intermediaires, '[]')
 """
 
 
@@ -267,8 +283,8 @@ def creer_profil_entrainement(
             distance_max_sortie_longue_cap, sortie_longue_ia_auto,
             sortie_longue_ia_auto_velo, sortie_longue_ia_auto_course,
             jours_fixes, jours_repos, regles_agencement, materiel_disponible,
-            consignes_specifiques, date_creation, date_maj
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            consignes_specifiques, date_creation, date_maj, objectifs_intermediaires
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             doit_activer,
@@ -300,6 +316,7 @@ def creer_profil_entrainement(
             clean["consignes_specifiques"],
             maintenant,
             maintenant,
+            json.dumps(clean["objectifs_intermediaires"] or [], ensure_ascii=False),
         ),
     )
     return get_profil_entrainement_par_id(conn, int(cur.lastrowid))  # type: ignore[return-value]
@@ -315,6 +332,8 @@ def modifier_profil_entrainement(
 
     clean = _normaliser_payload_profil_entrainement(data)
     maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if clean["objectifs_intermediaires"] is None:
+        clean["objectifs_intermediaires"] = existant["objectifs_intermediaires"]
 
     if data.get("est_actif") is True:
         conn.execute("UPDATE profils_entrainement SET est_actif = 0")
@@ -352,6 +371,7 @@ def modifier_profil_entrainement(
             regles_agencement = ?,
             materiel_disponible = ?,
             consignes_specifiques = ?,
+            objectifs_intermediaires = ?,
             date_maj = ?
         WHERE id = ?
         """,
@@ -383,6 +403,7 @@ def modifier_profil_entrainement(
             json.dumps(clean["regles_agencement"], ensure_ascii=False),
             clean["materiel_disponible"],
             clean["consignes_specifiques"],
+            json.dumps(clean["objectifs_intermediaires"], ensure_ascii=False),
             maintenant,
             profil_id,
         ),
@@ -1229,12 +1250,16 @@ def get_historique_plans_coach(conn: sqlite3.Connection, limit: int = 3) -> list
                 "consignes": s.get("consignes"),
             })
 
-        historique.append({
+        entree = {
             "genere_le": date_gen,
             "bilan_precedent": plan.get("bilan_semaine", ""),
             "ajustements_precedents": plan.get("ajustements_cles", []),
             "seances_prevues": seances_epurees,
-        })
+        }
+        if plan.get("etat_forme_declare"):
+            # État de forme déclaré par l'athlète pour ce plan (ex. blessure en cours) : suivi d'une semaine à l'autre
+            entree["etat_forme_declare"] = plan["etat_forme_declare"]
+        historique.append(entree)
 
     return historique
 

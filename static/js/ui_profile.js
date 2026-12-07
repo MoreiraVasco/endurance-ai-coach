@@ -1,4 +1,4 @@
-import { state, JOURS_SEMAINE_FR, DISCIPLINES_JOURS_FIXES } from "./state.js";
+import { state, JOURS_SEMAINE_FR, DISCIPLINES_JOURS_FIXES, NIVEAUX_OBJECTIF, SPORTS_OBJECTIF } from "./state.js";
 import * as api from "./api.js";
 import {
   escapeHtml,
@@ -99,7 +99,8 @@ export function nouveauProfilObjectif() {
       "z2_strict_endurance"
     ],
     materiel_disponible: "Piscine 25 m, home-trainer / vélo route",
-    consignes_specifiques: ""
+    consignes_specifiques: "",
+    objectifs_intermediaires: []
   });
   document.getElementById("obj-input-nom-profil")?.focus();
 }
@@ -220,8 +221,10 @@ export function remplirFormulaireObjectif(p) {
 
   document.getElementById("obj-input-materiel").value = p.materiel_disponible || "";
   document.getElementById("obj-input-consignes").value = p.consignes_specifiques || "";
+  state.objectifsIntermediairesTemp = (p.objectifs_intermediaires || []).map((o) => ({ ...o }));
 
   renderSelecteursJoursObjectif();
+  renderObjectifsIntermediaires();
   toggleModeIaProfilObjectif();
   majApercuEcheanceObjectif();
 }
@@ -351,6 +354,7 @@ export function majCompteurSeancesObjectif() {
 }
 
 export function majApercuEcheanceObjectif() {
+  majEcheancesObjectifsIntermediaires();
   const dateStr = (document.getElementById("obj-input-date-competition")?.value || "").trim();
   const nomComp =
     (document.getElementById("obj-input-nom-competition")?.value || "").trim() ||
@@ -380,6 +384,104 @@ export function majApercuEcheanceObjectif() {
   const signe = diffJours >= 0 ? `J-${diffJours} jours` : `J+${Math.abs(diffJours)} jours`;
   txtEl.innerText = `${nomComp} (${formaterDateFr(dateStr)}) • ${signe} (${semRestantes} sem.)`;
   phaseEl.innerText = `Phase : ${phase}`;
+}
+
+// ---------------------------------------------------------------- objectifs intermédiaires du profil
+function texteEcheanceObjectifIntermediaire(dateStr) {
+  if (!dateStr) return "";
+  const datePrincipale = (document.getElementById("obj-input-date-competition")?.value || "").trim();
+  if (dateStr === datePrincipale) return "⚠ jour de la compétition principale";
+  const aujourdHui = new Date();
+  aujourdHui.setHours(12, 0, 0, 0);
+  const jours = Math.round((new Date(`${dateStr}T12:00:00`) - aujourdHui) / 86400000);
+  if (jours > 0) return `J-${jours}`;
+  return jours === 0 ? "aujourd'hui" : "passée";
+}
+
+export function majEcheancesObjectifsIntermediaires() {
+  state.objectifsIntermediairesTemp.forEach((o, i) => {
+    const el = document.getElementById(`obj-inter-echeance-${i}`);
+    if (el) el.innerText = texteEcheanceObjectifIntermediaire(o.date);
+  });
+}
+
+export function renderObjectifsIntermediaires() {
+  const conteneur = document.getElementById("obj-objectifs-intermediaires-container");
+  if (!conteneur) return;
+  const liste = state.objectifsIntermediairesTemp;
+  if (!liste.length) {
+    conteneur.innerHTML = `<p class="text-slate-500 italic">Aucune course intermédiaire. Exemple : un 10 km pendant ta prépa Ironman.</p>`;
+    return;
+  }
+  const champ = "w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100";
+  const etiquette = "text-[10px] text-slate-500 block mb-0.5 whitespace-nowrap";
+  conteneur.innerHTML = liste
+    .map((o, i) => {
+      const optionsSport = Object.entries(SPORTS_OBJECTIF)
+        .map(([cle, lib]) => `<option value="${cle}" ${o.sport === cle ? "selected" : ""}>${lib}</option>`)
+        .join("");
+      const optionsNiveau = Object.entries(NIVEAUX_OBJECTIF)
+        .map(([n, lib]) => `<option value="${n}" ${Number(o.niveau) === Number(n) ? "selected" : ""}>${n} — ${lib}</option>`)
+        .join("");
+      return `
+        <div class="obj-inter-ligne grid grid-cols-2 md:grid-cols-12 gap-2 items-end bg-slate-900/60 border border-slate-800 rounded-lg p-2.5">
+          <div class="col-span-2 md:col-span-6">
+            <label class="${etiquette}">Course</label>
+            <input type="text" maxlength="120" value="${escapeHtml(o.nom)}" placeholder="ex. 10 km de Paris"
+              oninput="majObjectifIntermediaire(${i}, 'nom', this.value)" class="${champ}" />
+          </div>
+          <div class="md:col-span-3">
+            <label class="${etiquette}">Date <span id="obj-inter-echeance-${i}" class="text-rose-300 font-semibold"></span></label>
+            <input type="date" value="${escapeHtml(o.date)}" onchange="majObjectifIntermediaire(${i}, 'date', this.value)" class="${champ}" />
+          </div>
+          <div class="md:col-span-3">
+            <label class="${etiquette}">Sport</label>
+            <select onchange="majObjectifIntermediaire(${i}, 'sport', this.value)" class="${champ}">${optionsSport}</select>
+          </div>
+          <div class="md:col-span-3">
+            <label class="${etiquette}">Distance</label>
+            <input type="text" maxlength="60" value="${escapeHtml(o.distance)}" placeholder="10 km"
+              oninput="majObjectifIntermediaire(${i}, 'distance', this.value)" class="${champ}" />
+          </div>
+          <div class="md:col-span-3">
+            <label class="${etiquette}">Chrono visé</label>
+            <input type="text" maxlength="160" value="${escapeHtml(o.objectif)}" placeholder="40 min"
+              oninput="majObjectifIntermediaire(${i}, 'objectif', this.value)" class="${champ}" />
+          </div>
+          <div class="col-span-2 md:col-span-6 flex items-end gap-1.5">
+            <div class="flex-1 min-w-0">
+              <label class="${etiquette}">Envie de performer</label>
+              <select onchange="majObjectifIntermediaire(${i}, 'niveau', this.value)" class="${champ}">${optionsNiveau}</select>
+            </div>
+            <button type="button" title="Retirer cette course" onclick="supprimerObjectifIntermediaire(${i})"
+              class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/25 text-slate-300 hover:text-rose-200 border border-slate-700 transition">✕</button>
+          </div>
+        </div>`;
+    })
+    .join("");
+  majEcheancesObjectifsIntermediaires();
+}
+
+export function ajouterObjectifIntermediaire() {
+  if (state.objectifsIntermediairesTemp.length >= 20) {
+    afficherToast("20 courses intermédiaires au maximum par profil.", "error");
+    return;
+  }
+  state.objectifsIntermediairesTemp.push({ nom: "", date: "", sport: "course", distance: "", niveau: 2, objectif: "" });
+  renderObjectifsIntermediaires();
+  document.querySelector("#obj-objectifs-intermediaires-container .obj-inter-ligne:last-child input")?.focus();
+}
+
+export function supprimerObjectifIntermediaire(index) {
+  state.objectifsIntermediairesTemp.splice(index, 1);
+  renderObjectifsIntermediaires();
+}
+
+export function majObjectifIntermediaire(index, champ, valeur) {
+  const objectif = state.objectifsIntermediairesTemp[index];
+  if (!objectif) return;
+  objectif[champ] = champ === "niveau" ? Number(valeur) : valeur;
+  if (champ === "date") majEcheancesObjectifsIntermediaires();
 }
 
 export function renderSelecteursJoursObjectif() {
@@ -495,6 +597,16 @@ export function collecterPayloadProfilObjectif() {
     regles_agencement: regles,
     materiel_disponible: document.getElementById("obj-input-materiel").value.trim(),
     consignes_specifiques: document.getElementById("obj-input-consignes").value.trim(),
+    objectifs_intermediaires: state.objectifsIntermediairesTemp
+      .filter((o) => (o.nom || "").trim() || o.date)
+      .map((o) => ({
+        nom: (o.nom || "").trim(),
+        date: o.date || "",
+        sport: o.sport || "course",
+        distance: (o.distance || "").trim(),
+        niveau: Number(o.niveau) || 2,
+        objectif: (o.objectif || "").trim()
+      })),
     // Un nouveau profil est activé ; modifier un profil existant ne change pas le profil actif
     // (bouton « Activer » dédié), sinon éditer un autre profil basculait le coach sans prévenir.
     activer: state.profilObjectifEditionId === null
@@ -505,6 +617,11 @@ export async function enregistrerProfilObjectif(btn) {
   const payload = collecterPayloadProfilObjectif();
   if (!payload.nom_profil) {
     afficherToast("Indique un nom pour ce profil d'entraînement.", "error");
+    return;
+  }
+  const sansDate = payload.objectifs_intermediaires.find((o) => !o.date);
+  if (sansDate) {
+    afficherToast(`Indique la date de la course intermédiaire « ${sansDate.nom} ».`, "error");
     return;
   }
 

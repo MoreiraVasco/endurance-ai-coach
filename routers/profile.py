@@ -1,4 +1,6 @@
 from datetime import datetime
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -30,6 +32,16 @@ class ProfilAthleteInput(BaseModel):
     z2_auto: bool = False
 
 
+class ObjectifIntermediaireInput(BaseModel):
+    """Course pendant la préparation, avec le niveau d'envie de performer (1 = plaisir, 2 = bien performer, 3 = à fond)."""
+    nom: str = Field("", max_length=120)
+    date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    sport: Literal["course", "velo", "natation", "triathlon"] = "course"
+    distance: str = Field("", max_length=60)
+    niveau: int = Field(2, ge=1, le=3)
+    objectif: str = Field("", max_length=160)
+
+
 class ProfilEntrainementInput(BaseModel):
     nom_profil: str = Field(..., min_length=1, max_length=120)
     nom_competition: str = Field("", max_length=160)
@@ -57,6 +69,8 @@ class ProfilEntrainementInput(BaseModel):
     regles_agencement: list[str] = Field(default_factory=list)
     materiel_disponible: str = Field("", max_length=600)
     consignes_specifiques: str = Field("", max_length=1500)
+    # None (champ absent) : les objectifs intermédiaires déjà enregistrés sont conservés
+    objectifs_intermediaires: list[ObjectifIntermediaireInput] | None = Field(None, max_length=20)
     activer: bool = True
 
 

@@ -1,4 +1,4 @@
-import { state } from "./state.js";
+import { DISCIPLINES_JOURS_FIXES, ETATS_FORME, state } from "./state.js";
 import * as api from "./api.js";
 import {
   escapeHtml,
@@ -242,12 +242,27 @@ export async function enregistrerMusculation(btn) {
   }
 }
 
+function texteEtatForme(etat) {
+  const libelle = etat.libelle || ETATS_FORME[etat.etat] || etat.etat;
+  const morceaux = [`État déclaré : ${libelle}`];
+  if (etat.precisions) morceaux.push(`« ${etat.precisions} »`);
+  const aEviter = (etat.disciplines_a_eviter || []).map(
+    (d) => DISCIPLINES_JOURS_FIXES.find((x) => x.key === d)?.label || d
+  );
+  if (aEviter.length) morceaux.push(`à éviter : ${aEviter.join(", ")}`);
+  return morceaux.join(" — ");
+}
+
 export function renderPlanIA(rapport) {
   const grid = document.getElementById("training-grid");
   const bilanEl = document.getElementById("bilan-texte");
   const ajustEl = document.getElementById("ajustements-liste");
   const semBadge = document.getElementById("semaine-badge");
   const dateEl = document.getElementById("rapport-date");
+
+  // Mémorisé pour proposer à nouveau l'état déclaré (ex. blessure en cours) à la prochaine génération
+  state.dernierEtatForme = null;
+  state.dateDernierRapport = rapport?.date || null;
 
   if (!rapport) {
     state.planActuel = [];
@@ -270,7 +285,13 @@ export function renderPlanIA(rapport) {
   }
 
   bilanEl.innerText = obj.bilan_semaine || "";
+  const etatDeclare = obj.etat_forme_declare || null;
+  state.dernierEtatForme = etatDeclare;
+  const afficherEtat = etatDeclare && (etatDeclare.etat !== "rien" || etatDeclare.precisions);
   const items = [
+    ...(afficherEtat
+      ? [{ txt: texteEtatForme(etatDeclare), type: ["bien", "rien"].includes(etatDeclare.etat) ? "ok" : "etat" }]
+      : []),
     ...(obj.alertes_fatigue || []).map((a) => ({ txt: a, type: "alert" })),
     ...(obj.ajustements_cles || []).map((a) => ({ txt: a, type: "adj" })),
     ...(obj.points_forts || []).map((p) => ({ txt: p, type: "ok" })),
@@ -286,6 +307,8 @@ export function renderPlanIA(rapport) {
               ? "text-sky-300"
               : it.type === "fix"
               ? "text-violet-300"
+              : it.type === "etat"
+              ? "text-rose-300 font-semibold"
               : "text-emerald-300";
           return `<li class="${col}">${escapeHtml(it.txt)}</li>`;
         })
