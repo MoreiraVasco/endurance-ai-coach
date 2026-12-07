@@ -4,15 +4,15 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from config import STATIC_DIR
 from core.database import init_db
 from routers import coach, macro_plan, profile, workouts
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # get_connection() crée au besoin le dossier de la base (chemin absolu défini dans config.py)
     init_db()
-    os.makedirs("data", exist_ok=True)
-    os.makedirs("static", exist_ok=True)
     yield
 
 
@@ -31,8 +31,8 @@ async def desactiver_cache_interface(request: Request, call_next):
     return response
 
 
-os.makedirs("static", exist_ok=True)
-app.mount("/static", StaticFiles(directory="static"), name="static")
+os.makedirs(STATIC_DIR, exist_ok=True)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 app.include_router(profile.router)
 app.include_router(workouts.router)
@@ -42,4 +42,4 @@ app.include_router(macro_plan.router)
 
 @app.get("/")
 def lire_interface():
-    return FileResponse("static/index.html")
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))

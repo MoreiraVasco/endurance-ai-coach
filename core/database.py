@@ -1,0 +1,476 @@
+import json
+import os
+import sqlite3
+from datetime import date, datetime
+from config import DB_PATH
+
+
+def get_connection() -> sqlite3.Connection:
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
+    return sqlite3.connect(DB_PATH)
+
+
+JOURS_SEMAINE_ORDRE = [
+    "Lundi",
+    "Mardi",
+    "Mercredi",
+    "Jeudi",
+    "Vendredi",
+    "Samedi",
+    "Dimanche",
+]
+
+
+def sec_to_pace(total_sec: int | float | None) -> str:
+    """Convertit une durée en secondes en format 'm:ss'."""
+    if total_sec is None or total_sec <= 0:
+        return "0:00"
+    sec_int = int(round(total_sec))
+    minutes = sec_int // 60
+    secondes = sec_int % 60
+    return f"{minutes}:{secondes:02d}"
+
+
+def pace_to_sec(pace_str: str) -> int:
+    """Convertit une allure 'm:ss' ou 'mm:ss' en secondes entières."""
+    texte = (pace_str or "").strip()
+    if ":" not in texte:
+        raise ValueError(f"Format d'allure invalide '{pace_str}' (attendu mm:ss, ex: 4:45).")
+    parts = texte.split(":")
+    if len(parts) != 2:
+        raise ValueError(f"Format d'allure invalide '{pace_str}' (attendu mm:ss).")
+    minutes = int(parts[0])
+    secondes = int(parts[1])
+    if minutes < 0 or secondes < 0 or secondes >= 60:
+        raise ValueError(f"Valeurs d'allure hors limites dans '{pace_str}'.")
+    total = minutes * 60 + secondes
+    if total <= 0:
+        raise ValueError("L'allure doit être supérieure à 0:00.")
+    return total
+
+
+def calculer_echeance_et_phase(
+    date_competition: str | None, reference_date: date | None = None
+) -> dict:
+    """
+    Calcule dynamiquement le compte à rebours (jours/semaines) et la phase de périodisation
+    à partir de la date de compétition cible.
+    """
+    ref = reference_date or datetime.now().date()
+    date_str = (date_competition or "").strip()[:10]
+    if not date_str:
+        return {
+            "valide": False,
+            "date_competition": "",
+            "jours_restants": None,
+            "semaines_restantes": None,
+            "semaines_entieres": None,
+            "phase_periodisation": "Entretien / Développement général",
+            "est_passee": False,
+        }
+
+    try:
+        d_comp = datetime.strptime(date_str, "%Y-%m-%d").date()
+    except ValueError:
+        return {
+            "valide": False,
+            "date_competition": date_str,
+            "jours_restants": None,
+            "semaines_restantes": None,
+            "semaines_entieres": None,
+            "phase_periodisation": "Entretien / Développement général",
+            "est_passee": False,
+        }
+
+    jours_restants = (d_comp - ref).days
+    semaines_restantes = round(jours_restants / 7.0, 1)
+    semaines_entieres = max(0, (jours_restants + 6) // 7)
+
+    if jours_restants < 0:
+        phase = "Transition / Récupération post-objectif"
+    elif semaines_restantes <= 3.0:
+        phase = "Affûtage (Taper)"
+    elif semaines_restantes <= 10.0:
+        phase = "Spécifique Compétition"
+    elif semaines_restantes <= 20.0:
+        phase = "Développement (Build)"
+    else:
+        phase = "Base Aérobie"
+
+    return {
+        "valide": True,
+        "date_competition": date_str,
+        "jours_restants": jours_restants,
+        "semaines_restantes": semaines_restantes,
+        "semaines_entieres": semaines_entieres,
+        "phase_periodisation": phase,
+        "est_passee": jours_restants < 0,
+    }
+
+
+def _normaliser_liste_jours(jours_raw) -> list[str]:
+    """Normalise une liste de jours français dans l'ordre Lundi -> Dimanche."""
+    if isinstance(jours_raw, str):
+        try:
+            jours_raw = json.loads(jours_raw)
+        except Exception:
+            jours_raw = [j.strip() for j in jours_raw.split(",") if j.strip()]
+    if not isinstance(jours_raw, list):
+        return []
+
+    mapping = {j.lower()[:3]: j for j in JOURS_SEMAINE_ORDRE}
+    trouves = set()
+    for item in jours_raw:
+        cle = str(item or "").strip().lower()[:3]
+        if cle in mapping:
+            trouves.add(mapping[cle])
+    return [j for j in JOURS_SEMAINE_ORDRE if j in trouves]
+
+
+def _normaliser_jours_fixes(jours_fixes_raw) -> dict[str, list[str]]:
+    """Normalise le dictionnaire JSON discipline -> liste de jours imposés."""
+    if isinstance(jours_fixes_raw, str):
+        try:
+            jours_fixes_raw = json.loads(jours_fixes_raw)
+        except Exception:
+            jours_fixes_raw = {}
+    if not isinstance(jours_fixes_raw, dict):
+        return {}
+
+    resultat: dict[str, list[str]] = {}
+    for disc, jours in jours_fixes_raw.items():
+        cle_disc = str(disc or "").strip().lower()
+        if not cle_disc:
+            continue
+        liste_jours = _normaliser_liste_jours(jours)
+        if liste_jours:
+            resultat[cle_disc] = liste_jours
+    return resultat
+
+
+def _normaliser_regles_agencement(regles_raw) -> list[str]:
+    """Normalise la liste JSON des règles d'agencement."""
+    if isinstance(regles_raw, str):
+        try:
+            regles_raw = json.loads(regles_raw)
+        except Exception:
+            regles_raw = [r.strip() for r in regles_raw.split("\n") if r.strip()]
+    if not isinstance(regles_raw, list):
+        return []
+    propres: list[str] = []
+    for r in regles_raw:
+        txt = str(r or "").strip()
+        if txt and txt not in propres:
+            propres.append(txt)
+    return propres
+
+
+def init_db() -> None:
+    """Initialise les tables SQLite et migre les colonnes avancées sans effacer l'historique."""
+    with get_connection() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS activites (
+                activity_id TEXT PRIMARY KEY,
+                date_act TEXT,
+                sport TEXT,
+                distance_km REAL,
+                duree_min REAL,
+                bpm_moy INTEGER,
+                bpm_max INTEGER,
+                temps_z2_min REAL,
+                temps_z3_plus_min REAL,
+                decouplage_pct REAL,
+                puissance_moy INTEGER,
+                cadence_moy INTEGER,
+                te_aerobie REAL,
+                details_json TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS coach_rapports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                date_generation TEXT,
+                contenu_json TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS etat_physiologique (
+                date_jour TEXT PRIMARY KEY,
+                hrv_nuit INTEGER,
+                fc_repos INTEGER,
+                score_sommeil INTEGER,
+                training_readiness INTEGER,
+                body_battery INTEGER
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS activites_ignorees (
+                activity_id TEXT PRIMARY KEY,
+                date_suppression TEXT,
+                date_act TEXT,
+                sport TEXT,
+                distance_km REAL,
+                duree_min REAL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS profil_athlete (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                poids_kg REAL DEFAULT 75.0,
+                ftp_velo_w INTEGER DEFAULT 240,
+                allure_seuil_cap_sec INTEGER DEFAULT 285,
+                css_natation_sec INTEGER DEFAULT 105,
+                plafond_z2_bpm INTEGER DEFAULT 149,
+                date_maj TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS profils_entrainement (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                est_actif INTEGER NOT NULL DEFAULT 0,
+                nom_profil TEXT NOT NULL,
+                nom_competition TEXT NOT NULL DEFAULT '',
+                date_competition TEXT NOT NULL DEFAULT '',
+                format_epreuve TEXT NOT NULL DEFAULT 'Ironman (3,8 / 180 / 42,2 km)',
+                objectif_principal TEXT NOT NULL DEFAULT '',
+                objectif_chrono TEXT NOT NULL DEFAULT '',
+                nb_natation INTEGER NOT NULL DEFAULT 2,
+                nb_velo INTEGER NOT NULL DEFAULT 3,
+                nb_course INTEGER NOT NULL DEFAULT 3,
+                nb_renfo INTEGER NOT NULL DEFAULT 1,
+                quotas_ia_auto INTEGER NOT NULL DEFAULT 0,
+                quotas_ia_auto_natation INTEGER NOT NULL DEFAULT 0,
+                quotas_ia_auto_velo INTEGER NOT NULL DEFAULT 0,
+                quotas_ia_auto_course INTEGER NOT NULL DEFAULT 0,
+                quotas_ia_auto_renfo INTEGER NOT NULL DEFAULT 0,
+                volume_hebdo_cible_h REAL NOT NULL DEFAULT 10.5,
+                duree_max_sortie_longue_velo INTEGER NOT NULL DEFAULT 240,
+                distance_max_sortie_longue_cap REAL NOT NULL DEFAULT 24.0,
+                sortie_longue_ia_auto INTEGER NOT NULL DEFAULT 0,
+                sortie_longue_ia_auto_velo INTEGER NOT NULL DEFAULT 0,
+                sortie_longue_ia_auto_course INTEGER NOT NULL DEFAULT 0,
+                jours_fixes TEXT NOT NULL DEFAULT '{}',
+                jours_repos TEXT NOT NULL DEFAULT '[]',
+                regles_agencement TEXT NOT NULL DEFAULT '[]',
+                materiel_disponible TEXT NOT NULL DEFAULT '',
+                consignes_specifiques TEXT NOT NULL DEFAULT '',
+                date_creation TEXT,
+                date_maj TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS planning_macro_hebdo (
+                semaine_code TEXT PRIMARY KEY,
+                date_debut TEXT NOT NULL,
+                date_fin TEXT NOT NULL,
+                phase TEXT NOT NULL,
+                est_assimilation INTEGER DEFAULT 0,
+                volume_total_min INTEGER DEFAULT 0,
+                min_natation INTEGER DEFAULT 0,
+                min_velo INTEGER DEFAULT 0,
+                min_cap INTEGER DEFAULT 0,
+                min_muscu INTEGER DEFAULT 0,
+                nb_seances INTEGER DEFAULT 0,
+                focus_nutrition TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS planning_macro_seances (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                semaine_code TEXT NOT NULL,
+                date_seance TEXT NOT NULL,
+                jour TEXT NOT NULL,
+                discipline TEXT NOT NULL,
+                duree_min INTEGER DEFAULT 0,
+                distance_cible TEXT,
+                intensite TEXT,
+                contenu TEXT,
+                nutrition_consigne TEXT,
+                statut_excel TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS planning_macro_meta (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                fichier TEXT,
+                date_import TEXT
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS planning_macro_feuilles (
+                ordre INTEGER PRIMARY KEY,
+                nom_feuille TEXT NOT NULL,
+                lignes_json TEXT NOT NULL
+            )
+        """)
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO profil_athlete
+                (id, poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, date_maj)
+            VALUES (1, 75.0, 240, 285, 105, 149, ?)
+            """,
+            (datetime.now().strftime("%Y-%m-%d %H:%M"),),
+        )
+
+        # Initialisation d'un profil d'entraînement actif par défaut si la table est vide
+        nb_profils = conn.execute("SELECT COUNT(*) FROM profils_entrainement").fetchone()[0]
+        if nb_profils == 0:
+            maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
+            conn.execute(
+                """
+                INSERT INTO profils_entrainement (
+                    est_actif, nom_profil, nom_competition, date_competition, format_epreuve,
+                    objectif_principal, objectif_chrono, nb_natation, nb_velo, nb_course, nb_renfo,
+                    volume_hebdo_cible_h, duree_max_sortie_longue_velo, distance_max_sortie_longue_cap,
+                    jours_fixes, jours_repos, regles_agencement, materiel_disponible,
+                    consignes_specifiques, date_creation, date_maj
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    1,
+                    "Prépa Ironman Mai 2027",
+                    "Ironman 2027",
+                    "2027-05-08",
+                    "Ironman (3,8 / 180 / 42,2 km)",
+                    "Finisher solide avec gestion cardiaque Z2 stricte",
+                    "Sub 12h00",
+                    2,
+                    3,
+                    3,
+                    1,
+                    10.5,
+                    240,
+                    24.0,
+                    json.dumps({"natation": ["Lundi", "Jeudi"]}, ensure_ascii=False),
+                    json.dumps(["Vendredi"], ensure_ascii=False),
+                    json.dumps(
+                        [
+                            "separer_sorties_longues_weekend",
+                            "pas_intense_veille_sortie_longue",
+                            "cap_en_kilometres",
+                            "z2_strict_endurance",
+                        ],
+                        ensure_ascii=False,
+                    ),
+                    "Piscine 25 m, vélo indoor Body Bike en semaine (capteur puissance/cadence), route uniquement le week-end",
+                    "Maintenir l'endurance fondamentale strictement sous le plafond cardiaque Z2. Tester l'apport glucidique (60-80 g/h) et électrolytes sur les sorties longues.",
+                    maintenant,
+                    maintenant,
+                ),
+            )
+
+        colonnes_existantes = {
+            row[1] for row in conn.execute("PRAGMA table_info(activites)").fetchall()
+        }
+        nouvelles_colonnes = {
+            "nom_seance": "TEXT",
+            "te_anaerobie": "REAL",
+            "training_load": "REAL",
+            "tss": "REAL",
+            "np_watts": "INTEGER",
+            "variability_index": "REAL",
+            "denivele_pos": "INTEGER",
+            "swolf": "INTEGER",
+            "dynamiques_json": "TEXT",
+            "laps_json": "TEXT",
+            "zones_fc_json": "TEXT",
+            "courbe_json": "TEXT",
+        }
+        for col, col_type in nouvelles_colonnes.items():
+            if col not in colonnes_existantes:
+                conn.execute(f"ALTER TABLE activites ADD COLUMN {col} {col_type}")
+
+        cols_ign = {
+            row[1] for row in conn.execute("PRAGMA table_info(activites_ignorees)").fetchall()
+        }
+        for col, col_type in {
+            "date_act": "TEXT",
+            "sport": "TEXT",
+            "distance_km": "REAL",
+            "duree_min": "REAL",
+        }.items():
+            if col not in cols_ign:
+                conn.execute(f"ALTER TABLE activites_ignorees ADD COLUMN {col} {col_type}")
+
+        cols_macro = {
+            row[1] for row in conn.execute("PRAGMA table_info(planning_macro_hebdo)").fetchall()
+        }
+        if "min_muscu" not in cols_macro:
+            conn.execute("ALTER TABLE planning_macro_hebdo ADD COLUMN min_muscu INTEGER DEFAULT 0")
+
+        cols_macro_seances = {
+            row[1] for row in conn.execute("PRAGMA table_info(planning_macro_seances)").fetchall()
+        }
+        for col, col_type in {"rpe_reel": "TEXT", "notes": "TEXT", "activity_id_lie": "TEXT"}.items():
+            if col not in cols_macro_seances:
+                conn.execute(f"ALTER TABLE planning_macro_seances ADD COLUMN {col} {col_type}")
+
+        # Historique des semaines planifiées remplacées par un nouvel import (suivi du cycle 3:1)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS planning_macro_archive (
+                date_debut TEXT PRIMARY KEY,
+                semaine_code TEXT NOT NULL,
+                date_fin TEXT NOT NULL,
+                phase TEXT,
+                est_assimilation INTEGER DEFAULT 0,
+                volume_total_min INTEGER DEFAULT 0,
+                min_natation INTEGER DEFAULT 0,
+                min_velo INTEGER DEFAULT 0,
+                min_cap INTEGER DEFAULT 0,
+                min_muscu INTEGER DEFAULT 0,
+                nb_seances INTEGER DEFAULT 0,
+                fichier_source TEXT,
+                date_archivage TEXT
+            )
+        """)
+
+        cols_profil = {
+            row[1] for row in conn.execute("PRAGMA table_info(profil_athlete)").fetchall()
+        }
+        if "z2_auto" not in cols_profil:
+            conn.execute("ALTER TABLE profil_athlete ADD COLUMN z2_auto INTEGER DEFAULT 0")
+
+        cols_profils_ent = {
+            row[1] for row in conn.execute("PRAGMA table_info(profils_entrainement)").fetchall()
+        }
+        nouvelles_cols_profils = {
+            "quotas_ia_auto": "INTEGER NOT NULL DEFAULT 0",
+            "quotas_ia_auto_natation": "INTEGER NOT NULL DEFAULT 0",
+            "quotas_ia_auto_velo": "INTEGER NOT NULL DEFAULT 0",
+            "quotas_ia_auto_course": "INTEGER NOT NULL DEFAULT 0",
+            "quotas_ia_auto_renfo": "INTEGER NOT NULL DEFAULT 0",
+            "sortie_longue_ia_auto": "INTEGER NOT NULL DEFAULT 0",
+            "sortie_longue_ia_auto_velo": "INTEGER NOT NULL DEFAULT 0",
+            "sortie_longue_ia_auto_course": "INTEGER NOT NULL DEFAULT 0",
+        }
+        for col, col_def in nouvelles_cols_profils.items():
+            if col not in cols_profils_ent:
+                conn.execute(f"ALTER TABLE profils_entrainement ADD COLUMN {col} {col_def}")
+
+        # Migration douce des anciens réglages globaux vers les réglages par discipline
+        conn.execute(
+            """
+            UPDATE profils_entrainement
+            SET quotas_ia_auto_natation = 1,
+                quotas_ia_auto_velo = 1,
+                quotas_ia_auto_course = 1,
+                quotas_ia_auto_renfo = 1
+            WHERE COALESCE(quotas_ia_auto, 0) = 1
+              AND COALESCE(quotas_ia_auto_natation, 0) = 0
+              AND COALESCE(quotas_ia_auto_velo, 0) = 0
+              AND COALESCE(quotas_ia_auto_course, 0) = 0
+              AND COALESCE(quotas_ia_auto_renfo, 0) = 0
+            """
+        )
+        conn.execute(
+            """
+            UPDATE profils_entrainement
+            SET sortie_longue_ia_auto_velo = 1,
+                sortie_longue_ia_auto_course = 1
+            WHERE COALESCE(sortie_longue_ia_auto, 0) = 1
+              AND COALESCE(sortie_longue_ia_auto_velo, 0) = 0
+              AND COALESCE(sortie_longue_ia_auto_course, 0) = 0
+            """
+        )

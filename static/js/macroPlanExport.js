@@ -1,0 +1,92 @@
+import { state } from "./state.js";
+import { parseJsonResponse } from "./api.js";
+import { afficherToast, changerOnglet, chargerDashboard } from "./main.js";
+import { fermerModalObjectif } from "./ui_profile.js";
+
+export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, profileId = null } = {}) {
+  const selectSem =
+    btn?.parentElement?.querySelector("select") ||
+    document.getElementById("macro-ia-weeks-select-active") ||
+    document.getElementById("macro-ia-weeks-select");
+
+  let nbSemaines = 8;
+  if (weeks !== null && weeks !== undefined) {
+    nbSemaines = Number(weeks);
+  } else if (selectSem) {
+    const parsed = parseInt(selectSem.value, 10);
+    nbSemaines = Number.isNaN(parsed) ? 8 : parsed;
+  }
+
+  // Si lancé depuis la modale Objectif & Profil, utilise le profil sélectionné dans la modale
+  const estDansModalObjectif = Boolean(btn?.closest("#objectif-modal"));
+  let idProfil = profileId ?? state.profilEntrainementActif?.id ?? null;
+  if (estDansModalObjectif && state.profilObjectifEditionId) {
+    idProfil = state.profilObjectifEditionId;
+  }
+
+  const txtOrig = btn ? btn.innerText : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = "Génération IA...";
+  }
+
+  const libelleHorizon = nbSemaines === 0 ? "jusqu'à la course" : `${nbSemaines} sem.`;
+  const idProfilAvant = state.profilEntrainementActif?.id ?? null;
+  afficherToast(
+    `Génération du macro-planning IA (${libelleHorizon}) à partir du profil et des 28j Garmin : ` +
+      "le plan est construit par blocs de 8 semaines (compter 1 à 3 min sur un long horizon)...",
+    "info",
+    true
+  );
+
+  try {
+    const params = new URLSearchParams({ weeks: String(nbSemaines) });
+    if (idProfil !== null && idProfil !== undefined) {
+      params.set("profile_id", String(idProfil));
+    }
+
+    const response = await fetch(`/api/macro-plan/export-xlsx?${params.toString()}`, {
+      method: "POST",
+    });
+
+    if (!response.ok) {
+      await parseJsonResponse(response, "Erreur génération macro-planning");
+    }
+
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename="([^"]+)"/);
+    const filename = match ? match[1] : `Macro_Planning_IA_${nbSemaines || "auto"}sem.xlsx`;
+
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+
+    if (typeof fermerModalObjectif === "function") {
+      fermerModalObjectif();
+    }
+    await chargerDashboard();
+    changerOnglet("excel");
+    // Le serveur active le profil pour lequel le plan a été construit (référence du Coach Hebdo)
+    const profilActif = state.profilEntrainementActif;
+    const profilChange =
+      idProfil !== null && idProfilAvant !== null && profilActif && Number(profilActif.id) !== Number(idProfilAvant);
+    afficherToast(
+      `Macro-planning IA (${libelleHorizon}) généré et téléchargé !` +
+        (profilChange ? ` Le profil « ${profilActif.nom_profil} » est maintenant le profil actif.` : ""),
+      "success"
+    );
+  } catch (err) {
+    afficherToast("Erreur génération Excel IA : " + err.message, "error", true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerText = txtOrig;
+    }
+  }
+}

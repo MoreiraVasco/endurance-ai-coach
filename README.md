@@ -14,6 +14,13 @@ Application web locale développée avec **FastAPI** pour piloter une préparati
 * **Import de planning macroscopique (`.xlsx`) :** lecture du programme théorique semaine par semaine et suivi de l'avancement ; les séances réalisées (même jour, même discipline qu'une activité Garmin ou manuelle) passent automatiquement à « Fait ».
 * **Base locale privée (SQLite) :** stockage local dans `data/ironman.db` incluant les séances saisies manuellement (ex. renforcement musculaire) sans les renvoyer vers des services tiers.
 
+### FC de repos et zone 2
+
+* **FC de repos :** Garmin la calcule comme la plus basse moyenne sur 30 min de la journée. Si la montre n'est pas portée la nuit, elle est relevée en journée et surestimée. Toutes les valeurs plausibles (30 à 120 BPM) sont conservées ; la **FC de repos de référence** est la médiane des nuits mesurées (jours avec HRV ou score de sommeil) des 30 derniers jours, ou à défaut le quartile bas des relevés. Elle est affichée sur le tableau de bord et transmise au coach.
+* **FC max :** 2e plus haute FC max de séance (course et vélo, 12 derniers mois), chaque valeur étant vérifiée sur la courbe cardiaque pour écarter les pics isolés.
+* **Plafond Z2 automatique :** méthode de Karvonen, FC repos + 68 % de (FC max − FC repos), borné entre 125 et 175 BPM. Le temps « Z2 et en dessous » / « au-dessus » de chaque séance totalise toujours sa durée.
+* **Nom des séances envoyées à Garmin :** préfixé par l'objectif du profil actif (ex. Ironman en 2027 → `IM27`, 70.3 en 2028 → `70.3 2028`).
+
 ### Semaine planifiée
 
 Une seule règle pour toute l'application : **du lundi au vendredi**, le coach planifie la **semaine en cours** ; **le samedi et le dimanche**, il planifie la **semaine suivante**. En cours de semaine, les jours déjà passés ne sont plus planifiés et les séances déjà réalisées sont déduites des quotas.
@@ -69,6 +76,9 @@ GARMIN_EMAIL="ton.email@exemple.com"
 GARMIN_PASSWORD="ton_mot_de_passe_garmin"
 # Optionnel : modèle Gemini (sinon la valeur par défaut de config.py)
 # GEMINI_MODEL="..."
+# Optionnel : emplacements (un chemin relatif part du dossier du projet, quel que soit le dossier de lancement)
+# DB_PATH="data/ironman.db"
+# GARMIN_TOKEN_DIR=".garmin_tokens"
 ```
 
 ### 4. Lancement de l'application

@@ -1,0 +1,1 @@
+"""Package services : intégrations Garmin, Excel, métriques et prompts IA."""

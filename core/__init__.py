@@ -1,0 +1,1 @@
+"""Package core : connexion SQLite, schéma et repositories."""

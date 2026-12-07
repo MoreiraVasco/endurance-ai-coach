@@ -1,0 +1,205 @@
+from datetime import datetime
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from core.database import get_connection
+from core.repositories import (
+    activer_profil_entrainement,
+    creer_profil_entrainement,
+    get_profil_athlete,
+    get_profil_entrainement_actif,
+    lister_profils_entrainement,
+    modifier_profil_entrainement,
+    sauvegarder_profil_athlete,
+    supprimer_profil_entrainement,
+)
+from services.metrics_service import (
+    calculer_z2_automatique,
+    recalculer_temps_z2_activites,
+)
+
+router = APIRouter(prefix="/api", tags=["Profils & Seuils"])
+
+
+class ProfilAthleteInput(BaseModel):
+    poids_kg: float = Field(..., ge=35.0, le=200.0)
+    ftp_velo_w: int = Field(..., ge=50, le=600)
+    allure_seuil_cap: str = Field(..., min_length=3, max_length=10)
+    css_natation: str = Field(..., min_length=3, max_length=10)
+    plafond_z2_bpm: int = Field(..., ge=100, le=200)
+    z2_auto: bool = False
+
+
+class ProfilEntrainementInput(BaseModel):
+    nom_profil: str = Field(..., min_length=1, max_length=120)
+    nom_competition: str = Field("", max_length=160)
+    date_competition: str = Field("", max_length=20)
+    format_epreuve: str = Field("Ironman (3,8 / 180 / 42,2 km)", max_length=120)
+    objectif_principal: str = Field("", max_length=250)
+    objectif_chrono: str = Field("", max_length=80)
+    nb_natation: int = Field(2, ge=0, le=14)
+    nb_velo: int = Field(3, ge=0, le=14)
+    nb_course: int = Field(3, ge=0, le=14)
+    nb_renfo: int = Field(1, ge=0, le=14)
+    quotas_ia_auto: bool | None = None
+    quotas_ia_auto_natation: bool = False
+    quotas_ia_auto_velo: bool = False
+    quotas_ia_auto_course: bool = False
+    quotas_ia_auto_renfo: bool = False
+    volume_hebdo_cible_h: float = Field(10.5, ge=0.5, le=45.0)
+    duree_max_sortie_longue_velo: int = Field(240, ge=0, le=720)
+    distance_max_sortie_longue_cap: float = Field(24.0, ge=0.0, le=100.0)
+    sortie_longue_ia_auto: bool | None = None
+    sortie_longue_ia_auto_velo: bool = False
+    sortie_longue_ia_auto_course: bool = False
+    jours_fixes: dict[str, list[str]] = Field(default_factory=dict)
+    jours_repos: list[str] = Field(default_factory=list)
+    regles_agencement: list[str] = Field(default_factory=list)
+    materiel_disponible: str = Field("", max_length=600)
+    consignes_specifiques: str = Field("", max_length=1500)
+    activer: bool = True
+
+
+# ==============================================================================
+# ROUTES PROFILS D'ENTRAÎNEMENT & OBJECTIFS (MULTI-PROFILS COMMUTABLES)
+# ==============================================================================
+
+
+@router.get("/profils")
+def api_lister_profils():
+    with get_connection() as conn:
+        profils = lister_profils_entrainement(conn)
+        actif = get_profil_entrainement_actif(conn)
+    return {"profils": profils, "profil_actif": actif}
+
+
+@router.post("/profils")
+def api_creer_profil(payload: ProfilEntrainementInput):
+    try:
+        with get_connection() as conn:
+            data = payload.model_dump()
+            activer = bool(data.pop("activer", True))
+            cree = creer_profil_entrainement(conn, data, activer=activer)
+            profils = lister_profils_entrainement(conn)
+            actif = get_profil_entrainement_actif(conn)
+        return {
+            "status": "ok",
+            "profil": cree,
+            "profil_actif": actif,
+            "profils": profils,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/profils/{profil_id}")
+def api_modifier_profil(profil_id: int, payload: ProfilEntrainementInput):
+    try:
+        with get_connection() as conn:
+            data = payload.model_dump()
+            data["est_actif"] = bool(data.pop("activer", False))
+            modifie = modifier_profil_entrainement(conn, profil_id, data)
+            if not modifie:
+                raise HTTPException(status_code=404, detail="Profil d'entraînement introuvable.")
+            profils = lister_profils_entrainement(conn)
+            actif = get_profil_entrainement_actif(conn)
+        return {
+            "status": "ok",
+            "profil": modifie,
+            "profil_actif": actif,
+            "profils": profils,
+        }
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/profils/{profil_id}")
+def api_supprimer_profil(profil_id: int):
+    try:
+        with get_connection() as conn:
+            supprime = supprimer_profil_entrainement(conn, profil_id)
+            if not supprime:
+                raise HTTPException(status_code=404, detail="Profil d'entraînement introuvable.")
+            profils = lister_profils_entrainement(conn)
+            actif = get_profil_entrainement_actif(conn)
+        return {
+            "status": "ok",
+            "profil_actif": actif,
+            "profils": profils,
+        }
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/profils/{profil_id}/activer")
+def api_activer_profil(profil_id: int):
+    try:
+        with get_connection() as conn:
+            active = activer_profil_entrainement(conn, profil_id)
+            if not active:
+                raise HTTPException(status_code=404, detail="Profil d'entraînement introuvable.")
+            profils = lister_profils_entrainement(conn)
+        return {
+            "status": "ok",
+            "profil_actif": active,
+            "profils": profils,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==============================================================================
+# ROUTES PROFIL PHYSIOLOGIQUE (SEUILS & ZONES)
+# ==============================================================================
+
+
+@router.get("/profil")
+def lire_profil():
+    with get_connection() as conn:
+        return get_profil_athlete(conn)
+
+
+@router.put("/profil")
+def mettre_a_jour_profil(payload: ProfilAthleteInput):
+    try:
+        with get_connection() as conn:
+            profil = sauvegarder_profil_athlete(conn, payload.model_dump())
+        return {"status": "ok", "profil": profil}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/profil/recalculer-z2-auto")
+def recalculer_z2_auto_endpoint():
+    try:
+        with get_connection() as conn:
+            estimation = calculer_z2_automatique(conn)
+            nouveau_z2 = estimation["plafond_z2_bpm"]
+            conn.execute(
+                "UPDATE profil_athlete SET plafond_z2_bpm = ?, z2_auto = 1, date_maj = ? WHERE id = 1",
+                (nouveau_z2, datetime.now().strftime("%Y-%m-%d %H:%M")),
+            )
+            nb_acts = recalculer_temps_z2_activites(conn, nouveau_z2)
+            profil = get_profil_athlete(conn)
+        return {
+            "status": "ok",
+            "calcul": estimation,
+            "seances_recalculees": nb_acts,
+            "profil": profil,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
