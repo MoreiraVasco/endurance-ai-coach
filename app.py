@@ -4,9 +4,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from config import STATIC_DIR
+from config import NOM_APPLICATION, STATIC_DIR, VERSION
 from core.database import init_db
-from routers import coach, connexions, macro_plan, montre, profile, workouts
+from routers import accueil, coach, connexions, macro_plan, montre, profile, workouts
 
 
 @asynccontextmanager
@@ -16,7 +16,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Ironman AI Coach", lifespan=lifespan)
+app = FastAPI(title=NOM_APPLICATION, version=VERSION, lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -40,6 +40,7 @@ app.include_router(coach.router)
 app.include_router(macro_plan.router)
 app.include_router(montre.router)
 app.include_router(connexions.router)
+app.include_router(accueil.router)
 
 
 @app.get("/")

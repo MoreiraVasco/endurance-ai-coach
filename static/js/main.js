@@ -109,6 +109,7 @@ import {
 import {
   ajouterCleGemini,
   basculerAffichageCle,
+  chargerConnexions,
   exigerCleGemini,
   fermerModalConnexions,
   gererMontreDepuisConnexions,
@@ -121,6 +122,13 @@ import {
   utiliserCleGemini
 } from "./ui_connexions.js";
 import { initialiserMenusEntete } from "./ui_entete.js";
+import {
+  fermerGuideDemarrage,
+  initialiserAccueil,
+  ouvrirEtapeGuide,
+  ouvrirGuideDemarrage,
+  terminerGuideDemarrage
+} from "./ui_accueil.js";
 
 export { api };
 
@@ -574,6 +582,10 @@ document.addEventListener("keydown", (e) => {
 
 // Exposition globale pour les attributs HTML (onclick, onchange, oninput) en mode ES Module
 Object.assign(window, {
+  fermerGuideDemarrage,
+  ouvrirEtapeGuide,
+  ouvrirGuideDemarrage,
+  terminerGuideDemarrage,
   activerProfilObjectifSelectionne,
   afficherToast,
   annulerConnexionCoros,
@@ -700,6 +712,7 @@ document.addEventListener("DOMContentLoaded", () => {
   chargerDashboard();
   // État des connexions de la montre (reprend le suivi d'une connexion COROS en cours)
   chargerEtatMontre();
-  // Clé API Gemini : sans clé, la fenêtre ⚙ Connexions s'ouvre une fois par session
-  initialiserConnexions();
+  // Premier lancement d'une installation : guide de démarrage. Sinon, sans clé API Gemini, la fenêtre ⚙ Connexions
+  // s'ouvre une fois par session
+  initialiserAccueil().then((guideOuvert) => (guideOuvert ? chargerConnexions() : initialiserConnexions()));
 });

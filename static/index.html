@@ -4,10 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#070b14" />
-  <link rel="icon" href="data:," />
+  <link rel="icon" type="image/svg+xml" href="/static/img/icone.svg" />
   <title>Triathlon & Endurance AI Coach – Cockpit</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Bibliothèques copiées dans static/vendor (licences MIT) : l'interface marche sans accès à un CDN -->
+  <script src="/static/vendor/tailwindcss-3.4.17.js"></script>
+  <script src="/static/vendor/chart-4.6.3.umd.min.js"></script>
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body class="min-h-screen font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200">
@@ -18,7 +19,7 @@
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2.5 pb-2 pt-3">
         <!-- Identité -->
         <div class="flex min-w-0 flex-1 items-center gap-2.5">
-          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 text-[13px] font-extrabold tracking-tight text-white shadow-lg shadow-sky-500/20 ring-1 ring-inset ring-white/20" aria-hidden="true">IM</div>
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 text-white shadow-lg shadow-sky-500/20 ring-1 ring-inset ring-white/20" aria-hidden="true"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg></div>
           <h1 class="truncate text-base font-bold tracking-tight text-white sm:text-lg">Endurance AI Coach</h1>
         </div>
 
@@ -1136,6 +1137,13 @@
       </div>
       <div id="montre-contenu" class="space-y-4"></div>
     </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- GUIDE DE DÉMARRAGE (PREMIER LANCEMENT D'UNE INSTALLATION)               -->
+  <!-- ======================================================================= -->
+  <div id="accueil-modal" role="dialog" aria-modal="true" aria-labelledby="accueil-titre" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if (event.target === this) fermerGuideDemarrage()">
+    <div id="accueil-contenu" class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl"></div>
   </div>
 
   <!-- ======================================================================= -->

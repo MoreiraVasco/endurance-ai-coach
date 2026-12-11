@@ -240,6 +240,10 @@ def _normaliser_objectifs_intermediaires(objectifs_raw, strict: bool = False) ->
 def init_db() -> None:
     """Initialise les tables SQLite et migre les colonnes avancées sans effacer l'historique."""
     with get_connection() as conn:
+        # Base neuve (premier lancement d'une installation) : profil de départ neutre et guide de démarrage
+        base_neuve = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'profil_athlete'"
+        ).fetchone() is None
         conn.execute("""
             CREATE TABLE IF NOT EXISTS activites (
                 activity_id TEXT PRIMARY KEY,
@@ -391,19 +395,20 @@ def init_db() -> None:
                 reference_depart_json TEXT
             )
         """)
+        # Repères de départ d'un athlète amateur (70 kg, FTP 200 W, seuil 5'30/km, CSS 2'00/100 m, Z2 145 bpm), à
+        # ajuster dans « Seuils & Zones ». date_maj vide : jamais enregistrés par l'athlète (étape du guide de démarrage).
         conn.execute(
             """
             INSERT OR IGNORE INTO profil_athlete
                 (id, poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, date_maj)
-            VALUES (1, 75.0, 240, 285, 105, 149, ?)
-            """,
-            (datetime.now().strftime("%Y-%m-%d %H:%M"),),
+            VALUES (1, 70.0, 200, 330, 120, 145, NULL)
+            """
         )
 
-        # Initialisation d'un profil d'entraînement actif par défaut si la table est vide
+        # Profil d'entraînement actif de départ si la table est vide : sans course visée, avec les valeurs d'un
+        # « Nouveau profil » de la fenêtre Objectifs. date_maj vide tant que l'athlète ne l'a pas enregistré.
         nb_profils = conn.execute("SELECT COUNT(*) FROM profils_entrainement").fetchone()[0]
         if nb_profils == 0:
-            maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
             conn.execute(
                 """
                 INSERT INTO profils_entrainement (
@@ -412,23 +417,23 @@ def init_db() -> None:
                     volume_hebdo_cible_h, duree_max_sortie_longue_velo, distance_max_sortie_longue_cap,
                     jours_fixes, jours_repos, regles_agencement, materiel_disponible,
                     consignes_specifiques, date_creation, date_maj
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 """,
                 (
                     1,
-                    "Prépa Ironman Mai 2027",
-                    "Ironman 2027",
-                    "2027-05-08",
-                    "Ironman (3,8 / 180 / 42,2 km)",
-                    "Finisher solide avec gestion cardiaque Z2 stricte",
-                    "Sub 12h00",
+                    "Mon profil",
+                    "",
+                    "",
+                    "Half Ironman / 70.3 (1,9 / 90 / 21,1 km)",
+                    "",
+                    "",
+                    2,
                     2,
                     3,
-                    3,
                     1,
-                    10.5,
-                    240,
-                    24.0,
+                    8.5,
+                    180,
+                    18.0,
                     json.dumps({"natation": ["Lundi", "Jeudi"]}, ensure_ascii=False),
                     json.dumps(["Vendredi"], ensure_ascii=False),
                     json.dumps(
@@ -440,10 +445,9 @@ def init_db() -> None:
                         ],
                         ensure_ascii=False,
                     ),
-                    "Piscine 25 m, vélo indoor Body Bike en semaine (capteur puissance/cadence), route uniquement le week-end",
-                    "Maintenir l'endurance fondamentale strictement sous le plafond cardiaque Z2. Tester l'apport glucidique (60-80 g/h) et électrolytes sur les sorties longues.",
-                    maintenant,
-                    maintenant,
+                    "Piscine 25 m, home-trainer / vélo route",
+                    "",
+                    datetime.now().strftime("%Y-%m-%d %H:%M"),
                 ),
             )
 
@@ -537,6 +541,12 @@ def init_db() -> None:
         # Marque de la montre synchronisée (garmin ou coros)
         if "marque_montre" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN marque_montre TEXT DEFAULT 'garmin'")
+        # Guide de démarrage (clé Gemini, montre, objectif, seuils) : une base existante le reçoit terminé (athlète
+        # déjà installé) ; seule une base neuve l'affiche, au premier lancement
+        if "accueil_termine" not in cols_profil:
+            conn.execute("ALTER TABLE profil_athlete ADD COLUMN accueil_termine INTEGER DEFAULT 1")
+        if base_neuve:
+            conn.execute("UPDATE profil_athlete SET accueil_termine = 0 WHERE id = 1")
 
         cols_profils_ent = {
             row[1] for row in conn.execute("PRAGMA table_info(profils_entrainement)").fetchall()

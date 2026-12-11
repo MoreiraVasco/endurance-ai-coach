@@ -107,15 +107,22 @@ Un profil peut contenir, en plus de sa compétition principale, des **courses in
 ```text
 ironman_app/
 ├── app.py                      # Application FastAPI (montage des routes et de l'interface)
-├── config.py                   # Variables d'environnement (.env) et paramètres globaux
+├── config.py                   # Variables d'environnement (.env), dossiers du code et des données
 ├── Lancer_Ironman.bat          # Lancement rapide sous Windows (http://127.0.0.1:7255)
+├── requirements.txt            # Dépendances Python, aux versions testées
+├── deploiement/
+│   ├── Envoyer_vers_Linux.bat  # Installe ou met à jour l'application sur un serveur Linux, par SSH
+│   ├── envoyer_vers_linux.ps1  # Lancé par le .bat : envoi du code, copie facultative de la base
+│   ├── linux/installer.sh      # Côté serveur : Python 3.13 (uv), dépendances, service systemd
+│   ├── Fabriquer_installateur_Windows.bat  # Produit dist\EnduranceAICoach-Setup-<version>.exe, à partager
+│   └── windows/                # Lanceur (fenêtre dédiée), recettes PyInstaller et Inno Setup, notice
 ├── core/
 │   ├── database.py             # Connexion SQLite, création et migration des tables
 │   ├── secrets_locaux.py       # Secrets saisis sur le site (chiffrés avec le compte Windows)
 │   ├── cles_gemini.py          # Clés API Gemini nommées, dont une seule utilisée à la fois
 │   ├── repositories.py         # Requêtes métier (profils, activités, contexte macro, suivi « Fait »)
 │   └── utils.py                # Règle de la semaine planifiée, disciplines, lecture tolérante des valeurs
-├── routers/                    # Routes API : coach, connexions, macro_plan, montre, profile, workouts
+├── routers/                    # Routes API : accueil, coach, connexions, macro_plan, montre, profile, workouts
 ├── services/
 │   ├── coach_unifier.py        # Contexte athlète unifié, appel Gemini régulé, garde-fous communs
 │   ├── prompts.py              # Coach Hebdomadaire (prompt + validation du JSON)
@@ -129,7 +136,7 @@ ironman_app/
 │   ├── fit_decoder.py          # Lecture des fichiers FIT (format standard des montres)
 │   ├── activite_fit.py         # Séance de l'application construite depuis un fichier FIT
 │   └── metrics_service.py      # Zones, ACWR, découplage, efficacité aérobie
-├── static/                     # Interface web (index.html, css/, js/ en modules ES)
+├── static/                     # Interface web (index.html, css/, img/, js/ en modules ES, vendor/ : Tailwind et Chart.js)
 └── data/                       # Base SQLite et fichiers locaux (ignorés par Git, sauf exemples)
 ```
 
@@ -146,7 +153,7 @@ ironman_app/
 ```bash
 git clone https://github.com/MoreiraVasco/ironman_app.git
 cd ironman_app
-pip install fastapi uvicorn google-genai garminconnect openpyxl python-dotenv requests
+pip install -r requirements.txt
 ```
 
 ### 3. Connexions (depuis le site)
@@ -160,7 +167,9 @@ Le fichier `.env` à la racine du projet (ignoré par Git) devient **facultatif*
 # Optionnel : modèle dédié au coach macro et/ou au coach hebdomadaire (sinon GEMINI_MODEL)
 # GEMINI_MODEL_MACRO="gemini-4-neon"
 # GEMINI_MODEL_HEBDO="..."
-# Optionnel : emplacements (un chemin relatif part du dossier du projet, quel que soit le dossier de lancement)
+# Optionnel : dossier des données (base, jetons des montres, clés) ; par défaut, le dossier du projet
+# ENDURANCE_DATA_DIR="D:/endurance-donnees"
+# Optionnel : emplacements (un chemin relatif part du dossier des données, quel que soit le dossier de lancement)
 # DB_PATH="data/ironman.db"
 # GARMIN_TOKEN_DIR=".garmin_tokens"
 # COROS_TOKEN_DIR=".coros_tokens"
@@ -176,6 +185,50 @@ Le fichier `.env` à la racine du projet (ignoré par Git) devient **facultatif*
 Ouvre ensuite ton navigateur à l'adresse `http://127.0.0.1:7255/`.
 
 > **Sécurité :** l'application n'a pas d'authentification et agit sur ton compte Garmin ou COROS ; c'est aussi elle qui enregistre la clé Gemini et connecte le compte de la montre. Elle écoute donc uniquement sur ton PC (`127.0.0.1`), et ses fenêtres de connexion refusent les demandes envoyées par un autre site ouvert dans le navigateur. N'utilise `--host 0.0.0.0` que sur un réseau de confiance.
+
+### 5. Serveur Linux et Tailscale (PC + téléphone)
+
+L'application peut tourner sur une petite machine Linux toujours allumée (testé sur une Jetson Xavier NX, JetPack 5 / Ubuntu 20.04). Le PC et le téléphone l'ouvrent alors dans leur navigateur grâce à **Tailscale**, et toutes les données restent sur ce serveur. N'utilise qu'une installation à la fois, le serveur ou le PC : sinon, tu auras deux bases qui divergent.
+
+* **Prérequis :** Linux 64 bits avec systemd, et une connexion SSH par clé depuis le PC (par exemple un alias `xavier` dans `~/.ssh/config`). Le Python du système n'est pas utilisé : `uv` installe Python 3.13 dans le dossier de l'application.
+* **Installation et mises à jour, depuis le PC :** double-clique sur `deploiement\Envoyer_vers_Linux.bat` (cible SSH `xavier`), ou lance-le avec `-Cible utilisateur@machine`. Il envoie le code, jamais le `.env`, la base, les jetons ni les clés, puis l'installe. La version précédente est gardée, et reprise si la nouvelle ne démarre pas.
+* **Copier ta base sur le serveur :** `deploiement\Envoyer_vers_Linux.bat -CopierBase`. La base qui était sur le serveur est gardée en `avant-copie.ironman.db`. Les clés Gemini et la montre sont à ressaisir sur le serveur : sur le PC, Windows les chiffre et elles sont illisibles ailleurs.
+* **Sur le serveur :** `~/endurance-coach/app` (code), `donnees` (base, jetons, clés), `venv` et `outils` (Python). Le service `endurance-coach` écoute sur `127.0.0.1:7255` : `systemctl --user status endurance-coach`, journal avec `journalctl --user-unit endurance-coach -f`.
+* **Une seule fois sur le serveur, avec sudo :**
+  ```bash
+  sudo loginctl enable-linger $USER                # l'appli démarre avec la machine, même sans session ouverte
+  sudo timedatectl set-timezone Europe/Paris       # fuseau de l'athlète, sinon les dates se décalent après minuit
+  curl -fsSL https://tailscale.com/install.sh | sh # installe Tailscale
+  sudo tailscale up                                # affiche un lien pour relier la machine à ton compte Tailscale
+  sudo tailscale serve --bg 7255                   # met l'appli en HTTPS, pour tes appareils seulement
+  ```
+* **PC et téléphone :** installe l'application Tailscale, connecte-la au même compte, puis ouvre l'adresse `https://…ts.net` affichée par `tailscale serve status`.
+* **Sécurité :** l'application n'a pas de mot de passe. `tailscale serve` ne la montre qu'aux appareils de ton compte Tailscale ; n'utilise jamais `tailscale funnel`, qui l'ouvrirait à tout Internet.
+
+### 6. Installateur Windows (partager l'application)
+
+Pour qu'une autre personne utilise l'application sans rien installer d'autre, il suffit de lui envoyer un lien vers un seul fichier : `EnduranceAICoach-Setup-<version>.exe`.
+
+* **Fabriquer l'installateur :** double-clique sur `deploiement\Fabriquer_installateur_Windows.bat`. Prérequis, une seule fois : Python 3.13 et Inno Setup 6 (`winget install JRSoftware.InnoSetup`). Le script :
+  1. prépare son propre environnement Python dans `construction\` ;
+  2. crée le programme avec PyInstaller ;
+  3. vérifie qu'il n'embarque ni le `.env`, ni la base, ni les jetons ou les clés ;
+  4. l'essaie sans fenêtre ni réseau ;
+  5. produit `dist\EnduranceAICoach-Setup-<version>.exe`.
+
+  Les dossiers `construction\` et `dist\` sont ignorés par Git.
+* **Nouvelle version :** augmente `VERSION` dans `config.py`, puis refabrique. Le nouvel installateur, lancé par-dessus l'ancien, garde les données.
+* **Chez la personne :**
+  * L'installation ne demande pas de droits administrateur. Elle va dans `%LOCALAPPDATA%\Programs\Endurance AI Coach`, avec une icône sur le Bureau et dans le menu Démarrer.
+  * L'application s'ouvre dans sa propre fenêtre, avec WebView2, le moteur d'Edge présent dans Windows 10 et 11. Sans WebView2, elle s'ouvre dans le navigateur.
+  * Elle n'écoute que sur ce PC.
+  * Les données sont dans `%LOCALAPPDATA%\Endurance AI Coach` : base, clés, sessions des montres et journal (`journal\endurance-coach.log`).
+  * Au premier lancement, la base est vierge. Un guide de démarrage propose les réglages : clé du coach IA, montre, objectif et seuils. Une base existante ne l'affiche pas.
+* **Partage :**
+  * Joins au lien la notice `deploiement\windows\Notice_installation.md`.
+  * L'installateur n'est pas signé : au lancement, Windows SmartScreen affiche un avertissement, et la notice explique comment le passer.
+  * Pour le lien : une *Release* GitHub (dépôt public, fichier joint à la release) ou un lien de partage Google Drive ou OneDrive.
+* **Ton installation de développement ne change pas :** `Lancer_Ironman.bat` garde le port 7255 et le dossier du projet. L'application installée prend un port à partir de 7256, et ses données sont dans son propre dossier.
 
 ## 📊 Format du fichier Excel à importer (`.xlsx`)
 

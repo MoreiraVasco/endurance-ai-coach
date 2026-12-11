@@ -269,7 +269,10 @@ export function renderModalConnexions() {
     zone,
     `${carteGemini(etat.gemini || {})}
      ${carteMontre()}
-     <p class="text-[11px] text-slate-500 border-t border-slate-800 pt-3">Tout est enregistré sur ce PC, dans des dossiers ignorés par Git. Un fichier .env existant reste lu en secours.</p>`
+     <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-800 pt-3">
+       <p class="text-[11px] text-slate-500">Tout est enregistré sur ce PC, dans des dossiers ignorés par Git. Un fichier .env existant reste lu en secours.</p>
+       <button type="button" onclick="ouvrirGuideDemarrage()" class="shrink-0 text-[11px] font-semibold text-sky-400 hover:text-sky-300">Guide de démarrage</button>
+     </div>`
   );
 }
 

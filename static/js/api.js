@@ -224,3 +224,14 @@ export async function apiRestaurerActivite(actId) {
   const res = await fetch(`/api/activite/${encodeURIComponent(actId)}/restaurer`, { method: "POST" });
   return parseJsonResponse(res, "Erreur restauration");
 }
+
+// Guide de démarrage (premier lancement)
+export async function apiLireAccueil() {
+  const res = await fetch("/api/accueil");
+  return parseJsonResponse(res, "Erreur chargement du guide de démarrage");
+}
+
+export async function apiTerminerAccueil() {
+  const res = await fetch("/api/accueil/terminer", { method: "POST" });
+  return parseJsonResponse(res, "Erreur fin du guide de démarrage");
+}

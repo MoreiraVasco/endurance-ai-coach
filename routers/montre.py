@@ -29,8 +29,8 @@ router = APIRouter(
     dependencies=[Depends(exiger_meme_origine)],
 )
 
-# Réponses brutes de COROS enregistrées par le diagnostic (dossier data/, ignoré par Git)
-CHEMIN_DIAGNOSTIC_COROS = config.chemin_projet("data/diagnostic_coros.json")
+# Réponses brutes de COROS enregistrées par le diagnostic (dossier data/ des données, ignoré par Git)
+CHEMIN_DIAGNOSTIC_COROS = config.chemin_donnees("data/diagnostic_coros.json")
 
 
 class MarqueMontreInput(BaseModel):

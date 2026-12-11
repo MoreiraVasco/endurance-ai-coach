@@ -26,3 +26,7 @@ data/*
 !data/exemple_planning.xlsx
 !data/icone_coach_ia.ico
 !data/icone_coach_ia.jpg
+
+# Fabrication de l'installateur Windows : environnement Python, fichiers intermédiaires et Setup.exe produit
+construction/
+dist/

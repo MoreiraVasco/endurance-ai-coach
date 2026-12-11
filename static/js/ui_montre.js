@@ -486,8 +486,10 @@ function suivreConnexionCoros(intervalleS) {
 }
 
 export async function connecterCoros(btn) {
-  // Onglet ouvert pendant le clic (sinon le navigateur le bloque), puis dirigé vers la page COROS
-  const onglet = window.open("about:blank", "_blank");
+  // Application Windows (fenêtre dédiée) : la page COROS s'ouvre dans le navigateur de l'ordinateur dès que son
+  // adresse est connue. Dans un navigateur : onglet ouvert pendant le clic (sinon il est bloqué), puis dirigé vers COROS.
+  const ouvrirLien = window.pywebview?.api?.ouvrir_lien;
+  const onglet = ouvrirLien ? null : window.open("about:blank", "_blank");
   if (onglet) {
     try {
       onglet.opener = null;
@@ -501,8 +503,13 @@ export async function connecterCoros(btn) {
   }
   try {
     const data = await api.apiDemarrerConnexionCoros();
-    const ouvert = Boolean(onglet && !onglet.closed);
-    if (ouvert) onglet.location.href = data.login_url;
+    let ouvert;
+    if (ouvrirLien) {
+      ouvert = Boolean(await window.pywebview.api.ouvrir_lien(data.login_url).catch(() => false));
+    } else {
+      ouvert = Boolean(onglet && !onglet.closed);
+      if (ouvert) onglet.location.href = data.login_url;
+    }
     const coros = { ...(state.montre.etat?.coros || {}) };
     Object.assign(coros, { connexion_en_attente: true, login_url: data.login_url, intervalle_s: data.intervalle_s });
     state.montre.etat = { ...(state.montre.etat || {}), coros };
@@ -510,7 +517,7 @@ export async function connecterCoros(btn) {
     suivreConnexionCoros(data.intervalle_s);
     afficherToast(
       ouvert
-        ? "Connecte-toi sur la page COROS ouverte dans le nouvel onglet."
+        ? `Connecte-toi sur la page COROS ouverte dans ${ouvrirLien ? "ton navigateur" : "le nouvel onglet"}.`
         : "Le navigateur a bloqué l'onglet : clique sur « Ouvrir la page COROS ».",
       "info"
     );

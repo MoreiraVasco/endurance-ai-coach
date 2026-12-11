@@ -579,6 +579,26 @@ def set_marque_montre(conn: sqlite3.Connection, marque: str) -> str:
     return marque
 
 
+def get_accueil_termine(conn: sqlite3.Connection) -> bool:
+    """Guide de démarrage terminé sur cette installation (toujours vrai pour une base antérieure au guide)."""
+    row = conn.execute("SELECT accueil_termine FROM profil_athlete WHERE id = 1").fetchone()
+    return row is None or row[0] is None or bool(row[0])
+
+
+def terminer_accueil(conn: sqlite3.Connection) -> None:
+    """Le guide de démarrage ne s'ouvrira plus tout seul (il reste accessible depuis la fenêtre ⚙ Connexions)."""
+    conn.execute("UPDATE profil_athlete SET accueil_termine = 1 WHERE id = 1")
+
+
+def etapes_profil_renseignees(conn: sqlite3.Connection) -> dict:
+    """Objectif (profil d'entraînement actif) et seuils déjà enregistrés au moins une fois par l'athlète."""
+    objectif = conn.execute(
+        "SELECT date_maj FROM profils_entrainement WHERE est_actif = 1 ORDER BY id LIMIT 1"
+    ).fetchone()
+    seuils = conn.execute("SELECT date_maj FROM profil_athlete WHERE id = 1").fetchone()
+    return {"objectif": bool(objectif and objectif[0]), "seuils": bool(seuils and seuils[0])}
+
+
 def activite_existe(conn: sqlite3.Connection, act_id: str) -> bool:
     row = conn.execute("SELECT 1 FROM activites WHERE activity_id = ?", (act_id,)).fetchone()
     if row is not None:
