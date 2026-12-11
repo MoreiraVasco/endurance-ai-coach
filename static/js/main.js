@@ -447,21 +447,44 @@ export async function enrichirSeances() {
   await lancerAction("/api/enrichir-activites", btn);
 }
 
-export async function envoyerVersGarmin(idx, btn) {
+const MESSAGES_ENVOI_COROS = {
+  creee: (jour) => `Séance ajoutée à ton calendrier COROS pour le ${jour}. Synchronise ta montre avec l'app COROS pour la récupérer.`,
+  mise_a_jour: (jour) => `Séance du ${jour} mise à jour dans ton calendrier COROS.`,
+  inchangee: () => "Cette séance est déjà dans ton calendrier COROS, à jour."
+};
+
+// Bouton « Envoyer » d'une séance du plan : Garmin Connect ou calendrier COROS, selon la montre choisie
+export async function envoyerVersMontre(idx, btn) {
   const seance = state.planActuel[idx];
   if (!seance) return;
+  const marque = state.montre.marque === "coros" ? "COROS" : "Garmin";
+  // Rang de la séance parmi celles du même jour : deux séances du même sport restent distinctes chez COROS
+  const jourSeance = seance.date_iso || seance.jour;
+  const disciplinesAvant = state.planActuel
+    .slice(0, idx)
+    .filter((s) => (s.date_iso || s.jour) === jourSeance)
+    .map((s) => s.discipline || "");
   const txtOrig = btn.innerText;
   btn.disabled = true;
   btn.innerText = "Envoi...";
 
   try {
-    const data = await api.apiEnvoyerWorkoutGarmin(seance);
-    btn.innerText = `Planifié (${data.date_planifiee})`;
-    afficherToast(`Séance envoyée sur Garmin Connect pour le ${data.date_planifiee} !`, "success");
+    const data = await api.apiEnvoyerSeanceMontre(seance, disciplinesAvant);
+    if (data.marque !== "coros") {
+      btn.innerText = `Planifié (${data.date_planifiee})`;
+      afficherToast(`Séance envoyée sur Garmin Connect pour le ${data.date_planifiee} !`, "success");
+      return;
+    }
+    const jour = formaterDateFr(data.date_planifiee);
+    let message = (MESSAGES_ENVOI_COROS[data.action] || MESSAGES_ENVOI_COROS.creee)(jour);
+    if (data.autres_seances?.length) message += ` Déjà prévu ce jour-là : ${data.autres_seances.join(", ")}.`;
+    if (data.remarque) message += ` ${data.remarque}`;
+    btn.innerText = data.action === "inchangee" ? "Déjà à jour" : `Planifié (${seance.date_fr || jour})`;
+    afficherToast(message, "success");
   } catch (e) {
     btn.disabled = false;
     btn.innerText = txtOrig;
-    afficherToast("Erreur Garmin : " + e.message, "error");
+    afficherToast(`Erreur ${marque} : ` + e.message, "error");
     ouvrirFenetreSelonErreur(e.message);
   }
 }
@@ -595,7 +618,7 @@ Object.assign(window, {
   enregistrerNoteSeanceExcel,
   enregistrerProfilAthlete,
   enregistrerProfilObjectif,
-  envoyerVersGarmin,
+  envoyerVersMontre,
   escapeHtml,
   fermerDetailDrawer,
   confirmerGenerationTraining,

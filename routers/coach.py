@@ -22,15 +22,11 @@ from core.repositories import (
 )
 from core.utils import date_du_jour_semaine, lundi_semaine_cible
 from services.coach_unifier import synchroniser_plan_hebdo_vers_macro
+from services.coros_seances import motif_non_envoyable
 from services.excel_service import charger_planning_excel
-from services.garmin_service import envoyer_et_planifier_workout
 from services.prompts import generer_plan_ia
 
 router = APIRouter(prefix="/api", tags=["Coach IA & Dashboard"])
-
-
-class WorkoutGarminInput(BaseModel):
-    seance: dict
 
 
 class EtatFormeInput(BaseModel):
@@ -77,10 +73,6 @@ def _generer_training_sync(etat_forme: dict | None = None) -> dict:
     return plan_obj
 
 
-def _envoyer_workout_sync(seance: dict) -> dict:
-    return envoyer_et_planifier_workout(seance)
-
-
 @router.get("/dashboard")
 def obtenir_dashboard():
     with get_connection() as conn:
@@ -115,6 +107,8 @@ def obtenir_dashboard():
                 dt_seance = datetime.strptime(date_iso_str, "%Y-%m-%d").date()
                 s["date_iso"] = date_iso_str
                 s["date_fr"] = dt_seance.strftime("%d/%m")
+                # Raison pour laquelle COROS ne peut pas recevoir la séance (sport, date passée), affichée sur sa carte
+                s["envoi_coros"] = motif_non_envoyable(s)
             contenu_enrichi = json.dumps(plan_obj, ensure_ascii=False)
         except Exception:
             pass
@@ -151,22 +145,6 @@ async def generer_training(etat_forme: EtatFormeInput | None = None):
             _generer_training_sync, etat_forme.model_dump() if etat_forme else None
         )
         return {"status": "ok", "plan": plan}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post("/envoyer-workout-garmin")
-async def envoyer_workout_garmin(payload: WorkoutGarminInput):
-    try:
-        res = await asyncio.to_thread(_envoyer_workout_sync, payload.seance)
-        return {
-            "status": "ok",
-            "workout_id": res.get("workout_id"),
-            "date_planifiee": res.get("date_planifiee"),
-            "nom_workout": res.get("nom_workout"),
-        }
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

@@ -32,17 +32,19 @@ Application web locale développée avec **FastAPI** pour piloter une préparati
 ### Montre connectée (Garmin ou COROS)
 
 * **Choix de la marque :** dans l'en-tête, « Montre et compte » (menu ⌚) ouvre la fenêtre « Montre connectée ». « Sync » et « Enrichir les séances » utilisent la montre choisie ; changer de montre ne supprime rien, les séances déjà importées restent dans l'historique.
-* **Garmin :** connexion depuis la fenêtre ⌚ avec l'e-mail et le mot de passe du compte Garmin Connect, puis le code de validation si Garmin en envoie un (e-mail ou SMS). Le mot de passe n'est jamais enregistré : seuls les jetons de session restent sur le PC, dans `.garmin_tokens/` (ignoré par Git). « Reconnecter » sert quand la session a expiré. Garmin est aujourd'hui la seule montre vers laquelle les séances du plan peuvent être envoyées.
+* **Garmin :** connexion depuis la fenêtre ⌚ avec l'e-mail et le mot de passe du compte Garmin Connect, puis le code de validation si Garmin en envoie un (e-mail ou SMS). Le mot de passe n'est jamais enregistré : seuls les jetons de session restent sur le PC, dans `.garmin_tokens/` (ignoré par Git). « Reconnecter » sert quand la session a expiré.
 * **COROS :** connexion par le serveur officiel de COROS. « Connecter mon compte COROS » ouvre la page COROS dans un nouvel onglet : l'athlète s'y connecte et autorise l'accès, l'application ne voit jamais son mot de passe. Les jetons restent sur le PC dans `.coros_tokens/` (ignoré par Git) ; la connexion dure 180 jours et se prolonge à chaque synchro.
 * **Données COROS :** séances détaillées lues dans leur fichier FIT (courbe, tours, zones cardiaques, puissance, SWOLF), HRV de nuit, FC de repos, score de sommeil et état de récupération (affiché à la place du Training Readiness). COROS limite les fichiers FIT à **50 par 24 h** : au-delà, les séances arrivent en résumé (durée, distance, FC, charge) avec un badge « résumé », et « Enrichir les séances » (menu ⌚) les complète plus tard (10 par clic, les plus récentes d'abord).
-* **Diagnostic :** COROS répond surtout en texte libre. Si une donnée manque après une synchro, le bouton « Diagnostic » de la fenêtre enregistre les réponses brutes de COROS dans `data/diagnostic_coros.json` (sans mot de passe ni jeton) pour adapter la lecture.
+* **Envoi des séances :** « Envoyer Garmin » ou « Envoyer COROS », sur chaque séance du plan, la place dans le calendrier de la montre choisie ; la montre la récupère à sa prochaine synchronisation (pour COROS, avec l'app COROS). Échauffement, séries, récupérations et retour au calme gardent leurs cibles de FC, d'allure ou de puissance ; une étape sans durée ni distance se termine au bouton tour.
+* **Particularités COROS :** COROS ne reçoit que la course à pied, le vélo et le trail, d'aujourd'hui à J+90 ; pour les autres séances (natation, renforcement, enchaînement, date passée), la carte l'indique à la place du bouton. L'allure n'est pas une cible possible à vélo. Une série de plus de 20 répétitions est découpée en blocs successifs, et un trail qui comporte des étapes en durée part en course à pied (à lancer en mode Trail Run sur la montre). Les consignes de la séance et de ses étapes vont dans sa description (1 000 caractères au plus). Renvoyer une séance la met à jour au lieu de la doubler, tant qu'elle n'est pas réalisée : `.coros_tokens/seances_envoyees.json` garde la trace des envois. COROS ne laisse pas une application supprimer ni déplacer une séance : si un nouveau plan change la date d'une séance déjà envoyée, supprime l'ancienne dans l'app COROS.
+* **Diagnostic :** COROS répond surtout en texte libre. Si une donnée manque après une synchro, le bouton « Diagnostic » de la fenêtre enregistre les réponses brutes de COROS (dont le calendrier des 7 prochains jours) dans `data/diagnostic_coros.json`, sans mot de passe ni jeton, pour adapter la lecture.
 
 ### FC de repos et zone 2
 
 * **FC de repos :** Garmin la calcule comme la plus basse moyenne sur 30 min de la journée. Si la montre n'est pas portée la nuit, elle est relevée en journée et surestimée. Toutes les valeurs plausibles (30 à 120 BPM) sont conservées ; la **FC de repos de référence** est la médiane des nuits mesurées (jours avec HRV ou score de sommeil) des 30 derniers jours, ou à défaut le quartile bas des relevés. Elle est affichée sur le tableau de bord et transmise au coach.
 * **FC max :** 2e plus haute FC max de séance (course et vélo, 12 derniers mois), chaque valeur étant vérifiée sur la courbe cardiaque pour écarter les pics isolés.
 * **Plafond Z2 automatique :** méthode de Karvonen, FC repos + 68 % de (FC max − FC repos), borné entre 125 et 175 BPM. Le temps « Z2 et en dessous » / « au-dessus » de chaque séance totalise toujours sa durée.
-* **Nom des séances envoyées à Garmin :** préfixé par l'objectif du profil actif (ex. Ironman en 2027 → `IM27`, 70.3 en 2028 → `70.3 2028`).
+* **Nom des séances envoyées à la montre (Garmin ou COROS) :** préfixé par l'objectif du profil actif (ex. Ironman en 2027 → `IM27`, 70.3 en 2028 → `70.3 2028`).
 
 ### Semaine planifiée
 
@@ -123,6 +125,7 @@ ironman_app/
 │   ├── excel_service.py        # Import / export des plannings Excel
 │   ├── garmin_service.py       # Garmin Connect : activités, récupération, envoi des séances
 │   ├── coros_service.py        # COROS : connexion officielle, activités, récupération, diagnostic
+│   ├── coros_seances.py        # COROS : envoi des séances du plan au calendrier (création ou mise à jour)
 │   ├── fit_decoder.py          # Lecture des fichiers FIT (format standard des montres)
 │   ├── activite_fit.py         # Séance de l'application construite depuis un fichier FIT
 │   └── metrics_service.py      # Zones, ACWR, découplage, efficacité aérobie

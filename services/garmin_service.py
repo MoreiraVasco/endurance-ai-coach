@@ -918,8 +918,9 @@ def _deplier_fractionne_si_resume(
     if a_deja_repetition or nb_etapes_corps > 1 or not consignes:
         return etapes_raw
 
+    # Unités les plus longues d'abord : sinon « 3 min » serait lu « 3 m » (mètres)
     match = re.search(
-        r"(\d+)\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(km|m|min|mins|minute|minutes|s|sec|secondes?|')",
+        r"(\d+)\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(km|minutes?|mins?|secondes?|sec|s|m|')",
         consignes,
         flags=re.IGNORECASE,
     )
@@ -936,7 +937,7 @@ def _deplier_fractionne_si_resume(
 
     suite_texte = consignes[match.end() : match.end() + 80]
     match_recup = re.search(
-        r"(?:r(?:écup(?:ération)?)?|repos|pause)?\s*[=:]?\s*(\d+(?:[.,]\d+)?)\s*(km|m|min|mins|minute|minutes|s|sec|secondes?|')",
+        r"(?:r(?:écup(?:ération)?)?|repos|pause)?\s*[=:]?\s*(\d+(?:[.,]\d+)?)\s*(km|minutes?|mins?|secondes?|sec|s|m|')",
         suite_texte,
         flags=re.IGNORECASE,
     )

@@ -319,13 +319,17 @@ export function renderPlanIA(rapport) {
   grid.innerHTML = state.planActuel
     .map((s, idx) => {
       const isRepos = (s.discipline || "").toLowerCase().includes("repos");
-      // Envoi vers la montre : Garmin uniquement (pas encore disponible pour COROS)
-      const btnGarmin =
-        state.montre.marque === "garmin" && !isRepos && s.etapes_garmin && s.etapes_garmin.length > 0
-          ? `<button type="button" onclick="envoyerVersGarmin(${idx}, this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
-               Envoyer Garmin
-             </button>`
-          : "";
+      // Envoi sur la montre choisie ; COROS ne reçoit que course, vélo et trail, d'aujourd'hui à J+90 :
+      // sinon, la raison (calculée par le serveur) remplace le bouton
+      const coros = state.montre.marque === "coros";
+      const envoyable = !isRepos && s.etapes_garmin && s.etapes_garmin.length > 0;
+      const actionMontre = !envoyable
+        ? ""
+        : coros && s.envoi_coros
+        ? `<span class="text-[11px] text-slate-500">${escapeHtml(s.envoi_coros)}</span>`
+        : `<button type="button" onclick="envoyerVersMontre(${idx}, this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
+               Envoyer ${coros ? "COROS" : "Garmin"}
+             </button>`;
 
       return `
         <article class="glass-card rounded-xl p-4 flex flex-col justify-between space-y-3 border border-slate-800/90">
@@ -366,7 +370,7 @@ export function renderPlanIA(rapport) {
           </div>
 
           <div class="flex items-center justify-end pt-1">
-            ${btnGarmin}
+            ${actionMontre}
           </div>
         </article>`;
     })

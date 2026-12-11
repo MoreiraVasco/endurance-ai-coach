@@ -2,7 +2,7 @@ import asyncio
 import io
 import re
 from datetime import date, datetime, timedelta
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -25,6 +25,8 @@ from core.repositories import (
     sauvegarder_activite,
     supprimer_activite,
 )
+from routers.connexions import exiger_meme_origine
+from services.coros_seances import envoyer_seance as envoyer_seance_coros
 from services.coros_service import (
     ClientCoros,
     CorosNonConnecte,
@@ -51,6 +53,7 @@ from services.garmin_service import (
     ErreurConnexionGarmin,
     collecter_telemetrie_activite,
     connecter_garmin,
+    envoyer_et_planifier_workout,
     synchroniser_etat_physiologique,
 )
 from services.fit_decoder import FitInvalide
@@ -63,6 +66,12 @@ router = APIRouter(prefix="/api", tags=["Séances, montre & Excel"])
 
 # Séances COROS complétées par clic sur « Enrichir les séances » (COROS limite les fichiers FIT à 50 par 24 h)
 LIMITE_ENRICHISSEMENT_COROS = 10
+
+
+class EnvoiSeanceMontreInput(BaseModel):
+    seance: dict
+    # Disciplines des séances placées avant elle le même jour : distingue deux séances du même sport un même jour
+    disciplines_avant: list[str] = Field(default_factory=list, max_length=20)
 
 
 class SerieMuscuInput(BaseModel):
@@ -419,6 +428,23 @@ async def enrichir_activites():
         return {"status": "ok", "marque": marque, "seances_enrichies": enrichies}
     except Exception as e:
         raise _erreur_http(e)
+
+
+@router.post("/envoyer-seance-montre", dependencies=[Depends(exiger_meme_origine)])
+async def envoyer_seance_montre(payload: EnvoiSeanceMontreInput):
+    """
+    Bouton « Envoyer » d'une séance du plan : sur Garmin Connect (séance créée puis planifiée) ou dans le
+    calendrier COROS (créée, ou mise à jour si elle y est déjà), selon la montre choisie.
+    """
+    marque = _marque_montre()
+    try:
+        if marque == "coros":
+            resultat = await asyncio.to_thread(envoyer_seance_coros, payload.seance, payload.disciplines_avant)
+        else:
+            resultat = await asyncio.to_thread(envoyer_et_planifier_workout, payload.seance)
+    except Exception as e:
+        raise _erreur_http(e)
+    return {**resultat, "status": "ok", "marque": marque}
 
 
 @router.get("/activite/{activity_id}")

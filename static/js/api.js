@@ -100,13 +100,14 @@ export async function apiPostAction(url, corps = null) {
   return parseJsonResponse(res, "Erreur exécution action");
 }
 
-export async function apiEnvoyerWorkoutGarmin(seance) {
-  const res = await fetch("/api/envoyer-workout-garmin", {
+// Envoi d'une séance du plan sur la montre choisie (Garmin ou COROS)
+export async function apiEnvoyerSeanceMontre(seance, disciplinesAvant = []) {
+  const res = await fetch("/api/envoyer-seance-montre", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ seance })
+    body: JSON.stringify({ seance, disciplines_avant: disciplinesAvant })
   });
-  return parseJsonResponse(res, "Erreur envoi Garmin");
+  return parseJsonResponse(res, "Erreur envoi vers la montre");
 }
 
 // Montre connectée (Garmin ou COROS)
