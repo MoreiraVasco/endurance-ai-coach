@@ -11,7 +11,7 @@ from core.repositories import activer_profil_entrainement
 from core.utils import lundi_semaine_cible
 from services.excel_macro_exporter import build_macro_plan_xlsx
 from services.excel_service import importer_fichier_excel
-from services.gemini_macro_planner import generate_macro_plan_with_gemini
+from services.gemini_macro_planner import effacer_generation_en_cours, generate_macro_plan_with_gemini
 from services.telemetry_aggregator import build_28d_context
 
 router = APIRouter(prefix="/api/macro-plan", tags=["Macro Planning IA"])
@@ -70,6 +70,10 @@ def _generer_macro_plan_sync(weeks: int, profile_id: int | None) -> tuple[bytes,
             activer_profil_entrainement(conn, int(profil_actif["id"]))
 
     resume_planning = importer_fichier_excel(xlsx_bytes, filename)
+    # Plan complet importé : la génération n'a plus rien à reprendre
+    effacer_generation_en_cours()
+    if macro_plan.semaines_reprises and isinstance(resume_planning, dict):
+        resume_planning["semaines_reprises"] = macro_plan.semaines_reprises
     return xlsx_bytes, filename, resume_planning
 
 
@@ -79,7 +83,7 @@ async def export_macro_planning_excel(
     profile_id: int | None = Query(default=None),
 ) -> StreamingResponse:
     try:
-        xlsx_bytes, filename, _ = await asyncio.to_thread(
+        xlsx_bytes, filename, resume = await asyncio.to_thread(
             _generer_macro_plan_sync, weeks, profile_id
         )
     except ValueError as exc:
@@ -92,8 +96,13 @@ async def export_macro_planning_excel(
             detail=f"Échec de la génération Gemini du macro-planning : {exc}",
         ) from exc
 
+    entetes = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    # Semaines reprises d'une génération interrompue, signalées par l'interface
+    reprises = resume.get("semaines_reprises") if isinstance(resume, dict) else None
+    if reprises:
+        entetes["X-Macro-Semaines-Reprises"] = str(int(reprises))
     return StreamingResponse(
         iter([xlsx_bytes]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers=entetes,
     )

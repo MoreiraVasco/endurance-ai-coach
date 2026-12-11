@@ -1100,14 +1100,15 @@ def importer_fichier_excel(contenu_bytes: bytes, nom_fichier: str) -> dict:
                 INSERT INTO planning_macro_hebdo (
                     semaine_code, date_debut, date_fin, phase, est_assimilation,
                     volume_total_min, min_natation, min_velo, min_cap, min_muscu,
-                    nb_seances, focus_nutrition
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    nb_seances, focus_nutrition, volume_endurance_initial_min
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     h["semaine_code"], h["date_debut"], h["date_fin"], h["phase"],
                     h["est_assimilation"], h["volume_total_min"], h["min_natation"],
                     h["min_velo"], h["min_cap"], h["min_muscu"], h["nb_seances"],
                     h["focus_nutrition"],
+                    max(0, int(h["volume_total_min"] or 0) - int(h["min_muscu"] or 0)),
                 ),
             )
 

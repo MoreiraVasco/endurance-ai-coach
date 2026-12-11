@@ -72,6 +72,39 @@ _LOCK_GEMINI = threading.Lock()
 _DERNIER_APPEL_TS = 0.0
 INTERVALLE_MIN_RPM_SEC = 15.0
 
+MODELE_GEMINI_PAR_DEFAUT = "gemini-2.5-flash"
+# Modèle dédié à chaque coach (facultatif, dans le .env) ; sans lui : GEMINI_MODEL
+VARIABLES_MODELE_GEMINI = {"macro": "GEMINI_MODEL_MACRO", "hebdo": "GEMINI_MODEL_HEBDO"}
+
+# Une relance automatique pour ces erreurs, après une attente (le délai suggéré par Google prime, plafonné). Une
+# saturation de Google (503 « high demand ») dure souvent plus de quelques secondes et chaque essai peut compter dans
+# le quota journalier de l'offre gratuite : l'unique relance attend donc une minute.
+DELAI_RELANCE_SERVEUR_SEC = 60.0
+DELAI_RELANCE_QUOTA_MINUTE_SEC = 30.0
+DELAI_RELANCE_MAX_SEC = 60.0
+NATURES_RELANCABLES = {"serveur", "quota_minute", "reponse"}
+# Erreurs pour lesquelles un modèle dédié qui reste indisponible cède la place à GEMINI_MODEL
+NATURES_BASCULE = {"serveur", "quota_minute", "quota_jour", "reponse", "modele"}
+LIBELLES_NATURE_ERREUR = {
+    "serveur": "erreur temporaire de Google ou du réseau",
+    "quota_minute": "limite de requêtes par minute atteinte",
+    "quota_jour": "quota journalier atteint",
+    "reponse": "réponse vide ou JSON invalide",
+    "schema": "schéma de réponse refusé",
+    "modele": "modèle introuvable ou non autorisé",
+    "autre": "erreur",
+}
+_NOMS_ERREURS_RESEAU = {"ConnectError", "ConnectTimeout", "ReadTimeout", "ReadError", "RemoteProtocolError", "Timeout"}
+
+
+class ReponseGeminiInvalide(ValueError):
+    """Réponse Gemini vide, tronquée ou qui n'est pas un objet JSON valide."""
+
+
+def _pause(secondes: float) -> None:
+    if secondes > 0:
+        time.sleep(secondes)
+
 
 def _attendre_fenetre_rpm() -> None:
     global _DERNIER_APPEL_TS
@@ -79,7 +112,7 @@ def _attendre_fenetre_rpm() -> None:
     if _DERNIER_APPEL_TS > 0 and ecoule < INTERVALLE_MIN_RPM_SEC:
         attente = round(INTERVALLE_MIN_RPM_SEC - ecoule, 1)
         print(f"[Régulation RPM] Pause de {attente}s avant appel Gemini...", flush=True)
-        time.sleep(attente)
+        _pause(attente)
     _DERNIER_APPEL_TS = time.monotonic()
 
 
@@ -101,12 +134,139 @@ def extraire_bloc_json(texte_brut: str) -> dict[str, Any]:
     return data
 
 
+def _parametre_config(nom: str) -> str:
+    return str(getattr(config, nom, None) or os.getenv(nom) or "").strip()
+
+
+def modele_gemini(usage: str | None = None) -> str:
+    """
+    Modèle Gemini d'un usage : 'macro' -> GEMINI_MODEL_MACRO, 'hebdo' -> GEMINI_MODEL_HEBDO s'il est renseigné ;
+    sinon (et sans usage) GEMINI_MODEL, sinon le modèle par défaut.
+    """
+    dedie = _parametre_config(VARIABLES_MODELE_GEMINI[usage]) if usage in VARIABLES_MODELE_GEMINI else ""
+    return dedie or _parametre_config("GEMINI_MODEL") or MODELE_GEMINI_PAR_DEFAUT
+
+
+def _texte_erreur(exc: Exception) -> str:
+    """Texte court d'une erreur (message de l'API Google s'il existe), pour les journaux."""
+    return str(getattr(exc, "message", None) or exc)[:300]
+
+
+def _nature_erreur_gemini(exc: Exception) -> str:
+    """Nature d'une erreur d'appel Gemini (clés de LIBELLES_NATURE_ERREUR), d'après son code HTTP ou son texte."""
+    if isinstance(exc, ReponseGeminiInvalide):
+        return "reponse"
+    texte = str(exc)
+    code = getattr(exc, "code", None)
+    if "PerDay" in texte:
+        return "quota_jour"
+    if code == 429 or "RESOURCE_EXHAUSTED" in texte:
+        return "quota_minute"
+    if (
+        code in (500, 502, 503, 504)
+        or "UNAVAILABLE" in texte
+        or re.search(r"\b503\b", texte)
+        or isinstance(exc, (ConnectionError, TimeoutError))
+        or type(exc).__name__ in _NOMS_ERREURS_RESEAU
+    ):
+        return "serveur"
+    if code in (400, None) and re.search(r"(?i)schema", texte):
+        return "schema"
+    # 403/404 : modèle inconnu ou refusé ; FAILED_PRECONDITION : modèle non ouvert à ce niveau de compte
+    # (ex. modèle payant appelé avec une clé gratuite) -> le modèle de secours peut prendre le relais
+    if (code in (403, 404) and "API_KEY" not in texte) or "FAILED_PRECONDITION" in texte:
+        return "modele"
+    return "autre"
+
+
+def _delai_relance(nature: str, exc: Exception) -> float:
+    """Attente avant la relance : délai suggéré par Google s'il figure dans l'erreur (plafonné), sinon selon la nature."""
+    if nature == "reponse":
+        return 0.0
+    suggere = re.search(r"(?i)retry(?:delay| in)\W{0,6}(\d+(?:\.\d+)?)\s*s", str(exc))
+    if suggere:
+        return min(DELAI_RELANCE_MAX_SEC, float(suggere.group(1)) + 1.0)
+    return DELAI_RELANCE_QUOTA_MINUTE_SEC if nature == "quota_minute" else DELAI_RELANCE_SERVEUR_SEC
+
+
+def _precision_fin_reponse(response: Any) -> str:
+    """Pourquoi Gemini a arrêté sa réponse, quand ce n'est pas une fin normale (tronquée, bloquée...)."""
+    try:
+        raison = response.candidates[0].finish_reason
+    except (AttributeError, IndexError, TypeError):
+        blocage = getattr(getattr(response, "prompt_feedback", None), "block_reason", None)
+        return f" (bloquée : {getattr(blocage, 'name', blocage)})" if blocage else ""
+    nom = str(getattr(raison, "name", raison) or "")
+    if nom == "MAX_TOKENS":
+        return " (réponse tronquée : limite de longueur atteinte)"
+    return f" (fin : {nom})" if nom and nom != "STOP" else ""
+
+
+def _generer_json_une_fois(
+    client: Any, modele: str, prompt: str, temperature: float, schema: types.Schema | None
+) -> dict[str, Any]:
+    """Un appel Gemini en mode JSON, avec la structure `schema` imposée s'il est fourni."""
+    reglages: dict[str, Any] = {"response_mime_type": "application/json", "temperature": temperature}
+    if schema is not None:
+        reglages["response_schema"] = schema
+    response = client.models.generate_content(
+        model=modele, contents=prompt, config=types.GenerateContentConfig(**reglages)
+    )
+    texte = (response.text or "").strip()
+    if not texte:
+        raise ReponseGeminiInvalide(f"réponse vide{_precision_fin_reponse(response)}")
+    try:
+        return extraire_bloc_json(texte)
+    except ValueError as exc:
+        raise ReponseGeminiInvalide(f"JSON invalide{_precision_fin_reponse(response)} : {exc}") from exc
+
+
+def _erreur_gemini_finale(nature: str, modele: str, exc: Exception | None) -> RuntimeError:
+    """Message affiché dans l'application quand la relance (et le modèle de secours) n'ont pas suffi."""
+    detail = _texte_erreur(exc) if exc is not None else ""
+    messages = {
+        "quota_jour": (
+            f"Quota journalier (RPD) Gemini atteint pour '{modele}'. Réessaie après sa réinitialisation, à minuit "
+            "heure du Pacifique (9 h à Paris)."
+        ),
+        "quota_minute": (
+            f"Limite de requêtes par minute de Gemini atteinte pour '{modele}', même après une relance automatique. "
+            "Réessaie dans une minute."
+        ),
+        "serveur": (
+            f"Modèle '{modele}' temporairement saturé ou injoignable côté Google, même après une relance "
+            "automatique. Réessaie dans quelques minutes."
+        ),
+        "reponse": (
+            f"Réponse de Gemini inexploitable avec '{modele}' ({detail}), même après une relance automatique. "
+            "Relance la génération."
+        ),
+        "modele": (
+            f"Modèle '{modele}' introuvable ou non autorisé pour ta clé API ({detail}) : vérifie GEMINI_MODEL, "
+            "GEMINI_MODEL_MACRO et GEMINI_MODEL_HEBDO dans le .env."
+        ),
+    }
+    return RuntimeError(messages.get(nature) or f"Échec génération Gemini ({modele}) : {exc}")
+
+
 def appeler_gemini_json(
     prompt: str,
     etiquette: str = "Coach IA",
     temperature: float = 0.2,
+    schema: types.Schema | None = None,
+    usage: str | None = None,
 ) -> dict[str, Any]:
-    """Point d'entrée unique et régulé vers Gemini pour le Macro-Planner et le Coach Hebdomadaire."""
+    """
+    Point d'entrée unique et régulé vers Gemini pour le Macro-Planner et le Coach Hebdomadaire.
+
+    - `schema` : structure imposée à la réponse (sortie structurée). Si l'API refuse le schéma, l'appel est
+      refait sans lui ; la réponse reste de toute façon nettoyée par les garde-fous.
+    - Une relance automatique après une erreur temporaire de Google ou du réseau (500, 502, 503, 504), une
+      limite de requêtes par minute (429) ou une réponse vide / JSON invalide. Pas de relance sur un quota
+      journalier épuisé.
+    - `usage` ('macro' ou 'hebdo') choisit le modèle (`modele_gemini`). Si ce modèle dédié reste indisponible
+      (quota, saturation, réponse inexploitable, modèle introuvable), l'appel bascule sur GEMINI_MODEL.
+    """
     cle_api = (
         getattr(config, "GEMINI_API_KEY", None)
         or getattr(config, "GOOGLE_API_KEY", None)
@@ -117,59 +277,95 @@ def appeler_gemini_json(
     if not cle_api:
         raise RuntimeError("Clé GEMINI_API_KEY manquante dans .env / config.py.")
 
-    modele = (
-        getattr(config, "GEMINI_MODEL", None)
-        or os.getenv("GEMINI_MODEL")
-        or "gemini-2.5-flash"
-    ).strip()
-
+    modeles = list(dict.fromkeys((modele_gemini(usage), modele_gemini())))
+    vertex = False
     with _LOCK_GEMINI:
-        _attendre_fenetre_rpm()
-        client = genai.Client(api_key=cle_api, vertexai=False)
-        debut = time.time()
-        print(
-            f"[{datetime.now().strftime('%H:%M:%S')}] Appel Gemini ({etiquette}) • modèle='{modele}'...",
-            flush=True,
-        )
-        try:
-            response = client.models.generate_content(
-                model=modele,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=temperature,
-                ),
-            )
-            if not response.text:
-                raise RuntimeError("Réponse vide reçue de Gemini.")
-            resultat = extraire_bloc_json(response.text)
-            print(
-                f"[{datetime.now().strftime('%H:%M:%S')}] Succès ({etiquette}) en {round(time.time() - debut, 1)} s.",
-                flush=True,
-            )
-            return resultat
-        except Exception as exc:
-            err_str = str(exc)
-            if "API_KEY_INVALID" in err_str and cle_api.startswith("AQ."):
-                client_v = genai.Client(api_key=cle_api, vertexai=True)
-                response = client_v.models.generate_content(
-                    model=modele,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=temperature,
-                    ),
+        for rang, modele in enumerate(modeles):
+            schema_actif = schema
+            relance_faite = False
+            nature: str = "autre"
+            derniere: Exception | None = None
+            while True:
+                _attendre_fenetre_rpm()
+                client = genai.Client(api_key=cle_api, vertexai=vertex)
+                mentions = (
+                    (" • sans schéma" if schema is not None and schema_actif is None else "")
+                    + (" • relance" if relance_faite else "")
+                    + (" • Vertex AI" if vertex else "")
                 )
-                return extraire_bloc_json(response.text or "")
-            if "PerDay" in err_str or "GenerateRequestsPerDay" in err_str:
-                raise RuntimeError(
-                    f"Quota journalier (RPD) Gemini atteint pour '{modele}'. Réessaie après réinitialisation."
-                ) from exc
-            if "503" in err_str or "UNAVAILABLE" in err_str:
-                raise RuntimeError(
-                    f"Modèle '{modele}' temporairement saturé côté Google (503). Réessaie dans quelques minutes."
-                ) from exc
-            raise RuntimeError(f"Échec génération Gemini ({modele}) : {exc}") from exc
+                print(
+                    f"[{datetime.now().strftime('%H:%M:%S')}] Appel Gemini ({etiquette}) • modèle='{modele}'{mentions}...",
+                    flush=True,
+                )
+                debut = time.time()
+                try:
+                    resultat = _generer_json_une_fois(client, modele, prompt, temperature, schema_actif)
+                except Exception as exc:  # classée ci-dessous : relance, essai sans schéma, bascule ou erreur finale
+                    nature, derniere = _nature_erreur_gemini(exc), exc
+                    if not vertex and "API_KEY_INVALID" in str(exc) and cle_api.startswith("AQ."):
+                        vertex = True  # clé Vertex AI : même essai, côté Vertex
+                        continue
+                    if nature == "schema" and schema_actif is not None:
+                        print(f"[{etiquette}] Schéma de réponse refusé ({_texte_erreur(exc)}) : nouvel essai sans schéma.", flush=True)
+                        schema_actif = None
+                        continue
+                    if nature in NATURES_RELANCABLES and not relance_faite:
+                        relance_faite = True
+                        delai = _delai_relance(nature, exc)
+                        libelle = LIBELLES_NATURE_ERREUR[nature]
+                        print(
+                            f"[{etiquette}] {libelle[0].upper()}{libelle[1:]} ({_texte_erreur(exc)}) : "
+                            f"relance automatique{f' dans {round(delai)} s' if delai else ''}.",
+                            flush=True,
+                        )
+                        _pause(delai)
+                        continue
+                    break
+                print(
+                    f"[{datetime.now().strftime('%H:%M:%S')}] Succès ({etiquette}) en {round(time.time() - debut, 1)} s.",
+                    flush=True,
+                )
+                return resultat
+            if nature in NATURES_BASCULE and rang + 1 < len(modeles):
+                print(
+                    f"[{etiquette}] Modèle '{modele}' indisponible ({LIBELLES_NATURE_ERREUR[nature]}) : "
+                    f"bascule sur '{modeles[rang + 1]}'.",
+                    flush=True,
+                )
+                continue
+            raise _erreur_gemini_finale(nature, modele, derniere) from derniere
+    raise RuntimeError("Aucun modèle Gemini configuré.")  # inatteignable : `modeles` n'est jamais vide
+
+
+# ---------------------------------------------------------------- schémas de réponse (sortie structurée Gemini)
+def schema_texte(description: str | None = None, enum: list[str] | None = None, nullable: bool = False) -> types.Schema:
+    return types.Schema(type=types.Type.STRING, description=description, enum=enum, nullable=nullable or None)
+
+
+def schema_entier(description: str | None = None, nullable: bool = False) -> types.Schema:
+    return types.Schema(type=types.Type.INTEGER, description=description, nullable=nullable or None)
+
+
+def schema_nombre(description: str | None = None, nullable: bool = False) -> types.Schema:
+    return types.Schema(type=types.Type.NUMBER, description=description, nullable=nullable or None)
+
+
+def schema_booleen(description: str | None = None) -> types.Schema:
+    return types.Schema(type=types.Type.BOOLEAN, description=description)
+
+
+def schema_liste(items: types.Schema, min_items: int | None = None, max_items: int | None = None) -> types.Schema:
+    return types.Schema(type=types.Type.ARRAY, items=items, min_items=min_items, max_items=max_items)
+
+
+def schema_objet(proprietes: dict[str, types.Schema], facultatifs: tuple[str, ...] = ()) -> types.Schema:
+    """Objet dont les champs sont produits dans l'ordre donné, tous obligatoires sauf `facultatifs`."""
+    return types.Schema(
+        type=types.Type.OBJECT,
+        properties=proprietes,
+        property_ordering=list(proprietes),
+        required=[k for k in proprietes if k not in facultatifs],
+    )
 
 
 _sans_accents = sans_accents  # alias conservé pour compatibilité (canoniser_discipline vit dans core.utils)
@@ -283,6 +479,39 @@ _RE_SEANCE_INTENSE = re.compile(
     r"\bz(?:one)?\s?[3-5]\b|seuil|vma|fraction|interval|tempo|\bpma\b|sprint|allure (?:specifique|objectif|course)"
     r"|\d+\s*[x×]\s*\d"
 )
+
+# --------------------------------------------------------------------------- contrôles de charge de la semaine
+# Séance « dure » (nombre de séances intenses, jours consécutifs, veille de sortie longue) : lue dans l'intensité et
+# la cible seulement. Les consignes ne comptent pas : une série « 10x100 m aérobie » ou un « sans seuil » y
+# tromperaient la détection. Le tempo (Z3) et l'allure Ironman ne sont pas des séances dures. Seuls le vélo et la
+# course à pied (enchaînements et courses compris) comptent dans les contrôles : la natation intense, peu
+# traumatisante, n'est regardée que par la règle cochée « natation et course à pied intenses le même jour ».
+_RE_SEANCE_DURE = re.compile(
+    r"\bz(?:one)?\s?[45]\b|seuil|vma|vo2|\bpma\b|fractionn|sprint|lactique|anaerobi|sweet spot|haute intensite"
+    r"|allure (?:5|10)\s?k"
+)
+# Fragments niés retirés avant la détection : « sans seuil », « pas de VMA », « jamais en Z4 », « sous le seuil »...
+_RE_NEGATION_INTENSITE = re.compile(
+    r"\b(?:sans|pas de|aucune?|jamais|eviter|interdit\w*|sous(?: le)?|en dessous du|inferieure? au)\b[^,;:|/()+.]*"
+)
+TOLERANCE_VOLUME_SEMAINE = 0.10  # volume d'endurance toléré jusqu'à +10 % au-dessus du volume prévu
+ECART_SIGNALEMENT_VOLUME_BAS = 0.10  # programme signalé s'il est à plus de 10 % sous le volume prévu
+DUREE_MIN_SEANCE_RACCOURCIE = 30  # une séance raccourcie ne descend jamais sous 30 min...
+PART_MAX_RACCOURCIE = 0.25  # ... ni ne perd plus du quart de sa durée
+# Macro-planning avec structure de saison : semaine complétée si elle est à plus de 5 % sous son volume visé, en
+# allongeant ses séances faciles d'endurance d'un quart au plus chacune
+ECART_ALLONGEMENT_VOLUME_BAS = 0.05
+PART_MAX_ALLONGEE = 0.25
+PART_MAX_ALLONGEE_COURSE = 0.15  # course à pied : 15 % au plus (impacts)
+DISCIPLINES_VOLUME_ENDURANCE = {"natation", "velo", "course", "brick", "competition"}
+# Séances intenses de vélo / course par semaine : 2 dans les phases légères (base, reprise, récupération, assimilation,
+# affûtage, semaine de course), 3 dans toutes les autres (développement, seuil, endurance, spécifique, pic...)
+MAX_SEANCES_DURES = {"legere": 2, "construction": 3}
+_RE_PHASE_LEGERE = re.compile(
+    r"\bbase\b|foncier|preparation generale|reprise|recup|assimilation|decharge|allege|transition|affutage|taper"
+    r"|semaine (?:de )?course|race week"
+)
+DUREE_SORTIE_LONGUE_MIN = {"velo": 150, "brick": 150, "course": 75}
 
 
 def libelle_objectif_intermediaire(objectif: dict[str, Any]) -> str:
@@ -566,6 +795,333 @@ def _encadrer_veille_lendemain(
     return resultat
 
 
+def _est_seance_course(s: dict[str, Any]) -> bool:
+    """Course du jour J (objectif intermédiaire ou compétition principale) : jamais adoucie ni raccourcie."""
+    discipline = s.get("discipline")
+    return discipline in DISCIPLINE_SEANCE_OBJECTIF.values() or canoniser_discipline(discipline) == "competition"
+
+
+def _seance_dure(s: dict[str, Any]) -> bool:
+    """Séance intense (seuil, VMA, Z4-Z5...) d'après son intensité et sa cible ; une course compte comme intense."""
+    if _est_seance_course(s):
+        return True
+    if canoniser_discipline(s.get("discipline")) == "renfo":
+        return False
+    texte = sans_accents(f"{s.get('intensite') or ''} | {s.get('cible_cardio_allure') or ''}")
+    return bool(_RE_SEANCE_DURE.search(_RE_NEGATION_INTENSITE.sub(" ", texte)))
+
+
+def _raccourcir_seance(s: dict[str, Any], duree: int) -> None:
+    """Ramène une séance normalisée à `duree` minutes (plus courte ou plus longue) : distance, volume affiché et
+    étapes Garmin suivent."""
+    ratio = duree / int(s["duree_min"])
+    canon = canoniser_discipline(s["discipline"])
+    s["duree_min"] = duree
+    km = float(s.get("distance_km") or 0.0) * ratio
+    if km > 0 and canon == "natation":
+        metres = int(round(km * 10.0)) * 100
+        s["distance_km"] = round(metres / 1000.0, 2)
+        s["distance_cible"] = f"{metres:,}".replace(",", " ") + " m"
+        s["volume"] = f"{s['distance_cible']} (~{duree} min)"
+    elif km > 0 and canon in ("velo", "course", "brick"):
+        s["distance_km"] = round(km, 1)
+        s["distance_cible"] = f"{s['distance_km']:g} km"
+        s["volume"] = (
+            f"{s['distance_km']:g} km ({_formater_duree_humaine(duree)})"
+            if canon == "course"
+            else f"{_formater_duree_humaine(duree)} • {s['distance_cible']}"
+        )
+    else:
+        s["distance_km"] = round(km, 2)
+        s["volume"] = _formater_duree_humaine(duree)
+    s["etapes_garmin"] = _mettre_a_l_echelle_etapes(s.get("etapes_garmin") or [], ratio)
+
+
+def _rendre_seance_facile(s: dict[str, Any], etiquette: str, cible: str) -> None:
+    """Séance intense ramenée en endurance facile, même durée : intensité, cible, consignes et étapes Garmin remplacées."""
+    natation = canoniser_discipline(s["discipline"]) == "natation"
+    consigne = (
+        "Nage continue facile en endurance, avec éducatifs techniques, sans série rapide."
+        if natation
+        else "Endurance continue facile en Z2, sans bloc intense."
+    )
+    s["intensite"] = "Facile — endurance Z2"
+    s["cible_cardio_allure"] = cible
+    s["consignes"] = f"[{etiquette}] {consigne}"
+    etape = {"type_etape": "corps", "description": consigne, "cible_type": "aucune",
+             "distance_m": None, "duree_sec": int(s["duree_min"]) * 60}
+    if natation and float(s.get("distance_km") or 0.0) > 0:
+        etape.update(distance_m=int(round(float(s["distance_km"]) * 10.0)) * 100, duree_sec=None)
+    s["etapes_garmin"] = [etape]
+
+
+def _duree_max_allongee(s: dict[str, Any], enveloppe: dict[str, Any]) -> int:
+    """
+    Durée maximale d'une séance allongée : un quart de plus au plus (15 % pour la course à pied), sans dépasser les
+    plafonds de sortie longue du profil qui ne sont pas en IA auto (`enveloppe["plafond_velo_min"]`,
+    `enveloppe["plafond_course_km"]`).
+    """
+    duree = int(s["duree_min"] or 0)
+    canon = canoniser_discipline(s["discipline"])
+    maxi = int(duree * (1 + (PART_MAX_ALLONGEE_COURSE if canon == "course" else PART_MAX_ALLONGEE)))
+    plafond_velo = int(enveloppe.get("plafond_velo_min") or 0)
+    if canon in ("velo", "brick") and plafond_velo > 0:
+        maxi = min(maxi, max(duree, plafond_velo))
+    plafond_km = float(enveloppe.get("plafond_course_km") or 0.0)
+    km = float(s.get("distance_km") or 0.0)
+    if canon == "course" and plafond_km > 0 and km > 0:
+        maxi = min(maxi, max(duree, int(duree * plafond_km / km)))
+    return maxi
+
+
+def _allonger_seances(candidates: list[dict[str, Any]], a_ajouter: int, enveloppe: dict[str, Any]) -> list[str]:
+    """
+    Ajoute environ `a_ajouter` minutes aux séances `candidates` (séances faciles d'endurance, la plus longue d'abord),
+    au prorata de leur durée puis par tranches de 5 min, chacune dans sa durée maximale (_duree_max_allongee).
+    Séances modifiées sur place (distance, volume affiché et étapes Garmin suivent) ; renvoie les allongements.
+    """
+    ajouts = {id(s): 0 for s in candidates}
+
+    def marge(s: dict[str, Any]) -> int:
+        return (_duree_max_allongee(s, enveloppe) - int(s["duree_min"]) - ajouts[id(s)]) // 5 * 5
+
+    reste = a_ajouter
+    ouvertes = [s for s in candidates if marge(s) >= 5]
+    base = sum(int(s["duree_min"]) for s in ouvertes)
+    if base > 0:
+        for s in ouvertes:
+            ajout = min(marge(s), int(a_ajouter * int(s["duree_min"]) / base) // 5 * 5)
+            ajouts[id(s)] += ajout
+            reste -= ajout
+    progres = True
+    while reste >= 5 and progres:
+        progres = False
+        for s in candidates:
+            if reste >= 5 and marge(s) >= 5:
+                ajouts[id(s)] += 5
+                reste -= 5
+                progres = True
+    allongees = []
+    for s in candidates:
+        ajout = ajouts[id(s)]
+        if ajout <= 0:
+            continue
+        duree = int(s["duree_min"])
+        avant, apres = _formater_duree_humaine(duree), _formater_duree_humaine(duree + ajout)
+        _raccourcir_seance(s, duree + ajout)
+        s["consignes"] = (
+            f"[Volume de la semaine] Séance allongée de {avant} à {apres} pour atteindre le volume prévu. "
+            f"{s.get('consignes') or ''}"
+        ).strip()
+        allongees.append(f"{s['jour']} — {s['discipline']} de {avant} à {apres}")
+    return allongees
+
+
+def _sorties_longues(seances: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Plus longue séance de vélo (enchaînement compris) et de course à pied, si elle atteint le seuil de sortie longue."""
+    longues: dict[str, dict[str, Any]] = {}
+    for s in seances:
+        canon = canoniser_discipline(s["discipline"])
+        if canon not in DUREE_SORTIE_LONGUE_MIN or _est_seance_course(s):
+            continue
+        duree = int(s["duree_min"] or 0)
+        cle = "course" if canon == "course" else "velo"
+        if duree >= DUREE_SORTIE_LONGUE_MIN[canon] and (cle not in longues or duree > int(longues[cle]["duree_min"])):
+            longues[cle] = s
+    return longues
+
+
+def _controler_charge_semaine(
+    seances: list[dict[str, Any]],
+    enveloppe: dict[str, Any],
+    regles: set[str],
+    jours_proteges: set[str],
+    jours_bloques: set[str],
+    fixes: dict[str, list[str]],
+    cibles_faciles: dict[str, str],
+    notes: list[str],
+) -> None:
+    """
+    Contrôles de charge de la semaine (séances modifiées sur place, chaque correction notée). Séances intenses
+    suivies : vélo et course à pied, enchaînements et courses compris ; la natation intense ne compte que pour la
+    règle « natation et course à pied intenses le même jour » :
+    - règles d'agencement cochées dans le profil : natation et course à pied intenses le même jour (natation adoucie),
+      sorties longues vélo et course le même jour du week-end (l'une passe sur l'autre jour), séance intense la veille
+      d'une sortie longue (adoucie) ;
+    - jamais deux jours intenses de suite (le second est adouci, sauf jour de course : la veille l'est), au plus
+      2 séances intenses par semaine dans les phases légères (base, reprise, assimilation, affûtage...), 3 dans les
+      autres : les dernières de la semaine sont adoucies ;
+    - volume d'endurance (natation, vélo, course, courses comprises, déjà réalisé compris) au plus 10 % au-dessus
+      de `enveloppe["volume_min"]` : les séances d'endurance les plus longues sont raccourcies (jamais une course,
+      une séance intense ou une séance de `jours_proteges`, d'un quart au plus et jamais sous 30 min) ; plus de 5 %
+      en dessous avec `enveloppe["allonger_sous"]` (macro-planning et sa structure de saison), les séances faciles
+      d'endurance sont allongées d'un quart au plus (15 % en course à pied), plafonds de sortie longue du profil
+      respectés (mêmes exclusions) ;
+      sinon, nettement en dessous, simple signalement si `enveloppe["signaler_sous"]`.
+    Une séance adoucie garde sa durée. `jours_proteges` : veille / lendemain d'objectif (déjà faciles) et jours
+    reconstruits autour de la compétition principale ; `jours_bloques` : jours où aucune séance n'est déplacée.
+    """
+    ordre = {j: i for i, j in enumerate(JOURS_SEMAINE_ORDRE)}
+    courses = {id(s) for s in seances if _est_seance_course(s)}
+    intenses = {id(s) for s in seances if s["jour"] not in jours_proteges and _seance_dure(s)}
+    # Natation intense (course de natation comprise) suivie à part : hors plafond, jours consécutifs et veille de
+    # sortie longue ; une course de natation reste une course dans `dures`
+    nat_dures = {id(s) for s in seances if id(s) in intenses and canoniser_discipline(s["discipline"]) == "natation"}
+    dures = intenses - (nat_dures - courses)
+
+    def du_jour(jour: str) -> list[dict[str, Any]]:
+        return [s for s in seances if s["jour"] == jour]
+
+    def adoucir(s: dict[str, Any], etiquette: str, raison: str, suivies: set[int] | None = None) -> bool:
+        suivies = dures if suivies is None else suivies
+        if id(s) not in suivies or id(s) in courses:
+            return False
+        canon = canoniser_discipline(s["discipline"])
+        _rendre_seance_facile(s, etiquette, cibles_faciles.get(canon) or cibles_faciles.get("autre", ""))
+        suivies.discard(id(s))
+        notes.append(f"{s['jour']} — {s['discipline']} rendue facile ({raison}).")
+        return True
+
+    if "pas_enchainement_nat_cap_intense" in regles:
+        raison = "natation et course à pied intenses le même jour"
+        etiquette = "Natation et course intenses le même jour"
+        for jour in JOURS_SEMAINE_ORDRE:
+            nat = [s for s in du_jour(jour) if id(s) in nat_dures]
+            cap = [s for s in du_jour(jour) if id(s) in dures and canoniser_discipline(s["discipline"]) == "course"]
+            if nat and cap and not any([adoucir(s, etiquette, raison, nat_dures) for s in nat]):
+                for s in cap:
+                    adoucir(s, etiquette, raison)
+
+    if "separer_sorties_longues_weekend" in regles:
+        longues = _sorties_longues(seances)
+        velo, cap = longues.get("velo"), longues.get("course")
+        if velo and cap and velo["jour"] == cap["jour"]:
+            jour = cap["jour"]
+            autre = {"Samedi": "Dimanche", "Dimanche": "Samedi"}.get(jour)
+            a_deplacer = None
+            if autre and autre not in jours_bloques:
+                a_deplacer = next(
+                    (s for s in (cap, velo) if jour not in fixes.get(canoniser_discipline(s["discipline"]), [])), None
+                )
+            if a_deplacer:
+                notes.append(
+                    f"{a_deplacer['discipline']} (sortie longue) déplacée du {jour} au {autre} : "
+                    "sorties longues vélo et course à pied séparées sur le week-end."
+                )
+                a_deplacer["jour"] = autre
+            else:
+                notes.append(
+                    f"Sorties longues vélo et course à pied toutes deux le {jour} : "
+                    "aucun autre jour du week-end disponible pour les séparer."
+                )
+
+    if "pas_intense_veille_sortie_longue" in regles:
+        for cle, longue in _sorties_longues(seances).items():
+            if ordre[longue["jour"]] == 0:
+                continue
+            veille = JOURS_SEMAINE_ORDRE[ordre[longue["jour"]] - 1]
+            libelle = "vélo" if cle == "velo" else "course à pied"
+            for s in du_jour(veille):
+                adoucir(s, "Veille de sortie longue", f"veille de la sortie longue {libelle} du {longue['jour']}")
+
+    for idx in range(1, len(JOURS_SEMAINE_ORDRE)):
+        jour, veille = JOURS_SEMAINE_ORDRE[idx], JOURS_SEMAINE_ORDRE[idx - 1]
+        dures_jour = [s for s in du_jour(jour) if id(s) in dures]
+        dures_veille = [s for s in du_jour(veille) if id(s) in dures]
+        if not dures_jour or not dures_veille:
+            continue
+        if any(id(s) in courses for s in dures_jour):
+            for s in dures_veille:
+                adoucir(s, "Deux jours intenses de suite", f"deux jours intenses de suite : course le {jour}")
+        else:
+            for s in dures_jour:
+                adoucir(s, "Deux jours intenses de suite", f"deux jours intenses de suite : déjà intense le {veille}")
+
+    phase = str(enveloppe.get("phase") or "").strip()
+    maxi = MAX_SEANCES_DURES["legere" if _RE_PHASE_LEGERE.search(sans_accents(phase)) else "construction"]
+    restantes = sorted((s for s in seances if id(s) in dures), key=lambda s: ordre[s["jour"]])
+    nb_courses = sum(1 for s in restantes if id(s) in courses)
+    raison = f"au plus {maxi} séances intenses de vélo ou de course à pied par semaine" + (
+        f" en phase « {phase} »" if phase else ""
+    )
+    for s in [s for s in restantes if id(s) not in courses][max(0, maxi - nb_courses):]:
+        adoucir(s, "Séances intenses de la semaine", raison)
+
+    prevu = int(enveloppe.get("volume_min") or 0)
+    if prevu <= 0:
+        return
+    deja = max(0, int(enveloppe.get("deja_realise_min") or 0))
+    source = enveloppe.get("source") or "volume prévu"
+
+    def endurance(s: dict[str, Any]) -> bool:
+        return canoniser_discipline(s["discipline"]) in DISCIPLINES_VOLUME_ENDURANCE
+
+    total = deja + sum(int(s["duree_min"] or 0) for s in seances if endurance(s))
+    detail = (
+        f"Volume d'endurance de la semaine : {_formater_duree_humaine(total)}"
+        + (f" dont {_formater_duree_humaine(deja)} déjà réalisées" if deja else "")
+        + f" pour {_formater_duree_humaine(prevu)} prévues ({source})"
+    )
+    limite = int(prevu * (1 + TOLERANCE_VOLUME_SEMAINE))
+    if total > limite:
+        a_retirer = -(-(total - limite) // 5) * 5
+        candidates = sorted(
+            (
+                s for s in seances
+                if endurance(s) and id(s) not in courses and id(s) not in dures and id(s) not in nat_dures
+                and s["jour"] not in jours_proteges and int(s["duree_min"] or 0) > DUREE_MIN_SEANCE_RACCOURCIE
+            ),
+            key=lambda s: (-int(s["duree_min"]), ordre[s["jour"]]),
+        )
+        raccourcies = []
+        for s in candidates:
+            if a_retirer <= 0:
+                break
+            duree = int(s["duree_min"])
+            coupe = min(a_retirer, int(min(duree - DUREE_MIN_SEANCE_RACCOURCIE, duree * PART_MAX_RACCOURCIE)) // 5 * 5)
+            if coupe <= 0:
+                continue
+            avant, apres = _formater_duree_humaine(duree), _formater_duree_humaine(duree - coupe)
+            _raccourcir_seance(s, duree - coupe)
+            s["consignes"] = (
+                f"[Volume de la semaine] Séance raccourcie de {avant} à {apres} pour rester dans le volume prévu. "
+                f"{s.get('consignes') or ''}"
+            ).strip()
+            raccourcies.append(f"{s['jour']} — {s['discipline']} de {avant} à {apres}")
+            a_retirer -= coupe
+        message = f"{detail}, au-delà des +10 % tolérés"
+        if raccourcies:
+            message += " — séance(s) raccourcie(s) : " + ", ".join(raccourcies)
+        if a_retirer > 0:
+            message += (
+                f" — encore environ {_formater_duree_humaine(a_retirer)} de trop : les courses, les séances intenses "
+                "et les séances courtes ne sont pas raccourcies"
+            )
+        notes.append(f"{message}.")
+    elif enveloppe.get("allonger_sous") and total < prevu * (1 - ECART_ALLONGEMENT_VOLUME_BAS):
+        candidates = sorted(
+            (
+                s for s in seances
+                if endurance(s) and id(s) not in courses and id(s) not in dures and id(s) not in nat_dures
+                and s["jour"] not in jours_proteges and int(s["duree_min"] or 0) > 0
+            ),
+            key=lambda s: (-int(s["duree_min"]), ordre[s["jour"]]),
+        )
+        allongees = _allonger_seances(candidates, prevu - total, enveloppe)
+        apres = deja + sum(int(s["duree_min"] or 0) for s in seances if endurance(s))
+        message = f"{detail}, plus de 5 % en dessous"
+        if allongees:
+            message += " — séance(s) allongée(s) : " + ", ".join(allongees)
+        if apres < prevu * (1 - ECART_ALLONGEMENT_VOLUME_BAS):
+            message += (
+                f" — encore environ {_formater_duree_humaine(prevu - apres)} de moins : les courses, les séances "
+                "intenses et les séances déjà allongées au maximum ne sont pas allongées davantage"
+            )
+        notes.append(f"{message}.")
+    elif enveloppe.get("signaler_sous") and total < prevu * (1 - ECART_SIGNALEMENT_VOLUME_BAS):
+        notes.append(f"{detail}, soit {round((1 - total / prevu) * 100)} % de moins.")
+
+
 def formater_cadre_profil_unifie(
     profil_entrainement: dict[str, Any],
     profil_athlete: dict[str, Any] | None = None,
@@ -635,7 +1191,8 @@ def formater_cadre_profil_unifie(
    - Objectif principal : {obj_principal} | Chrono cible : {obj_chrono}
 
 2. VOLUME HEBDOMADAIRE, QUOTAS & SORTIES LONGUES :
-   - Volume cible de référence : {vol_h} h / semaine (~{vol_min} min), modulé selon l'ACWR, la récupération et les cycles d'assimilation (-25 % toutes les 4 semaines).
+   - Volume cible de référence : {vol_h} h / semaine (~{vol_min} min), renfo compris : c'est le volume du pic de la préparation. Le macro-planning suit la structure de saison calculée par l'application (cycles de 3 semaines de charge + 1 semaine allégée à -30 %, hausse de +8 % au plus d'une semaine de charge à la suivante, affûtage avant la course) ; la charge reste modulée selon l'ACWR et la récupération.
+   - Contrôles automatiques de l'application sur tes séances (plafonds de sécurité : en dessous, planifie librement la charge adaptée à l'athlète) : volume d'endurance (natation + vélo + course à pied) au plus 10 % au-dessus du volume prévu de la semaine (semaine du macro-planning, sinon volume cible) — au-delà, les séances d'endurance les plus longues sont raccourcies ; pour le macro-planning, une semaine à plus de 5 % sous son volume prévu est complétée en allongeant ses séances faciles d'endurance (d'un quart au plus chacune, 15 % en course à pied) ; au plus 2 séances intenses de vélo ou de course à pied (seuil, VMA, Z4-Z5) par semaine en base, reprise, assimilation ou affûtage, 3 dans les autres phases, et jamais deux jours intenses de suite — une séance en trop devient facile. La natation, le tempo (Z3) et l'allure Ironman ne comptent pas comme intenses.
    - Quotas hebdomadaires par discipline :
 {chr(10).join(lignes_q)}
    - Plafonds des sorties longues :
@@ -709,14 +1266,17 @@ def construire_contexte_unifie_athlete(
     lundi_cible = lundi_semaine_cible(ref_dt)
     jours_passes = jours_ecoules_semaine(lundi_cible, ref_dt)
     realise_jours_passes: dict[str, int] = {}
+    minutes_endurance_passees = 0.0
     if jours_passes:
-        for (sport_r,) in conn.execute(
-            "SELECT sport FROM activites WHERE substr(date_act, 1, 10) >= ? AND substr(date_act, 1, 10) < ?",
+        for sport_r, duree_r in conn.execute(
+            "SELECT sport, duree_min FROM activites WHERE substr(date_act, 1, 10) >= ? AND substr(date_act, 1, 10) < ?",
             (lundi_cible.isoformat(), ref_iso),
         ).fetchall():
             dc_r = canoniser_discipline(sport_r)
             if dc_r in QUOTAS_DISCIPLINES:
                 realise_jours_passes[dc_r] = realise_jours_passes.get(dc_r, 0) + 1
+            if dc_r in DISCIPLINES_VOLUME_ENDURANCE:
+                minutes_endurance_passees += float(duree_r or 0.0)
 
     # 3. Synthèse glissante sur 28 jours
     cutoff_28d = (ref_dt - timedelta(days=28)).isoformat()
@@ -834,6 +1394,8 @@ def construire_contexte_unifie_athlete(
         "jours_deja_ecoules": jours_passes,
         "seances_deja_realisees_cette_semaine": realise_jours_passes,
     }
+    if jours_passes:
+        semaine_a_planifier["minutes_endurance_deja_realisees"] = int(round(minutes_endurance_passees))
 
     return {
         "date_du_jour": ref_iso,
@@ -971,6 +1533,43 @@ def _jours_fixes_par_discipline(profil_entrainement: dict[str, Any]) -> dict[str
     return resultat
 
 
+def enveloppe_volume_semaine(
+    profil_entrainement: dict[str, Any],
+    planning_macro: dict[str, Any] | None,
+    lundi_semaine: date,
+    deja_realise_min: int = 0,
+) -> dict[str, Any]:
+    """
+    Enveloppe des contrôles de charge du garde-fou : volume d'endurance prévu (natation + vélo + course, en min) et
+    phase. Source : la semaine du macro-planning actif qui contient ce lundi, avec son volume d'origine figé à
+    l'import (le coach hebdo réécrit volume_total_min à chaque génération) ; sinon le volume cible du profil, sans
+    signalement d'un programme plus léger (le volume cible est celui du pic de la préparation).
+    """
+    macro = planning_macro or {}
+    semaine = macro.get("semaine_a_planifier") if macro.get("actif") else None
+    lundi_iso = lundi_semaine.isoformat()
+    if semaine and str(semaine.get("date_debut") or "")[:10] <= lundi_iso <= str(semaine.get("date_fin") or "")[:10]:
+        volume = parse_int_tolerant(semaine.get("volume_endurance_initial_min"), 0) or max(
+            0, parse_int_tolerant(semaine.get("volume_total_min"), 0) - parse_int_tolerant(semaine.get("min_muscu"), 0)
+        )
+        if volume > 0:
+            return {
+                "volume_min": volume,
+                "phase": str(semaine.get("phase") or ""),
+                "source": f"semaine {semaine.get('semaine_code')} du macro-planning",
+                "signaler_sous": True,
+                "deja_realise_min": deja_realise_min,
+            }
+    echeance = calculer_echeance_et_phase((profil_entrainement or {}).get("date_competition"), lundi_semaine)
+    return {
+        "volume_min": int(round(parse_float_tolerant((profil_entrainement or {}).get("volume_hebdo_cible_h"), 0.0) * 60)),
+        "phase": echeance.get("phase_periodisation", ""),
+        "source": "volume cible du profil",
+        "signaler_sous": False,
+        "deja_realise_min": deja_realise_min,
+    }
+
+
 def normaliser_et_valider_seances_semaine(
     seances_brutes: list[dict[str, Any]],
     profil_entrainement: dict[str, Any],
@@ -983,6 +1582,7 @@ def normaliser_et_valider_seances_semaine(
     disciplines_a_eviter: list[str] | None = None,
     motif_eviction: str = "discipline à éviter cette semaine",
     seances_habituelles: dict[str, float] | None = None,
+    enveloppe: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """
     Normalise et applique les garde-fous déterministes communs aux séances générées
@@ -1003,6 +1603,12 @@ def normaliser_et_valider_seances_semaine(
       consignes et étapes Garmin sont recalculés
     - Correction des bricks inversés (CAP -> Vélo interdit)
     - Unification des unités : natation en mètres, CAP en km, cible cardio/allure explicite
+    - Charge de la semaine (`enveloppe` : volume d'endurance prévu en min, phase, minutes déjà réalisées, cf.
+      enveloppe_volume_semaine) : règles d'agencement cochées, au plus 2 séances intenses (3 en construction /
+      spécifique), jamais deux jours intenses de suite (séances en trop rendues faciles), volume d'endurance plafonné
+      à +10 % (séances d'endurance les plus longues raccourcies) et, pour le macro-planning (`allonger_sous`), complété
+      s'il manque plus de 5 % (séances faciles allongées), sauf la semaine de la course d'un objectif intermédiaire de
+      niveau 2 ou 3 ; sans enveloppe : phase du profil, volume non contrôlé
     - Verrouillage Jour J / J-1 / J+1 si la compétition tombe dans la semaine
     - Conservation de plusieurs séances distinctes sur un même jour (pas de fusion destructive)
     Chaque correction est décrite dans `journal` (si fourni) afin d'être affichée à l'athlète.
@@ -1340,31 +1946,32 @@ def normaliser_et_valider_seances_semaine(
         })
 
     # 5b. Objectifs intermédiaires : veille et lendemain encadrés selon le niveau, course posée le jour J
+    #     (les cibles faciles Z2 servent aussi en 5c aux séances intenses en trop)
+    z1 = {
+        cle: (zones.get(groupe) or {}).get(sous_cle, "")
+        for cle, groupe, sous_cle in (
+            ("cardio", "zones_cardio_bpm", "Z1_recuperation"),
+            ("velo", "zones_velo_watts", "Z1_recuperation"),
+            ("course", "zones_course_allure", "Z1_recuperation"),
+            ("natation", "zones_natation_css", "Z1_technique_echauffement"),
+        )
+    }
+    bpm_z1 = z1["cardio"] or f"< {max(90, plafond_z2 - 19)} BPM"
+    cibles_faciles = {
+        "veille": {
+            "velo": f"Z2 ≤ {plafond_z2} BPM • {z_velo}".strip(" •"),
+            "course": f"Z2 ≤ {plafond_z2} BPM • {z_cap}".strip(" •"),
+            "natation": z_nat or "Z2 Technique",
+            "autre": f"Z1-Z2 ≤ {plafond_z2} BPM",
+        },
+        "lendemain": {
+            "velo": f"Z1 {bpm_z1} • {z1['velo']}".strip(" •"),
+            "course": f"Z1 {bpm_z1} • {z1['course']}".strip(" •"),
+            "natation": z1["natation"] or "Z1 Technique",
+            "autre": f"Z1 {bpm_z1}",
+        },
+    }
     if regles_encadrement:
-        z1 = {
-            cle: (zones.get(groupe) or {}).get(sous_cle, "")
-            for cle, groupe, sous_cle in (
-                ("cardio", "zones_cardio_bpm", "Z1_recuperation"),
-                ("velo", "zones_velo_watts", "Z1_recuperation"),
-                ("course", "zones_course_allure", "Z1_recuperation"),
-                ("natation", "zones_natation_css", "Z1_technique_echauffement"),
-            )
-        }
-        bpm_z1 = z1["cardio"] or f"< {max(90, plafond_z2 - 19)} BPM"
-        cibles_faciles = {
-            "veille": {
-                "velo": f"Z2 ≤ {plafond_z2} BPM • {z_velo}".strip(" •"),
-                "course": f"Z2 ≤ {plafond_z2} BPM • {z_cap}".strip(" •"),
-                "natation": z_nat or "Z2 Technique",
-                "autre": f"Z1-Z2 ≤ {plafond_z2} BPM",
-            },
-            "lendemain": {
-                "velo": f"Z1 {bpm_z1} • {z1['velo']}".strip(" •"),
-                "course": f"Z1 {bpm_z1} • {z1['course']}".strip(" •"),
-                "natation": z1["natation"] or "Z1 Technique",
-                "autre": f"Z1 {bpm_z1}",
-            },
-        }
         resultat_final = _encadrer_veille_lendemain(resultat_final, regles_encadrement, notes, cibles_faciles)
     for jour_obj, liste_obj in objectifs_jour.items():
         restantes = []
@@ -1380,6 +1987,42 @@ def normaliser_et_valider_seances_semaine(
     for jour_obj in JOURS_SEMAINE_ORDRE:
         for o in objectifs_jour.get(jour_obj, []):
             resultat_final.append(_seance_objectif_intermediaire(o, profil_athlete or {}))
+
+    # 5c. Charge de la semaine : règles d'agencement cochées, séances intenses (nombre, jours consécutifs) et volume
+    #     d'endurance. Semaine de la compétition principale : J-1, J et J+1 (reconstruits en 6) restent hors contrôle
+    #     et le volume, régi par l'affûtage, n'est pas plafonné.
+    jours_verrouilles: set[str] = set()
+    date_principale = (profil_entrainement.get("date_competition") or "").strip()[:10]
+    if lundi_semaine and date_principale:
+        try:
+            ecart_comp = (date.fromisoformat(date_principale) - lundi_semaine).days
+        except ValueError:
+            ecart_comp = -1
+        if 0 <= ecart_comp <= 6:
+            jours_verrouilles = {
+                JOURS_SEMAINE_ORDRE[i] for i in (ecart_comp - 1, ecart_comp, ecart_comp + 1) if 0 <= i <= 6
+            }
+    env = dict(enveloppe or {})
+    if any(o["niveau"] >= 2 for liste in objectifs_jour.values() for o in liste):
+        # Course d'un objectif intermédiaire avec affûtage (niveaux 2-3) cette semaine : volume réduit voulu
+        env["allonger_sous"] = False
+    if env.get("allonger_sous"):
+        env.setdefault("plafond_velo_min", 0 if flags["sl_velo_auto"] else flags["max_velo_min"])
+        env.setdefault("plafond_course_km", 0.0 if flags["sl_cap_auto"] else flags["max_cap_km"])
+    if not env.get("phase"):
+        env["phase"] = calculer_echeance_et_phase(date_principale or None, lundi_semaine).get("phase_periodisation", "")
+    if jours_verrouilles:
+        env["volume_min"] = 0
+    _controler_charge_semaine(
+        resultat_final,
+        env,
+        set(profil_entrainement.get("regles_agencement") or []),
+        jours_proteges=set(regles_encadrement) | jours_verrouilles,
+        jours_bloques=jours_repos | exclus | bloques | set(regles_encadrement) | set(objectifs_jour) | jours_verrouilles,
+        fixes=fixes,
+        cibles_faciles=cibles_faciles["veille"],
+        notes=notes,
+    )
 
     # 6. Verrouillage déterministe du Jour J (Compétition), J-1 et J+1 si applicable
     date_comp_str = (profil_entrainement.get("date_competition") or "").strip()[:10]

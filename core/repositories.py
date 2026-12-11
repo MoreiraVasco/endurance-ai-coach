@@ -2,8 +2,10 @@ import json
 import sqlite3
 from datetime import datetime, timedelta
 from core.database import (
+    MONTEE_REGULIERE,
     _normaliser_jours_fixes,
     _normaliser_liste_jours,
+    _normaliser_montee_volume,
     _normaliser_objectifs_intermediaires,
     _normaliser_regles_agencement,
     calculer_echeance_et_phase,
@@ -74,6 +76,7 @@ def _serialiser_profil_entrainement(row: tuple) -> dict:
         "date_creation": row[28] or "",
         "date_maj": row[29] or "",
         "objectifs_intermediaires": _normaliser_objectifs_intermediaires(row[30]),
+        "montee_volume": _normaliser_montee_volume(row[31]),
         "echeance": echeance,
     }
 
@@ -171,6 +174,13 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
                     f"L'objectif intermédiaire « {obj['nom']} » tombe le jour de la compétition principale."
                 )
 
+    # Absent du formulaire (ancien client) : None = réglage existant conservé
+    montee_volume = data.get("montee_volume")
+    if montee_volume is not None:
+        montee_volume = str(montee_volume).strip().lower()
+        if montee_volume != _normaliser_montee_volume(montee_volume):
+            raise ValueError("La montée du volume doit être « reguliere » ou « rapide ».")
+
     return {
         "nom_profil": nom_profil,
         "nom_competition": nom_competition,
@@ -199,6 +209,7 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
         "materiel_disponible": materiel_disponible,
         "consignes_specifiques": consignes_specifiques,
         "objectifs_intermediaires": objectifs_intermediaires,
+        "montee_volume": montee_volume,
     }
 
 
@@ -217,7 +228,8 @@ _COLS_PROFIL_ENTRAINEMENT = """
     COALESCE(sortie_longue_ia_auto_course, 0),
     jours_fixes, jours_repos, regles_agencement, materiel_disponible,
     consignes_specifiques, date_creation, date_maj,
-    COALESCE(objectifs_intermediaires, '[]')
+    COALESCE(objectifs_intermediaires, '[]'),
+    COALESCE(montee_volume, 'reguliere')
 """
 
 
@@ -283,8 +295,8 @@ def creer_profil_entrainement(
             distance_max_sortie_longue_cap, sortie_longue_ia_auto,
             sortie_longue_ia_auto_velo, sortie_longue_ia_auto_course,
             jours_fixes, jours_repos, regles_agencement, materiel_disponible,
-            consignes_specifiques, date_creation, date_maj, objectifs_intermediaires
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            consignes_specifiques, date_creation, date_maj, objectifs_intermediaires, montee_volume
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             doit_activer,
@@ -317,6 +329,7 @@ def creer_profil_entrainement(
             maintenant,
             maintenant,
             json.dumps(clean["objectifs_intermediaires"] or [], ensure_ascii=False),
+            clean["montee_volume"] or MONTEE_REGULIERE,
         ),
     )
     return get_profil_entrainement_par_id(conn, int(cur.lastrowid))  # type: ignore[return-value]
@@ -334,6 +347,8 @@ def modifier_profil_entrainement(
     maintenant = datetime.now().strftime("%Y-%m-%d %H:%M")
     if clean["objectifs_intermediaires"] is None:
         clean["objectifs_intermediaires"] = existant["objectifs_intermediaires"]
+    if clean["montee_volume"] is None:
+        clean["montee_volume"] = existant["montee_volume"]
 
     if data.get("est_actif") is True:
         conn.execute("UPDATE profils_entrainement SET est_actif = 0")
@@ -372,6 +387,7 @@ def modifier_profil_entrainement(
             materiel_disponible = ?,
             consignes_specifiques = ?,
             objectifs_intermediaires = ?,
+            montee_volume = ?,
             date_maj = ?
         WHERE id = ?
         """,
@@ -404,6 +420,7 @@ def modifier_profil_entrainement(
             clean["materiel_disponible"],
             clean["consignes_specifiques"],
             json.dumps(clean["objectifs_intermediaires"], ensure_ascii=False),
+            clean["montee_volume"],
             maintenant,
             profil_id,
         ),

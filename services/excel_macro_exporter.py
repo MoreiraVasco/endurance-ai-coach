@@ -8,6 +8,12 @@ from openpyxl.utils import get_column_letter
 
 from core.database import JOURS_SEMAINE_ORDRE
 from services.gemini_macro_planner import MacroPlanPayload
+from services.structure_saison import (
+    BAISSE_SEMAINE_ALLEGEE_PCT,
+    HAUSSE_MAX_SEMAINE_CHARGE_PCT,
+    LIBELLES_MONTEE,
+    resume_structure,
+)
 
 
 def _ventiler_minutes_jour(discipline: str, duree_min: int) -> tuple[int, int, int, int]:
@@ -34,6 +40,34 @@ def _ventiler_minutes_jour(discipline: str, duree_min: int) -> tuple[int, int, i
     if any(k in disc for k in ("musc", "renf", "ppg", "gainage")):
         return 0, 0, 0, dur
     return 0, 0, 0, 0
+
+
+def _duree_h(minutes: Any) -> str:
+    m = max(0, int(minutes or 0))
+    return f"{m // 60}h{m % 60:02d}" if m >= 60 else f"{m} min"
+
+
+def _ligne_depart(depart: dict[str, Any]) -> list[str]:
+    """Ligne « Départ du plan (S01) » des repères : semaine de charge réelle retenue par l'app et S01 générée."""
+    lundi = date.fromisoformat(str(depart.get("semaine_du"))[:10])
+    detail = (
+        f"Dernière semaine de charge réelle (hors semaine allégée et semaine en cours) : semaine du {lundi:%d/%m}, "
+        f"{_duree_h(depart.get('endurance_min'))} de natation + vélo + course"
+        + (f" + {_duree_h(depart.get('renfo_min'))} de renfo" if depart.get("renfo_min") else "")
+        + f" ; plus longues séances : vélo {_duree_h(depart.get('sortie_longue_velo_min'))}, "
+        f"course {_duree_h(depart.get('sortie_longue_course_min'))}"
+    )
+    if depart.get("plafonnee"):
+        detail += f" (repère plafonné à 1,3 × la moyenne des {depart.get('semaines_examinees')} dernières semaines)"
+    s01 = depart.get("s01") or {}
+    bilan = (
+        f"S01 prévue : {_duree_h(s01.get('endurance_min'))} de natation + vélo + course, vélo long "
+        f"{_duree_h(s01.get('sortie_longue_velo_min'))}, course longue {_duree_h(s01.get('sortie_longue_course_min'))}"
+        if s01
+        else "-"
+    )
+    vise = s01.get("vise_endurance_min") or depart.get("cible_s01_endurance_min")
+    return ["Départ du plan (S01)", f"{_duree_h(vise)} visées", detail, bilan]
 
 
 def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> BytesIO:
@@ -203,8 +237,11 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
         "TSS Cible",
         "Enchaînement (Brick)",
         "Focus Nutrition & Justification IA",
+        "Volume visé app (min)",
     ]
     ws_macro.append(headers_macro)
+    structure = plan.structure_saison or {}
+    vises = {s["semaine"]: s["volume_total_min"] for s in structure.get("semaines") or []}
 
     for col_idx in range(1, len(headers_macro) + 1):
         cell = ws_macro.cell(row=3, column=col_idx)
@@ -215,7 +252,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
     ws_macro.row_dimensions[3].height = 28
 
     start_row = 4
-    sum_tot = sum_nat = sum_velo = sum_cap = sum_muscu = sum_seances = sum_tss = 0
+    sum_tot = sum_nat = sum_velo = sum_cap = sum_muscu = sum_seances = sum_tss = sum_vise = 0
 
     for idx, w in enumerate(plan.weeks):
         r = start_row + idx
@@ -239,6 +276,8 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
         sum_muscu += muscu_min
         sum_seances += nb_seances
         sum_tss += tss_cible
+        vise = vises.get(w.week_number)
+        sum_vise += vise or 0
 
         note_complete = f"{w.focus_nutrition} | {w.coach_rationale}".strip(" |")
         ws_macro.append([
@@ -257,6 +296,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
             tss_cible,
             w.brick_session or "Aucune",
             note_complete,
+            vise if vise is not None else "-",
         ])
         ws_macro.row_dimensions[r].height = 38
 
@@ -271,7 +311,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
                 cell.fill = recov_fill
             if c in (1, 2, 3, 4, 5):
                 cell.alignment = Alignment(horizontal="center", vertical="center")
-            elif c in (6, 7, 8, 9, 10, 11, 12, 13):
+            elif c in (6, 7, 8, 9, 10, 11, 12, 13, 16):
                 cell.alignment = Alignment(horizontal="right", vertical="center")
             else:
                 cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
@@ -295,13 +335,14 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
         sum_tss,
         "",
         "Cumul global sur l'ensemble du macro-planning IA",
+        sum_vise if vises else "-",
     ])
     for c in range(1, len(headers_macro) + 1):
         cell = ws_macro.cell(row=total_row, column=c)
         cell.fill = sub_fill
         cell.border = thin_border
         cell.font = bold_font
-        if c in (6, 7, 8, 9, 10, 11, 12, 13):
+        if c in (6, 7, 8, 9, 10, 11, 12, 13, 16):
             cell.alignment = Alignment(horizontal="right", vertical="center")
             if c == 12:
                 cell.number_format = "0.0"
@@ -317,6 +358,8 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
     garmin_28j = context.get("historique_garmin_28j") or {}
     echeance = profil.get("echeance") or {}
     quotas = profil.get("quotas_hebdo") or {}
+    depart = plan.reference_depart or {}
+    resume = resume_structure(structure) if structure else None
 
     ws_rep.append(["Profil & Objectif Compétition"])
     ws_rep.cell(row=ws_rep.max_row, column=1).font = bold_font
@@ -342,15 +385,34 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
         ],
         [
             "Volume hebdo cible",
-            f"{profil.get('volume_hebdo_cible_h', 0)} h",
+            f"{profil.get('volume_hebdo_cible_h', 0)} h (renfo compris)",
             f"Quotas : {quotas.get('natation')} Nat / {quotas.get('velo')} Vélo / {quotas.get('course')} CAP / {quotas.get('renfo')} Renfo",
-            "Convergence progressive depuis la charge Garmin 28j",
+            (
+                f"Volume du pic de la préparation ; {resume['montee']}"
+                if resume
+                else "Convergence progressive depuis la dernière semaine de charge réelle "
+                f"(+{HAUSSE_MAX_SEMAINE_CHARGE_PCT} % max d'une semaine de charge à la suivante)"
+                if depart
+                else "Convergence progressive depuis la charge Garmin 28j"
+            ),
         ],
+        *(
+            [[
+                "Structure de saison (app)",
+                f"Montée {LIBELLES_MONTEE.get(structure.get('mode_montee'), '-')}",
+                resume["reperes"] or "-",
+                "Calculée par l'application : phase, semaine allégée et volume visé (renfo compris) de chaque semaine, "
+                "colonne « Volume visé app (min) » de Macro_Hebdo ; une semaine à plus de 5 % sous ce volume est "
+                "complétée en allongeant ses séances faciles",
+            ]]
+            if resume
+            else []
+        ),
         [
             "Plafonds sorties longues",
             f"Vélo max : {profil.get('duree_max_sortie_longue_velo_min', 0)} min",
             f"CAP max : {profil.get('distance_max_sortie_longue_cap_km', 0)} km",
-            "Progression par mésocycles 3+1 avec assimilation (-25 %)",
+            f"Progression par mésocycles 3+1 avec semaine allégée (-{BAISSE_SEMAINE_ALLEGEE_PCT} %)",
         ],
         [
             "Jours fixes & Repos",
@@ -406,9 +468,15 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
             "Charge Garmin 28j & ACWR",
             f"{garmin_28j.get('heures_hebdo_moy', 0)} h/sem",
             f"ACWR : {garmin_28j.get('acwr', 1.0)} ({garmin_28j.get('nb_activites_28j', 0)} séances)",
-            "Calibrage de S01 pour éviter toute surcharge aiguë",
+            (
+                "Information : le départ de S01 est calé sur la dernière semaine de charge réelle (ligne suivante)"
+                if depart
+                else "Calibrage de S01 pour éviter toute surcharge aiguë"
+            ),
         ],
     ]
+    if depart:
+        lignes_rep_2.append(_ligne_depart(depart))
     for row_r in lignes_rep_2:
         ws_rep.append(row_r)
         for c in range(1, 5):
@@ -461,7 +529,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
     for idx_c, width in daily_widths.items():
         ws_daily.column_dimensions[get_column_letter(idx_c)].width = width
 
-    macro_widths = {1: 10, 2: 13, 3: 13, 4: 24, 5: 13, 6: 17, 7: 14, 8: 13, 9: 13, 10: 13, 11: 12, 12: 13, 13: 12, 14: 24, 15: 56}
+    macro_widths = {1: 10, 2: 13, 3: 13, 4: 24, 5: 13, 6: 17, 7: 14, 8: 13, 9: 13, 10: 13, 11: 12, 12: 13, 13: 12, 14: 24, 15: 56, 16: 15}
     for idx_c, width in macro_widths.items():
         ws_macro.column_dimensions[get_column_letter(idx_c)].width = width
 

@@ -650,6 +650,7 @@
             <div>
               <label class="text-slate-400 block mb-1">Volume cible (h)</label>
               <input type="number" id="obj-input-vol-h" min="0.5" max="45" step="0.5" value="10.5" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white font-bold text-center" />
+              <span class="text-[10px] text-slate-400 block text-center mt-0.5">au pic, renfo compris</span>
             </div>
             <div>
               <label class="text-slate-400 block mb-1">Max SL Vélo (min)</label>
@@ -703,6 +704,24 @@
                 <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 hover:border-sky-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
                   <input type="checkbox" id="obj-input-sl-ia-cap" onchange="toggleModeIaProfilObjectif()" class="rounded bg-slate-950 border-slate-700 accent-sky-400" />
                   <span class="text-[11px] font-medium text-sky-200">Sortie longue CAP</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Montée du volume jusqu'au pic : structure de saison calculée par l'application (macro-planning) -->
+            <div id="obj-card-montee" class="md:col-span-2 bg-slate-950/80 border border-slate-800 rounded-lg p-3 space-y-2 transition">
+              <div class="space-y-0.5">
+                <span class="text-xs font-semibold text-slate-200 block">Montée du volume jusqu'au pic (macro-planning)</span>
+                <span class="text-[11px] text-slate-400 block leading-snug">L'application part de ta dernière semaine de charge réelle et monte jusqu'au volume cible, atteint 4 à 5 semaines avant la course puis tenu 3 semaines avant l'affûtage. Après 3 semaines de charge vient une semaine allégée (-30 %) ; jamais plus de +8 % d'une semaine de charge à la suivante.</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <label class="flex items-start gap-2 bg-slate-900/90 border border-slate-800 hover:border-cyan-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
+                  <input type="radio" name="obj-input-montee" id="obj-input-montee-reguliere" value="reguliere" checked class="mt-0.5 bg-slate-950 border-slate-700 accent-cyan-400" />
+                  <span class="text-[11px] text-slate-300 leading-snug"><span class="font-semibold text-cyan-300">Régulière</span> — la même hausse à chaque semaine de charge, pour arriver au volume cible au début du pic.</span>
+                </label>
+                <label class="flex items-start gap-2 bg-slate-900/90 border border-slate-800 hover:border-cyan-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
+                  <input type="radio" name="obj-input-montee" id="obj-input-montee-rapide" value="rapide" class="mt-0.5 bg-slate-950 border-slate-700 accent-cyan-400" />
+                  <span class="text-[11px] text-slate-300 leading-snug"><span class="font-semibold text-cyan-300">Au plus vite</span> — +8 % à chaque semaine de charge jusqu'au volume cible, puis maintien jusqu'au pic.</span>
                 </label>
               </div>
             </div>

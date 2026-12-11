@@ -85,6 +85,7 @@ export function nouveauProfilObjectif() {
     quotas_ia_auto_course: false,
     quotas_ia_auto_renfo: false,
     volume_hebdo_cible_h: 8.5,
+    montee_volume: "reguliere",
     duree_max_sortie_longue_velo: 180,
     distance_max_sortie_longue_cap: 18.0,
     sortie_longue_ia_auto: false,
@@ -171,6 +172,10 @@ export function remplirFormulaireObjectif(p) {
   document.getElementById("obj-input-nb-cap").value = p.nb_course ?? 3;
   document.getElementById("obj-input-nb-renfo").value = p.nb_renfo ?? 1;
   document.getElementById("obj-input-vol-h").value = p.volume_hebdo_cible_h ?? 10.5;
+  // Montée du volume jusqu'au pic (structure de saison du macro-planning) : régulière par défaut
+  const montee = p.montee_volume === "rapide" ? "rapide" : "reguliere";
+  const radioMontee = document.getElementById(`obj-input-montee-${montee}`);
+  if (radioMontee) radioMontee.checked = true;
   document.getElementById("obj-input-max-velo").value = p.duree_max_sortie_longue_velo ?? 240;
   document.getElementById("obj-input-max-cap").value = p.distance_max_sortie_longue_cap ?? 24.0;
 
@@ -580,6 +585,7 @@ export function collecterPayloadProfilObjectif() {
       Boolean(document.getElementById("obj-input-quotas-ia-cap")?.checked) &&
       Boolean(document.getElementById("obj-input-quotas-ia-renfo")?.checked),
     volume_hebdo_cible_h: parseFloat(document.getElementById("obj-input-vol-h").value || "10.5"),
+    montee_volume: document.getElementById("obj-input-montee-rapide")?.checked ? "rapide" : "reguliere",
     duree_max_sortie_longue_velo: parseInt(
       document.getElementById("obj-input-max-velo").value || "240",
       10

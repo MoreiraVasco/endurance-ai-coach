@@ -8,9 +8,14 @@ Application web locale développée avec **FastAPI** pour piloter une préparati
 
 * **Synchronisation Garmin Connect :** extraction automatique des séances (natation, cyclisme, course à pied) et des métriques physiologiques (fréquence cardiaque, allure/puissance, charge d'entraînement).
 * **Suivi de charge & efficacité :** calcul et visualisation sur tableau de bord dynamique (**Chart.js**) de l'**ACWR** (*Acute:Chronic Workload Ratio*), de l'état de fatigue et du découplage / efficacité aérobie (**EF**).
-* **Coach Macro (Gemini) :** génération d'un macro-planning complet (jusqu'à la course ou sur N semaines) à partir du profil d'entraînement actif et des 28 derniers jours Garmin. Le plan est construit par blocs de 8 semaines (un bloc incomplet est redemandé ; un plan qui reste incomplet n'est jamais importé), exporté en `.xlsx` puis importé en base.
+* **Coach Macro (Gemini) :** génération d'un macro-planning complet (jusqu'à la course ou sur N semaines) à partir du profil d'entraînement actif et des 28 derniers jours Garmin. S01 repart du niveau de la dernière semaine de charge réelle, calculé par l'app sur les 4 dernières semaines complètes (sans la semaine en cours ni les semaines allégées, sous 85 % de la plus chargée) : même volume de natation + vélo + course (±5 %, au plus 1,3 fois la moyenne de ces semaines après une coupure) et sorties longues vélo et course au moins égales aux dernières faites. La suite de la saison (montée, semaines allégées, pic, affûtage) est calculée par l'app : voir [Structure de saison](#structure-de-saison-macro-planning). L'onglet `Reperes_Objectifs` de l'Excel montre ce repère et ce que S01 en a fait. Le plan est construit par blocs de 8 semaines (un bloc incomplet est redemandé ; un plan qui reste incomplet n'est jamais importé), exporté en `.xlsx` puis importé en base. Chaque bloc obtenu est gardé en base : si la génération s'interrompt (Google saturé, quota journalier…), la relancer d'ici le vendredi de la même semaine, avec le même profil (réglages inchangés) et le même nombre de semaines, reprend au premier bloc manquant : les semaines déjà générées ne sont pas redemandées à Gemini, même après une synchro Garmin ou une réactivation du profil, et le repère de départ de S01 reste celui de la première tentative.
 * **Coach Hebdomadaire (Gemini) :** programme détaillé de la semaine, aligné sur la semaine correspondante du macro-planning, avec justification des écarts (`justification_ecart_excel`), étapes structurées envoyables sur la montre Garmin et date réelle de chaque séance.
 * **Garde-fous communs aux deux coachs :** quotas fixes par discipline (0 = aucune séance), jours fixes, jours de repos obligatoires, plafonds des sorties longues (volume, consignes et étapes Garmin recalculés), semaine de course verrouillée. Chaque correction automatique est affichée sous le bilan du coach.
+* **Contrôles de charge de la semaine (garde-fou commun) :**
+  * **Volume :** le volume d'endurance (natation + vélo + course à pied, déjà réalisé compris) peut dépasser de 10 % le volume prévu : celui de la semaine du macro-planning, figé à l'import, sinon le volume cible du profil. Au-delà, les séances d'endurance les plus longues sont raccourcies (d'un quart au plus, jamais sous 30 min), jamais une course ni une séance intense. Dans le macro-planning, une semaine à plus de 5 % sous le volume visé par la structure de saison est complétée : ses séances faciles d'endurance sont allongées (d'un quart au plus, 15 % en course à pied, plafonds de sortie longue du profil respectés). Les courses, les séances intenses, la veille et le lendemain d'un objectif ne sont jamais allongés, ni la semaine d'un objectif de niveau 2 ou 3. Pour le coach hebdomadaire, un programme à plus de 10 % sous le volume du macro-planning est seulement signalé.
+  * **Intensité :** au plus 2 séances intenses de vélo ou de course à pied (seuil, VMA, Z4-Z5) par semaine dans les phases légères (base, reprise, récupération, assimilation, affûtage, semaine de course), 3 dans les autres (développement, seuil, endurance, spécifique, pic…), et jamais deux jours intenses de suite. La séance en trop devient une endurance facile de même durée. La natation, le tempo (Z3) et l'allure Ironman ne comptent pas comme intenses ; une course compte toujours comme intense.
+  * **Règles d'agencement cochées dans le profil :** séance intense la veille d'une sortie longue rendue facile ; sorties longues vélo et course à pied séparées sur les deux jours du week-end ; natation et course à pied jamais intenses le même jour (seule règle où la natation intense compte).
+  * La semaine de la compétition principale n'est pas plafonnée en volume (affûtage).
 * **Import de planning macroscopique (`.xlsx`) :** lecture du programme théorique semaine par semaine et suivi de l'avancement ; les séances réalisées (même jour, même discipline qu'une activité Garmin ou manuelle) passent automatiquement à « Fait ».
 * **Base locale privée (SQLite) :** stockage local dans `data/ironman.db` incluant les séances saisies manuellement (ex. renforcement musculaire) sans les renvoyer vers des services tiers.
 
@@ -34,6 +39,26 @@ Le bouton **Générer Training IA** ouvre la fenêtre « Ton état cette semaine
 * **Suivi :** l'état apparaît en tête des points clés du plan. Il est enregistré avec le rapport et transmis au coach la semaine suivante. Un état déclaré il y a moins de 14 jours est proposé à nouveau à l'ouverture de la fenêtre.
 * **API :** `POST /api/generer-training` accepte un corps JSON facultatif `{"etat": "blessure", "precisions": "…", "disciplines_a_eviter": ["course"]}`. Sans corps, le comportement est celui d'avant.
 
+### Structure de saison (macro-planning)
+
+L'application calcule elle-même, sans appel Gemini, la nature et le volume de chaque semaine du macro-planning (`services/structure_saison.py`). Le **volume cible** du profil est un **total renfo compris** : c'est le volume du pic de la préparation. La structure est construite à rebours depuis la course principale :
+
+| Période | Règle |
+|---|---|
+| **Semaine de course et affûtage** | Ironman : 3 semaines, à 80 % puis 65 % du pic, puis environ 40 % la semaine de course (hors course, sans renfo). 70.3 ou moins : 2 semaines, à 65 % puis 40 %. |
+| **Pic** | 3 semaines au volume du pic juste avant l'affûtage, soit 4 à 5 semaines avant la course. |
+| **Avant le pic** | Cycles de 3 semaines de charge et 1 semaine allégée (-30 % par rapport à la semaine de charge qui précède). Les cycles sont alignés sur la course : les semaines allégées tombent aux mêmes dates, quel que soit le jour de la génération. |
+| **Premier cycle** | Il tient compte des semaines de charge réelles enchaînées juste avant S01. S01 n'est allégée que si l'athlète sort d'au moins 2 semaines de charge. La semaine allégée est avancée en S01 s'il en sort de 3 et que la prochaine est encore à 2 semaines ou plus. |
+| **Montée** | Elle part de la dernière semaine de charge réelle (repère de S01, renfo compris) et ne dépasse jamais +8 % d'une semaine de charge à la suivante. Le mode se choisit dans **Profil & Objectifs** (bloc 2, « Montée du volume jusqu'au pic ») : **Régulière** (par défaut) donne la même hausse à chaque semaine de charge, pour atteindre le volume cible au début du pic ; **Au plus vite** applique +8 % à chaque semaine de charge jusqu'au volume cible, puis le maintient jusqu'au pic. Si le temps manque, le pic reste sous le volume cible, et l'Excel le signale. |
+| **Objectif intermédiaire de niveau 3** | Sa semaine devient une semaine allégée, sans décaler le pic ni l'affûtage. |
+
+* **Renfo :** la part de renfo comptée dans chaque total est celle de la dernière semaine de charge réelle. Sans renfo enregistré, c'est 45 min par séance du quota fixe ; c'est 0 si ce quota est nul.
+* **Ce que reçoit Gemini :** pour chaque bloc, la phase, le type de chaque semaine et son volume total visé (renfo compris, ±5 %). L'application impose la phase et le marquage « Assimilation » des semaines allégées et d'affûtage. Le garde-fou complète une semaine trop légère et raccourcit une semaine trop chargée (voir *Contrôles de charge*).
+* **Sans date de course :** le cycle de l'athlète se poursuit (une semaine allégée après 3 semaines de charge), et la montée va jusqu'à la dernière semaine de charge du plan.
+* **Sans historique d'entraînement** (aucun repère de départ) : Gemini fixe la progression comme avant, avec une semaine allégée (-30 %) toutes les 4 semaines.
+* **Excel :** l'onglet `Reperes_Objectifs` résume la montée (« Volume hebdo cible ») et le calendrier : semaines allégées, affûtage et course (« Structure de saison (app) »). L'onglet `Macro_Hebdo` ajoute en dernière colonne le « Volume visé app (min) » de chaque semaine ; cette colonne est ignorée au réimport.
+* **Coach hebdomadaire :** inchangé. Il suit la semaine importée du macro-planning, avec son volume figé à l'import.
+
 ### Objectifs intermédiaires
 
 Un profil peut contenir, en plus de sa compétition principale, des **courses intermédiaires** (ex. un 10 km pendant la prépa d'un Ironman). Elles se règlent dans **Profil & Objectifs** (bloc 1), avec pour chacune : nom, date, sport (course à pied, vélo, natation, triathlon / multisport), distance, chrono visé et **niveau d'envie de performer**.
@@ -47,6 +72,12 @@ Un profil peut contenir, en plus de sa compétition principale, des **courses in
 * **Coachs :** les courses à venir (ou courues depuis moins de 14 jours) et les règles de leur niveau sont transmises au coach macro et au coach hebdomadaire. La compétition principale reste prioritaire : son affûtage n'est jamais décalé.
 * **Garde-fou commun :** le jour J, la course est ajoutée au programme (« Course à pied — Objectif », « Vélo — Objectif », « Natation — Objectif » ou « Compétition — Objectif intermédiaire »), avec une durée tirée du chrono visé ou estimée d'après tes seuils. Elle compte comme une séance de sa discipline dans les quotas. Aux niveaux 2 et 3 (et pour un triathlon), le jour J est réservé à la course ; la veille et le lendemain sont encadrés comme décrit ci-dessus (une seule séance gardée : si elle est trop longue ou intense, elle devient une séance courte et facile ; un renforcement reste, en version légère), et aucune séance n'y est déplacée. Une course dont le sport est déclaré « à éviter » (blessure) n'est pas programmée.
 * **Affichage :** la prochaine course apparaît dans l'en-tête à côté de la compétition principale, et les séances de course sont mises en évidence en rose dans le programme.
+
+### Appels à Gemini
+
+* **Réponse structurée :** chaque coach impose à Gemini la structure exacte de sa réponse : champs et types, jours de la semaine, types d'étapes et de cibles Garmin, et le nombre exact de semaines de chaque bloc du macro-planning. Si l'API refuse cette structure, l'appel est refait sans elle ; la réponse passe de toute façon par les garde-fous.
+* **Relance automatique :** une relance après une erreur temporaire de Google ou du réseau (500, 502, 503, 504 : attente d'une minute, car une saturation de Google dure souvent plus de quelques secondes et chaque essai peut compter dans le quota journalier de l'offre gratuite), une limite de requêtes par minute (429 : délai indiqué par Google, 60 s au plus) ou une réponse vide / JSON invalide. Un quota journalier épuisé n'est pas relancé.
+* **Modèle par coach :** `GEMINI_MODEL_MACRO` et `GEMINI_MODEL_HEBDO` (facultatifs, dans le `.env`) choisissent un modèle différent pour le coach macro (ex. un modèle plus puissant : il est appelé rarement mais structure toute la saison) ou pour le coach hebdomadaire. Sans eux, les deux coachs utilisent `GEMINI_MODEL`. Si le modèle dédié reste indisponible (quota, saturation, réponse inexploitable, modèle introuvable ou réservé aux comptes payants), l'appel bascule sur `GEMINI_MODEL`. Exemple (décembre 2026) : `GEMINI_MODEL_MACRO="gemini-4-neon"`, plus puissant que `gemini-4-hydrogen` mais non disponible avec une clé gratuite : il faut activer la facturation du projet Google AI Studio, qui rend alors payants tous les appels de cette clé.
 
 ---
 
@@ -66,6 +97,7 @@ ironman_app/
 │   ├── coach_unifier.py        # Contexte athlète unifié, appel Gemini régulé, garde-fous communs
 │   ├── prompts.py              # Coach Hebdomadaire (prompt + validation du JSON)
 │   ├── gemini_macro_planner.py # Coach Macro (génération par blocs de 8 semaines)
+│   ├── structure_saison.py     # Structure de saison du macro (cycles 3+1, montée, pic, affûtage), sans Gemini
 │   ├── excel_macro_exporter.py # Export .xlsx du macro-planning IA
 │   ├── excel_service.py        # Import / export des plannings Excel
 │   ├── garmin_service.py       # Garmin Connect : activités, récupération, envoi des séances
@@ -99,6 +131,9 @@ GARMIN_EMAIL="ton.email@exemple.com"
 GARMIN_PASSWORD="ton_mot_de_passe_garmin"
 # Optionnel : modèle Gemini (sinon la valeur par défaut de config.py)
 # GEMINI_MODEL="..."
+# Optionnel : modèle dédié au coach macro et/ou au coach hebdomadaire (sinon GEMINI_MODEL)
+# GEMINI_MODEL_MACRO="gemini-4-neon"
+# GEMINI_MODEL_HEBDO="..."
 # Optionnel : emplacements (un chemin relatif part du dossier du projet, quel que soit le dossier de lancement)
 # DB_PATH="data/ironman.db"
 # GARMIN_TOKEN_DIR=".garmin_tokens"

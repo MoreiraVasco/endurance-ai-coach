@@ -34,7 +34,8 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
   const idProfilAvant = state.profilEntrainementActif?.id ?? null;
   afficherToast(
     `Génération du macro-planning IA (${libelleHorizon}) à partir du profil et des 28j Garmin : ` +
-      "le plan est construit par blocs de 8 semaines (compter 1 à 3 min sur un long horizon)...",
+      "le plan est construit par blocs de 8 semaines (1 à 2 min par bloc). Si Google sature, " +
+      "les semaines déjà générées sont gardées et reprises à la relance...",
     "info",
     true
   );
@@ -57,6 +58,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
     const match = disposition.match(/filename="([^"]+)"/);
     const filename = match ? match[1] : `Macro_Planning_IA_${nbSemaines || "auto"}sem.xlsx`;
 
+    const reprises = Number(response.headers.get("X-Macro-Semaines-Reprises") || 0);
     const blob = await response.blob();
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -78,6 +80,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
       idProfil !== null && idProfilAvant !== null && profilActif && Number(profilActif.id) !== Number(idProfilAvant);
     afficherToast(
       `Macro-planning IA (${libelleHorizon}) généré et téléchargé !` +
+        (reprises ? ` ${reprises} semaines reprises de la génération interrompue (non redemandées à Gemini).` : "") +
         (profilChange ? ` Le profil « ${profilActif.nom_profil} » est maintenant le profil actif.` : ""),
       "success"
     );

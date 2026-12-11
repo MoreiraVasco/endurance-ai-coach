@@ -167,6 +167,19 @@ def _normaliser_regles_agencement(regles_raw) -> list[str]:
     return propres
 
 
+# Montée du volume jusqu'au pic (structure de saison calculée par l'app) : hausse constante pour atteindre le volume
+# cible au début du pic, ou +8 % à chaque semaine de charge jusqu'au volume cible
+MONTEE_REGULIERE = "reguliere"
+MONTEE_RAPIDE = "rapide"
+MODES_MONTEE_VOLUME = (MONTEE_REGULIERE, MONTEE_RAPIDE)
+
+
+def _normaliser_montee_volume(valeur) -> str:
+    """Mode de montée du volume enregistré (« reguliere » par défaut)."""
+    texte = str(valeur or "").strip().lower()
+    return texte if texte in MODES_MONTEE_VOLUME else MONTEE_REGULIERE
+
+
 # Objectifs intermédiaires d'un profil (courses pendant la préparation de la compétition principale)
 NIVEAUX_OBJECTIF = {1: "Pour le plaisir", 2: "Bien performer", 3: "Performance maximale"}
 SPORTS_OBJECTIF = {
@@ -315,7 +328,8 @@ def init_db() -> None:
                 consignes_specifiques TEXT NOT NULL DEFAULT '',
                 date_creation TEXT,
                 date_maj TEXT,
-                objectifs_intermediaires TEXT NOT NULL DEFAULT '[]'
+                objectifs_intermediaires TEXT NOT NULL DEFAULT '[]',
+                montee_volume TEXT NOT NULL DEFAULT 'reguliere'
             )
         """)
         conn.execute("""
@@ -331,7 +345,8 @@ def init_db() -> None:
                 min_cap INTEGER DEFAULT 0,
                 min_muscu INTEGER DEFAULT 0,
                 nb_seances INTEGER DEFAULT 0,
-                focus_nutrition TEXT
+                focus_nutrition TEXT,
+                volume_endurance_initial_min INTEGER DEFAULT 0
             )
         """)
         conn.execute("""
@@ -361,6 +376,19 @@ def init_db() -> None:
                 ordre INTEGER PRIMARY KEY,
                 nom_feuille TEXT NOT NULL,
                 lignes_json TEXT NOT NULL
+            )
+        """)
+        # Génération du macro-planning IA interrompue (Google saturé, quota...) : semaines déjà obtenues de Gemini,
+        # reprises à la relance du même plan au lieu d'être redemandées
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS macro_generation_en_cours (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                signature TEXT NOT NULL,
+                date_maj TEXT,
+                titre TEXT,
+                strategie TEXT,
+                semaines_json TEXT NOT NULL,
+                reference_depart_json TEXT
             )
         """)
         conn.execute(
@@ -457,6 +485,14 @@ def init_db() -> None:
         }
         if "min_muscu" not in cols_macro:
             conn.execute("ALTER TABLE planning_macro_hebdo ADD COLUMN min_muscu INTEGER DEFAULT 0")
+        if "volume_endurance_initial_min" not in cols_macro:
+            # Volume d'endurance (natation + vélo + course) du plan importé, figé : le coach hebdo réécrit
+            # volume_total_min à chaque génération, ce volume d'origine sert d'enveloppe au garde-fou
+            conn.execute("ALTER TABLE planning_macro_hebdo ADD COLUMN volume_endurance_initial_min INTEGER DEFAULT 0")
+            conn.execute(
+                "UPDATE planning_macro_hebdo SET volume_endurance_initial_min = "
+                "MAX(0, COALESCE(volume_total_min, 0) - COALESCE(min_muscu, 0))"
+            )
 
         cols_macro_seances = {
             row[1] for row in conn.execute("PRAGMA table_info(planning_macro_seances)").fetchall()
@@ -464,6 +500,13 @@ def init_db() -> None:
         for col, col_type in {"rpe_reel": "TEXT", "notes": "TEXT", "activity_id_lie": "TEXT"}.items():
             if col not in cols_macro_seances:
                 conn.execute(f"ALTER TABLE planning_macro_seances ADD COLUMN {col} {col_type}")
+
+        cols_generation = {
+            row[1] for row in conn.execute("PRAGMA table_info(macro_generation_en_cours)").fetchall()
+        }
+        if "reference_depart_json" not in cols_generation:
+            # Repère de départ avec lequel S01 a été demandée, réutilisé tel quel par une reprise
+            conn.execute("ALTER TABLE macro_generation_en_cours ADD COLUMN reference_depart_json TEXT")
 
         # Historique des semaines planifiées remplacées par un nouvel import (suivi du cycle 3:1)
         conn.execute("""
@@ -503,6 +546,7 @@ def init_db() -> None:
             "sortie_longue_ia_auto_velo": "INTEGER NOT NULL DEFAULT 0",
             "sortie_longue_ia_auto_course": "INTEGER NOT NULL DEFAULT 0",
             "objectifs_intermediaires": "TEXT NOT NULL DEFAULT '[]'",
+            "montee_volume": "TEXT NOT NULL DEFAULT 'reguliere'",
         }
         for col, col_def in nouvelles_cols_profils.items():
             if col not in cols_profils_ent:

@@ -71,6 +71,8 @@ class ProfilEntrainementInput(BaseModel):
     consignes_specifiques: str = Field("", max_length=1500)
     # None (champ absent) : les objectifs intermédiaires déjà enregistrés sont conservés
     objectifs_intermediaires: list[ObjectifIntermediaireInput] | None = Field(None, max_length=20)
+    # Montée du volume jusqu'au pic ; None (champ absent) : réglage déjà enregistré conservé
+    montee_volume: Literal["reguliere", "rapide"] | None = None
     activer: bool = True
 
 

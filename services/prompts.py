@@ -11,9 +11,15 @@ from services.coach_unifier import (
     LIBELLES_REGLES_AGENCEMENT,
     appeler_gemini_json,
     construire_contexte_unifie_athlete,
+    enveloppe_volume_semaine,
     formater_cadre_profil_unifie,
     libelle_objectif_intermediaire,
     normaliser_et_valider_seances_semaine,
+    schema_entier,
+    schema_liste,
+    schema_nombre,
+    schema_objet,
+    schema_texte,
 )
 
 
@@ -105,6 +111,50 @@ FORMAT DE SORTIE STRICT (JSON UNIQUEMENT, SANS MARKDOWN) :
   ]
 }
 """
+
+# Structure imposée à la réponse du coach hebdomadaire (sortie structurée Gemini), identique au format ci-dessus
+_TYPES_ETAPE_GARMIN = ["echauffement", "corps", "recuperation", "repos", "retour_calme"]
+_CHAMPS_ETAPE_GARMIN = {
+    "type_etape": schema_texte(enum=_TYPES_ETAPE_GARMIN),
+    "description": schema_texte(),
+    "distance_m": schema_nombre("Mètres ; null pour une étape en durée", nullable=True),
+    "duree_sec": schema_nombre("Secondes ; null pour une étape en distance", nullable=True),
+    "cible_type": schema_texte(enum=["aucune", "fc", "puissance", "allure", "cadence"]),
+    "cible_min": schema_texte("Borne basse : BPM, watts, allure mm:ss ou cadence", nullable=True),
+    "cible_max": schema_texte("Borne haute, même unité que cible_min", nullable=True),
+}
+SCHEMA_REPONSE_HEBDO = schema_objet({
+    "bilan_semaine": schema_texte(),
+    "points_forts": schema_liste(schema_texte()),
+    "alertes_fatigue": schema_liste(schema_texte()),
+    "ajustements_cles": schema_liste(schema_texte()),
+    "programme_semaine_suivante": schema_liste(
+        schema_objet({
+            "jour": schema_texte(enum=list(JOURS_SEMAINE_ORDRE)),
+            "discipline": schema_texte(),
+            "duree_min": schema_entier(),
+            "distance_km": schema_nombre(),
+            "volume": schema_texte(),
+            "intensite": schema_texte(),
+            "cible_cardio_allure": schema_texte(),
+            "consignes": schema_texte(),
+            "nutrition": schema_texte(),
+            "justification_ecart_excel": schema_texte(),
+            "etapes_garmin": schema_liste(
+                schema_objet(
+                    {
+                        **_CHAMPS_ETAPE_GARMIN,
+                        "type_etape": schema_texte(enum=_TYPES_ETAPE_GARMIN + ["repetition"]),
+                        "repetitions": schema_entier("Nombre de répétitions d'un bloc « repetition »", nullable=True),
+                        "etapes": schema_liste(schema_objet(_CHAMPS_ETAPE_GARMIN)),
+                    },
+                    facultatifs=("repetitions", "etapes"),
+                )
+            ),
+        }),
+        min_items=1,
+    ),
+})
 
 
 # État de forme déclaré par l'athlète au moment de générer le training de la semaine
@@ -237,6 +287,7 @@ def nettoyer_et_valider_json(
     quotas_consommes: dict[str, int] | None = None,
     etat_forme: dict[str, Any] | None = None,
     seances_habituelles: dict[str, float] | None = None,
+    enveloppe: dict[str, Any] | None = None,
 ) -> str:
     """
     Normalise et valide la réponse JSON avec les mêmes règles déterministes que le Macro-Planner.
@@ -245,6 +296,8 @@ def nettoyer_et_valider_json(
     L'état de forme déclaré (déjà normalisé) est conservé dans `etat_forme_declare` et ses disciplines
     à éviter sont retirées du programme (`seances_habituelles` : séances par semaine sur 28 jours, utilisées
     pour estimer les séances remplaçables quand le quota de la discipline à éviter est en IA auto).
+    `enveloppe` (cf. enveloppe_volume_semaine) : volume d'endurance prévu et phase de la semaine, pour les contrôles
+    de charge du garde-fou (séances intenses, volume).
     """
     if isinstance(texte_brut, dict):
         data = dict(texte_brut)
@@ -280,6 +333,7 @@ def nettoyer_et_valider_json(
         disciplines_a_eviter=(etat_forme or {}).get("disciplines_a_eviter"),
         motif_eviction=_MOTIFS_EVICTION.get((etat_forme or {}).get("etat"), "discipline à éviter cette semaine"),
         seances_habituelles=seances_habituelles,
+        enveloppe=enveloppe,
     )
 
     programme_valide = []
@@ -424,6 +478,8 @@ def generer_plan_ia(
         prompt=prompt,
         etiquette="Coach Hebdomadaire",
         temperature=0.25,
+        schema=SCHEMA_REPONSE_HEBDO,
+        usage="hebdo",
     )
     return nettoyer_et_valider_json(
         raw_json,
@@ -437,4 +493,10 @@ def generer_plan_ia(
             d: (v or {}).get("seances_hebdo_moy")
             for d, v in ((contexte_unifie.get("historique_garmin_28j") or {}).get("par_sport_hebdo_moy") or {}).items()
         },
+        enveloppe=enveloppe_volume_semaine(
+            profil_entrainement,
+            contexte_unifie.get("planning_excel"),
+            lundi_cible,
+            parse_int_tolerant(semaine.get("minutes_endurance_deja_realisees"), 0),
+        ),
     )
