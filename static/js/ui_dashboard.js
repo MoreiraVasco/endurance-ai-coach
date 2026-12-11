@@ -319,8 +319,9 @@ export function renderPlanIA(rapport) {
   grid.innerHTML = state.planActuel
     .map((s, idx) => {
       const isRepos = (s.discipline || "").toLowerCase().includes("repos");
+      // Envoi vers la montre : Garmin uniquement (pas encore disponible pour COROS)
       const btnGarmin =
-        !isRepos && s.etapes_garmin && s.etapes_garmin.length > 0
+        state.montre.marque === "garmin" && !isRepos && s.etapes_garmin && s.etapes_garmin.length > 0
           ? `<button type="button" onclick="envoyerVersGarmin(${idx}, this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
                Envoyer Garmin
              </button>`
@@ -422,6 +423,16 @@ export function renderActivites() {
           ? `${Number(distKm).toFixed(1)} km • ${Math.round(dureeMin)} min`
           : `${Math.round(dureeMin)} min`;
       const pwrTxt = npW > 0 ? `${npW} W NP` : pwrMoy > 0 ? `${pwrMoy} W` : "-";
+      // Séance COROS sans fichier détaillé (limite de 50 fichiers par 24 h) : signalée dans l'historique
+      const source = a[16];
+      const badgeResume =
+        source === "coros_resume" || source === "coros_sans_fit"
+          ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30" title="${
+              source === "coros_resume"
+                ? "Résumé COROS : courbe, tours et zones arriveront avec « Enrichir les séances » (menu ⌚)"
+                : "Résumé COROS : fichier détaillé indisponible chez COROS"
+            }">résumé</span>`
+          : "";
       const isMuscu = /muscu|strength|renfo|ppg/i.test(String(sport || ""));
       const btnDupliquer = isMuscu
         ? `<button type="button" onclick="dupliquerSeanceMuscu('${escapeHtml(actId)}', event)" class="px-2 py-1 rounded text-[11px] bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 mr-1 transition" title="Dupliquer cette séance à la date souhaitée">
@@ -432,7 +443,7 @@ export function renderActivites() {
         <tr onclick="ouvrirDetailSeance('${escapeHtml(actId)}')" class="hover:bg-slate-800/40 cursor-pointer transition">
           <td class="py-2.5 pr-3 whitespace-nowrap text-slate-300">${escapeHtml(dateAct)}</td>
           <td class="py-2.5 pr-3 whitespace-nowrap">
-            <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${styleBadgeDiscipline(sport)}">${escapeHtml(sport)}</span>
+            <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${styleBadgeDiscipline(sport)}">${escapeHtml(sport)}</span>${badgeResume}
           </td>
           <td class="py-2.5 pr-3 whitespace-nowrap font-semibold text-white">${volTxt}</td>
           <td class="py-2.5 pr-3 whitespace-nowrap text-slate-300">${bpmMoy || "-"} / ${bpmMax || "-"}</td>
@@ -471,6 +482,9 @@ export function ouvrirModalCorbeille() {
           (it) => `
       <div class="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs">
         <div>
+          <span class="mr-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">${
+            String(it.activity_id || "").startsWith("coros_") ? "COROS" : "Garmin"
+          }</span>
           <span class="font-semibold text-white">${escapeHtml(it.date_act || "-")}</span> •
           <span class="text-sky-300">${escapeHtml(it.sport || "-")}</span> •
           <span class="text-slate-400">${Math.round(it.duree_min || 0)} min</span>
@@ -498,7 +512,7 @@ export async function restaurerSeance(actId, btn) {
   try {
     await api.apiRestaurerActivite(actId);
     fermerModalCorbeille();
-    afficherToast("Séance restaurée depuis Garmin !", "success");
+    afficherToast(`Séance restaurée depuis ${String(actId).startsWith("coros_") ? "COROS" : "Garmin"} !`, "success");
     await chargerDashboard();
   } catch (e) {
     // Le bouton redevient utilisable (il restait bloqué sur « ... » après un échec)
@@ -527,7 +541,13 @@ export async function ouvrirDetailSeance(actId) {
     const act = await api.apiGetActiviteDetail(actId);
 
     document.getElementById("detail-titre").innerText = act.nom_seance || act.sport || "Séance";
-    document.getElementById("detail-sous-titre").innerText = `${act.date || "-"} • ${act.sport || "-"}`;
+    const noteSource =
+      act.source_donnees === "coros_resume"
+        ? " • Résumé COROS : courbe, tours et zones arriveront avec « Enrichir les séances » (menu ⌚)"
+        : act.source_donnees === "coros_sans_fit"
+        ? " • Résumé COROS (fichier détaillé indisponible chez COROS)"
+        : "";
+    document.getElementById("detail-sous-titre").innerText = `${act.date || "-"} • ${act.sport || "-"}${noteSource}`;
 
     const distTxt = act.distance_km > 0 ? `${Number(act.distance_km).toFixed(2)} km` : "—";
     const fcTxt = act.bpm_moy > 0 ? `${act.bpm_moy} / ${act.bpm_max || "-"} bpm` : "—";
@@ -889,7 +909,7 @@ export function renderGraphiques(macro, activites) {
             yAxisID: "y"
           },
           {
-            label: "Charge Garmin",
+            label: "Charge d'entraînement",
             data: semaines.map((s) => s.charge_totale || 0),
             type: "line",
             borderColor: "#f43f5e",

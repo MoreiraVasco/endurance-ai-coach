@@ -5,7 +5,6 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from config import GARMIN_EMAIL, GARMIN_PASSWORD
 from core.database import get_connection
 from core.repositories import (
     get_activites_ignorees,
@@ -14,6 +13,7 @@ from core.repositories import (
     get_donnees_dashboard,
     get_donnees_semaine_coach,
     get_historique_plans_coach,
+    get_marque_montre,
     get_profil_athlete,
     get_profil_entrainement_actif,
     lister_profils_entrainement,
@@ -78,8 +78,6 @@ def _generer_training_sync(etat_forme: dict | None = None) -> dict:
 
 
 def _envoyer_workout_sync(seance: dict) -> dict:
-    if not GARMIN_EMAIL or not GARMIN_PASSWORD:
-        raise ValueError("Identifiants Garmin manquants dans .env")
     return envoyer_et_planifier_workout(seance)
 
 
@@ -92,6 +90,7 @@ def obtenir_dashboard():
         profil = get_profil_athlete(conn)
         profil_entrainement_actif = get_profil_entrainement_actif(conn)
         profils_entrainement = lister_profils_entrainement(conn)
+        marque_montre = get_marque_montre(conn)
 
     planning_excel = charger_planning_excel()
 
@@ -141,6 +140,7 @@ def obtenir_dashboard():
         "ignorees": ignorees,
         "macro": macro,
         "planning_excel": planning_excel,
+        "montre": {"marque": marque_montre},
     }
 
 

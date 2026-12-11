@@ -1,9 +1,16 @@
 import math
 import os
 import re
+import threading
+import time
 from datetime import date, datetime, timedelta
-from garminconnect import Garmin
+from garminconnect import (
+    Garmin,
+    GarminConnectAuthenticationError,
+    GarminConnectTooManyRequestsError,
+)
 import config
+from core import secrets_locaux
 from core.database import get_connection, sec_to_pace
 from core.repositories import (
     get_profil_athlete,
@@ -14,6 +21,8 @@ from core.utils import date_du_jour_semaine, lundi_semaine_cible, sans_accents
 from services.metrics_service import (
     FC_REPOS_MAX_PLAUSIBLE,
     FC_REPOS_MIN_PLAUSIBLE,
+    calculer_decouplage_aerobie as _calculer_decouplage_brut,
+    estimer_charge_si_absente as _estimer_charge_si_absente,
     repartir_temps_zones,
 )
 
@@ -23,35 +32,251 @@ from typing import Any, Dict, List, Optional
 # les jetons sont retrouvés même si l'application n'est pas lancée depuis le dossier du projet.
 TOKEN_DIR = config.GARMIN_TOKEN_DIR
 
+# Le compte Garmin se connecte depuis la fenêtre ⌚ du site : e-mail et mot de passe, puis code de validation
+# si Garmin en envoie un. Seuls les jetons de session sont gardés sur le PC (TOKEN_DIR), jamais le mot de passe.
+# Les identifiants GARMIN_EMAIL / GARMIN_PASSWORD du fichier .env (ancienne méthode) restent lus en secours.
+FICHIER_JETONS_GARMIN = "garmin_tokens.json"  # format garminconnect >= 0.3
+FICHIERS_JETONS_ANCIENS = ("oauth1_token.json", "oauth2_token.json")  # ancien format (garth)
+CLE_SECRET_EMAIL_GARMIN = "garmin_email"  # e-mail du compte, pour l'affichage (chiffré, voir core.secrets_locaux)
+DUREE_VALIDITE_CODE_SEC = 10 * 60
+ESSAIS_CODE_MAX = 3
+FORMAT_EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+MESSAGE_GARMIN_NON_CONNECTE = (
+    "Compte Garmin non connecté : connecte-le dans la fenêtre ⌚ Montre (en haut de la page)."
+)
+
+
+class ErreurConnexionGarmin(RuntimeError):
+    """Garmin Connect injoignable ou qui bloque la connexion : rien à corriger dans les identifiants."""
+
+
+# Connexion commencée depuis le site et qui attend le code de validation (un seul compte à la fois).
+_connexion_en_attente: dict | None = None
+_verrou_connexion = threading.Lock()
+
+
+def _chemins_jetons_garmin() -> list[str]:
+    if TOKEN_DIR.lower().endswith(".json") and not os.path.isdir(TOKEN_DIR):
+        return [TOKEN_DIR]
+    return [os.path.join(TOKEN_DIR, nom) for nom in (FICHIER_JETONS_GARMIN, *FICHIERS_JETONS_ANCIENS)]
+
+
+def session_garmin_presente() -> bool:
+    """Vrai si une session Garmin (jetons) est enregistrée sur ce PC."""
+    return any(os.path.isfile(chemin) for chemin in _chemins_jetons_garmin())
+
+
+def _sauvegarder_jetons(garmin: Garmin) -> None:
+    """Écrit les jetons de session dans TOKEN_DIR (lève une exception si l'écriture échoue)."""
+    if not TOKEN_DIR.lower().endswith(".json"):
+        os.makedirs(TOKEN_DIR, exist_ok=True)
+    if hasattr(garmin, "garth") and hasattr(garmin.garth, "dump"):
+        garmin.garth.dump(TOKEN_DIR)
+    elif hasattr(garmin, "client") and hasattr(garmin.client, "dump"):
+        garmin.client.dump(TOKEN_DIR)
+    else:
+        raise RuntimeError("cette version de garminconnect ne sait pas enregistrer la session")
+
 
 def connecter_garmin() -> Garmin:
-    """Authentifie et retourne un client Garmin Connect (avec réutilisation du jeton local)."""
-    if os.path.isdir(TOKEN_DIR):
+    """
+    Client Garmin Connect authentifié : session enregistrée lors de la connexion faite depuis le site,
+    à défaut identifiants GARMIN_EMAIL / GARMIN_PASSWORD du fichier .env.
+    """
+    erreur_session: Exception | None = None
+    if session_garmin_presente():
         try:
             garmin = Garmin()
             garmin.login(TOKEN_DIR)
             return garmin
-        except Exception:
-            pass
+        except Exception as exc:
+            erreur_session = exc
 
-    email = getattr(config, "GARMIN_EMAIL", "")
-    password = getattr(config, "GARMIN_PASSWORD", "")
+    email = (getattr(config, "GARMIN_EMAIL", "") or "").strip()
+    password = getattr(config, "GARMIN_PASSWORD", "") or ""
     if not email or not password:
-        raise ValueError("GARMIN_EMAIL ou GARMIN_PASSWORD manquant dans config.py.")
+        if erreur_session is None:
+            raise ValueError(MESSAGE_GARMIN_NON_CONNECTE)
+        print(f"[Garmin] Session enregistrée inutilisable : {type(erreur_session).__name__}", flush=True)
+        if isinstance(erreur_session, GarminConnectAuthenticationError):
+            raise ValueError("La session Garmin a expiré : reconnecte ton compte dans la fenêtre ⌚ Montre.")
+        raise ErreurConnexionGarmin(
+            f"Garmin Connect ne répond pas ({type(erreur_session).__name__}) : réessaie dans quelques minutes."
+        )
 
     garmin = Garmin(email, password)
     garmin.login()
 
     try:
-        os.makedirs(TOKEN_DIR, exist_ok=True)
-        if hasattr(garmin, "garth") and hasattr(garmin.garth, "dump"):
-            garmin.garth.dump(TOKEN_DIR)
-        elif hasattr(garmin, "client") and hasattr(garmin.client, "dump"):
-            garmin.client.dump(TOKEN_DIR)
+        _sauvegarder_jetons(garmin)
     except Exception:
         pass
 
     return garmin
+
+
+def _masquer_email(email: str | None) -> str | None:
+    if not email:
+        return None
+    local, _, domaine = email.partition("@")
+    return f"{local[:2]}•••@{domaine}" if domaine else "•••"
+
+
+def _attente_valide() -> dict | None:
+    """Connexion en attente de code encore valable ; une attente expirée est oubliée."""
+    global _connexion_en_attente
+    attente = _connexion_en_attente
+    if attente is not None and time.monotonic() > attente["expire"]:
+        _connexion_en_attente = None
+        return None
+    return attente
+
+
+def etat_connexion_garmin() -> dict:
+    """État de la connexion Garmin pour la fenêtre ⌚ (aucun secret : l'e-mail est masqué)."""
+    email = secrets_locaux.lire(CLE_SECRET_EMAIL_GARMIN)
+    attente = _attente_valide()
+    return {
+        "connecte": session_garmin_presente(),
+        "compte": _masquer_email(email),
+        "connecte_le": secrets_locaux.date_enregistrement(CLE_SECRET_EMAIL_GARMIN) if email else None,
+        "identifiants_env": bool(getattr(config, "GARMIN_EMAIL", None) and getattr(config, "GARMIN_PASSWORD", None)),
+        "code_en_attente": attente is not None,
+        "compte_en_attente": _masquer_email(attente["email"]) if attente else None,
+    }
+
+
+def _erreur_connexion_garmin(exc: Exception) -> Exception:
+    """Erreur de garminconnect traduite en message lisible (le détail technique reste dans la console)."""
+    print(f"[Garmin] Échec de la connexion depuis le site : {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+    if isinstance(exc, GarminConnectTooManyRequestsError):
+        return ErreurConnexionGarmin(
+            "Garmin bloque temporairement les connexions depuis ce PC (trop de tentatives) : "
+            "réessaie dans 15 à 30 minutes."
+        )
+    if isinstance(exc, GarminConnectAuthenticationError):
+        return ValueError(
+            "Garmin refuse ces identifiants : vérifie l'e-mail et le mot de passe de ton compte Garmin Connect."
+        )
+    return ErreurConnexionGarmin(
+        "Garmin Connect est injoignable pour le moment : vérifie ta connexion internet et réessaie dans quelques minutes."
+    )
+
+
+def _finaliser_connexion(garmin: Garmin, email: str) -> None:
+    garmin.password = None
+    try:
+        _sauvegarder_jetons(garmin)
+    except Exception as exc:
+        raise ErreurConnexionGarmin(
+            f"Connexion acceptée par Garmin, mais la session n'a pas pu être enregistrée sur ce PC "
+            f"({type(exc).__name__}) : vérifie les droits du dossier {TOKEN_DIR}."
+        ) from None
+    try:
+        secrets_locaux.enregistrer(CLE_SECRET_EMAIL_GARMIN, email)
+    except Exception as exc:
+        print(f"[Garmin] E-mail du compte non mémorisé pour l'affichage ({type(exc).__name__}).", flush=True)
+    print("[Garmin] Compte connecté depuis le site : session enregistrée.", flush=True)
+
+
+def demarrer_connexion_garmin(email: str, mot_de_passe: str) -> dict:
+    """
+    Connecte le compte Garmin saisi sur le site. Retourne {"statut": "connecte"} ou, si Garmin envoie un
+    code de validation, {"statut": "code_requis"} : la connexion se termine alors avec valider_code_garmin().
+    Le mot de passe n'est jamais enregistré : seuls les jetons de session le sont.
+    """
+    global _connexion_en_attente
+    email = (email or "").strip()
+    if len(email) > 254 or not FORMAT_EMAIL.fullmatch(email):
+        raise ValueError("Adresse e-mail invalide : saisis celle de ton compte Garmin Connect.")
+    if not mot_de_passe or len(mot_de_passe) > 256:
+        raise ValueError("Saisis le mot de passe de ton compte Garmin Connect.")
+    if not _verrou_connexion.acquire(blocking=False):
+        raise ValueError("Une connexion Garmin est déjà en cours : patiente quelques secondes.")
+    try:
+        _connexion_en_attente = None
+        garmin = Garmin(email, mot_de_passe, return_on_mfa=True)
+        try:
+            statut, etat_client = garmin.login()
+        except Exception as exc:
+            raise _erreur_connexion_garmin(exc) from None
+        if statut == "needs_mfa":
+            garmin.password = None  # le code de validation suffit pour terminer
+            _connexion_en_attente = {
+                "garmin": garmin,
+                "etat": etat_client,
+                "email": email,
+                "expire": time.monotonic() + DUREE_VALIDITE_CODE_SEC,
+                "essais": 0,
+            }
+            print("[Garmin] Connexion depuis le site : Garmin demande un code de validation.", flush=True)
+            return {
+                "statut": "code_requis",
+                "message": "Garmin vient d'envoyer un code de validation (e-mail ou SMS) : saisis-le pour terminer.",
+            }
+        _finaliser_connexion(garmin, email)
+        return {"statut": "connecte", "message": "Compte Garmin connecté."}
+    finally:
+        _verrou_connexion.release()
+
+
+def valider_code_garmin(code: str) -> dict:
+    """Termine la connexion commencée par demarrer_connexion_garmin() avec le code reçu (3 essais, 10 minutes)."""
+    global _connexion_en_attente
+    code = re.sub(r"\s+", "", code or "")
+    if not re.fullmatch(r"\d{4,8}", code):
+        raise ValueError("Saisis le code à 6 chiffres envoyé par Garmin.")
+    if not _verrou_connexion.acquire(blocking=False):
+        raise ValueError("Une vérification Garmin est déjà en cours : patiente quelques secondes.")
+    try:
+        attente = _attente_valide()
+        if attente is None:
+            raise ValueError("Aucune connexion Garmin n'attend de code (ou le code a expiré) : recommence la connexion.")
+        garmin = attente["garmin"]
+        client = getattr(garmin, "client", None)
+        try:
+            if client is not None and hasattr(client, "resume_login"):
+                client.resume_login(attente["etat"], code)
+            else:
+                garmin.resume_login(attente["etat"], code)
+        except GarminConnectAuthenticationError as exc:
+            # garminconnect signale aussi une coupure réseau pendant la vérification comme un refus du code
+            if "connection error" in str(exc).lower():
+                print(f"[Garmin] Vérification du code interrompue : {str(exc)[:200]}", flush=True)
+                raise ErreurConnexionGarmin(
+                    "Garmin Connect injoignable pendant la vérification du code : réessaie dans un instant."
+                ) from None
+            attente["essais"] += 1
+            restants = ESSAIS_CODE_MAX - attente["essais"]
+            if restants <= 0:
+                _connexion_en_attente = None
+                raise ValueError("Code refusé trois fois : recommence la connexion pour recevoir un nouveau code.") from None
+            raise ValueError(f"Code refusé par Garmin : vérifie-le et réessaie ({restants} essai(s) restant(s)).") from None
+        except Exception as exc:
+            raise _erreur_connexion_garmin(exc) from None
+        _connexion_en_attente = None
+        _finaliser_connexion(garmin, attente["email"])
+        return {"statut": "connecte", "message": "Compte Garmin connecté."}
+    finally:
+        _verrou_connexion.release()
+
+
+def annuler_connexion_garmin() -> None:
+    """Abandonne la connexion qui attendait un code de validation."""
+    global _connexion_en_attente
+    _connexion_en_attente = None
+
+
+def deconnecter_garmin() -> None:
+    """Oublie la session Garmin enregistrée sur ce PC (jetons de session et e-mail affiché)."""
+    annuler_connexion_garmin()
+    for chemin in _chemins_jetons_garmin():
+        try:
+            os.remove(chemin)
+        except FileNotFoundError:
+            pass
+    secrets_locaux.effacer(CLE_SECRET_EMAIL_GARMIN)
+    print("[Garmin] Session Garmin supprimée de ce PC.", flush=True)
 
 
 def obtenir_lundi_semaine(date_ref: date | None = None) -> date:
@@ -141,84 +366,6 @@ def _extraire_courbe_telemetrique(details_bruts: dict, max_points: int = 150) ->
         })
 
     return courbe
-
-
-def _calculer_decouplage_brut(courbe: list[dict], sport: str) -> float:
-    """Calcule le découplage aérobie global (Pw:HR ou Pa:HR) entre la 1re et la 2e moitié."""
-    if len(courbe) < 10:
-        return 0.0
-
-    sport_low = (sport or "").lower()
-    est_velo = any(k in sport_low for k in ("cycl", "bik", "ride", "vel"))
-    est_course = any(k in sport_low for k in ("run", "course"))
-    if not est_velo and not est_course:
-        return 0.0
-
-    pts_valides = [p for p in courbe if p.get("hr") and p["hr"] > 40]
-    if len(pts_valides) < 10:
-        return 0.0
-
-    if est_velo and sum(1 for p in pts_valides if (p.get("pwr") or 0) > 0) >= len(pts_valides) * 0.5:
-        pts_valides = [p for p in pts_valides if (p.get("pwr") or 0) > 0]
-        extraire = lambda p: float(p["pwr"])
-    else:
-        pts_valides = [p for p in pts_valides if (p.get("vit_kmh") or 0) > 0]
-        extraire = lambda p: (float(p["vit_kmh"]) * 1000.0) / 60.0
-
-    if len(pts_valides) < 10:
-        return 0.0
-
-    milieu = len(pts_valides) // 2
-    m1 = pts_valides[:milieu]
-    m2 = pts_valides[milieu:]
-
-    hr1 = sum(p["hr"] for p in m1) / len(m1)
-    hr2 = sum(p["hr"] for p in m2) / len(m2)
-    out1 = sum(extraire(p) for p in m1) / len(m1)
-    out2 = sum(extraire(p) for p in m2) / len(m2)
-
-    if hr1 <= 0 or hr2 <= 0 or out1 <= 0:
-        return 0.0
-
-    ef1 = out1 / hr1
-    ef2 = out2 / hr2
-    return round(((ef1 - ef2) / ef1) * 100.0, 2)
-
-
-def _estimer_charge_si_absente(
-    duree_min: float,
-    bpm_moy: int,
-    puissance_moy: int,
-    ftp_velo: int,
-    sport: str,
-    fc_repos: float = 52.0,
-    fc_max: float = 200.0,
-) -> float:
-    """
-    Calcule une charge physiologique (Banister TRIMP ou TSS puissance) lorsque Garmin
-    n'exporte pas activityTrainingLoad (ex: BODY BIKE, piscine sans ceinture cardio).
-    Le TRIMP utilise la FC de repos de référence et la FC max estimées de l'athlète (valeurs
-    génériques 52 / 200 BPM seulement si elles ne sont pas encore connues).
-    """
-    if duree_min <= 0:
-        return 0.0
-
-    sport_low = (sport or "").lower()
-    if puissance_moy > 0 and ftp_velo > 0 and any(k in sport_low for k in ("cycl", "bik", "ride", "vel")):
-        intensity_factor = puissance_moy / float(ftp_velo)
-        tss_est = ((duree_min * 60.0) * puissance_moy * intensity_factor) / (ftp_velo * 36.0)
-        return round(max(1.0, tss_est), 1)
-
-    if bpm_moy > 55:
-        if not (30.0 <= fc_repos < fc_max - 40.0):
-            fc_repos, fc_max = 52.0, 200.0
-        hrr = max(0.25, min(1.0, (bpm_moy - fc_repos) / (fc_max - fc_repos)))
-        trimp = duree_min * hrr * 0.64 * math.exp(1.92 * hrr)
-        return round(max(1.0, trimp), 1)
-
-    # Repli minimal si ni FC ni puissance (ex: natation en piscine sans capteur)
-    facteur = 0.85 if "swim" in sport_low or "nat" in sport_low else 0.7
-    return round(duree_min * facteur, 1)
 
 
 def collecter_telemetrie_activite(

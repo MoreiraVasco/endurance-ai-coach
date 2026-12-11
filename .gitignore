@@ -6,10 +6,12 @@ __pycache__/
 venv/
 env/
 
-# Secrets & jetons Garmin / API
+# Secrets & jetons Garmin / COROS / API
 .env
 .garth/
 .garmin_tokens/
+.coros_tokens/
+.connexions/
 *token*.json
 
 # Données locales (base SQLite & plannings Excel)

@@ -554,6 +554,31 @@ def sauvegarder_profil_athlete(conn: sqlite3.Connection, data: dict) -> dict:
     return get_profil_athlete(conn)
 
 
+MARQUES_MONTRE = {"garmin": "Garmin", "coros": "COROS"}
+
+
+def get_marque_montre(conn: sqlite3.Connection) -> str:
+    """Marque de la montre synchronisée (« garmin » par défaut)."""
+    row = conn.execute("SELECT marque_montre FROM profil_athlete WHERE id = 1").fetchone()
+    marque = str(row[0] or "").strip().lower() if row else ""
+    return marque if marque in MARQUES_MONTRE else "garmin"
+
+
+def set_marque_montre(conn: sqlite3.Connection, marque: str) -> str:
+    """Enregistre la marque de montre à synchroniser ; lève ValueError pour une marque inconnue."""
+    marque = str(marque or "").strip().lower()
+    if marque not in MARQUES_MONTRE:
+        raise ValueError(f"Marque de montre inconnue : {marque or '(vide)'} (attendu : garmin ou coros).")
+    conn.execute(
+        """
+        INSERT INTO profil_athlete (id, marque_montre) VALUES (1, ?)
+        ON CONFLICT(id) DO UPDATE SET marque_montre = excluded.marque_montre
+        """,
+        (marque,),
+    )
+    return marque
+
+
 def activite_existe(conn: sqlite3.Connection, act_id: str) -> bool:
     row = conn.execute("SELECT 1 FROM activites WHERE activity_id = ?", (act_id,)).fetchone()
     if row is not None:
@@ -563,7 +588,7 @@ def activite_existe(conn: sqlite3.Connection, act_id: str) -> bool:
 
 
 def supprimer_activite(conn: sqlite3.Connection, activity_id: str) -> bool:
-    """Supprime une séance de la base locale (et la met en corbeille Garmin si applicable)."""
+    """Supprime une séance de la base locale (et la met dans la corbeille de la montre si applicable)."""
     infos = conn.execute(
         "SELECT date_act, sport, distance_km, duree_min FROM activites WHERE activity_id = ?",
         (activity_id,),
@@ -584,7 +609,7 @@ def supprimer_activite(conn: sqlite3.Connection, activity_id: str) -> bool:
 
 
 def get_activites_ignorees(conn: sqlite3.Connection) -> list[dict]:
-    """Retourne la liste des séances Garmin supprimées disponibles pour restauration."""
+    """Retourne la liste des séances de la montre supprimées, disponibles pour restauration."""
     rows = conn.execute(
         """
         SELECT activity_id, date_suppression, date_act, sport, distance_km, duree_min
@@ -623,8 +648,8 @@ def sauvegarder_activite(conn: sqlite3.Connection, act_id: str, d: dict) -> None
             temps_z2_min, temps_z3_plus_min, decouplage_pct, puissance_moy, cadence_moy,
             te_aerobie, details_json, nom_seance, te_anaerobie, training_load, tss,
             np_watts, variability_index, denivele_pos, swolf, dynamiques_json,
-            laps_json, zones_fc_json, courbe_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            laps_json, zones_fc_json, courbe_json, source_donnees
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(activity_id) DO UPDATE SET
             date_act = excluded.date_act,
             sport = excluded.sport,
@@ -650,7 +675,8 @@ def sauvegarder_activite(conn: sqlite3.Connection, act_id: str, d: dict) -> None
             dynamiques_json = excluded.dynamiques_json,
             laps_json = excluded.laps_json,
             zones_fc_json = excluded.zones_fc_json,
-            courbe_json = excluded.courbe_json
+            courbe_json = excluded.courbe_json,
+            source_donnees = COALESCE(excluded.source_donnees, activites.source_donnees)
         """,
         (
             act_id,
@@ -679,6 +705,7 @@ def sauvegarder_activite(conn: sqlite3.Connection, act_id: str, d: dict) -> None
             json.dumps(d["laps"], ensure_ascii=False),
             json.dumps(d["zones_fc"], ensure_ascii=False),
             json.dumps(d["courbe"], ensure_ascii=False),
+            d.get("source_donnees"),
         ),
     )
 
@@ -818,6 +845,23 @@ def sauvegarder_etat_physiologique(
         """,
         (jour, hrv_val, rhr_val, sleep_val, readiness_val, bb_val),
     )
+
+
+def get_activites_coros_a_enrichir(conn: sqlite3.Connection, limit: int = 10) -> list[tuple]:
+    """Séances COROS arrivées en résumé (sans fichier FIT), les plus récentes d'abord."""
+    return conn.execute(
+        """
+        SELECT activity_id, date_act, sport, nom_seance, distance_km, duree_min
+        FROM activites WHERE source_donnees = 'coros_resume'
+        ORDER BY date_act DESC LIMIT ?
+        """,
+        (limit,),
+    ).fetchall()
+
+
+def compter_activites_coros_a_enrichir(conn: sqlite3.Connection) -> int:
+    row = conn.execute("SELECT COUNT(*) FROM activites WHERE source_donnees = 'coros_resume'").fetchone()
+    return int(row[0] or 0) if row else 0
 
 
 def get_activites_a_enrichir(conn: sqlite3.Connection, limit: int = 20) -> list[tuple]:
@@ -1296,7 +1340,7 @@ def get_activite_par_id(conn: sqlite3.Connection, activity_id: str) -> dict | No
                bpm_moy, bpm_max, temps_z2_min, temps_z3_plus_min, decouplage_pct,
                puissance_moy, np_watts, variability_index, cadence_moy, te_aerobie,
                te_anaerobie, training_load, tss, denivele_pos, swolf,
-               dynamiques_json, laps_json, zones_fc_json, courbe_json
+               dynamiques_json, laps_json, zones_fc_json, courbe_json, source_donnees
         FROM activites WHERE activity_id = ?
         """,
         (activity_id,),
@@ -1340,6 +1384,7 @@ def get_activite_par_id(conn: sqlite3.Connection, activity_id: str) -> dict | No
         "laps": json.loads(row[22]) if row[22] else [],
         "zones_fc": json.loads(row[23]) if row[23] else [],
         "courbe": courbe_pts,
+        "source_donnees": row[25],
     }
 
 
@@ -1348,7 +1393,8 @@ def get_donnees_dashboard(conn: sqlite3.Connection) -> tuple[list, tuple | None,
         """
         SELECT date_act, sport, distance_km, duree_min, bpm_moy, bpm_max,
                temps_z2_min, temps_z3_plus_min, decouplage_pct, puissance_moy,
-               cadence_moy, te_aerobie, activity_id, training_load, np_watts, denivele_pos
+               cadence_moy, te_aerobie, activity_id, training_load, np_watts, denivele_pos,
+               source_donnees
         FROM activites ORDER BY date_act DESC LIMIT 15
         """
     ).fetchall()

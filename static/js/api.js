@@ -109,6 +109,106 @@ export async function apiEnvoyerWorkoutGarmin(seance) {
   return parseJsonResponse(res, "Erreur envoi Garmin");
 }
 
+// Montre connectée (Garmin ou COROS)
+export async function apiGetMontre() {
+  const res = await fetch("/api/montre");
+  return parseJsonResponse(res, "Erreur lecture de la montre");
+}
+
+export async function apiChoisirMarqueMontre(marque) {
+  const res = await fetch("/api/montre", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ marque })
+  });
+  return parseJsonResponse(res, "Erreur choix de la montre");
+}
+
+export async function apiDemarrerConnexionCoros() {
+  const res = await fetch("/api/montre/coros/connexion", { method: "POST" });
+  return parseJsonResponse(res, "Erreur connexion COROS");
+}
+
+export async function apiVerifierConnexionCoros() {
+  const res = await fetch("/api/montre/coros/connexion/verifier", { method: "POST" });
+  return parseJsonResponse(res, "Erreur vérification COROS");
+}
+
+export async function apiDeconnecterCoros() {
+  const res = await fetch("/api/montre/coros/deconnexion", { method: "POST" });
+  return parseJsonResponse(res, "Erreur déconnexion COROS");
+}
+
+export async function apiDiagnosticCoros() {
+  const res = await fetch("/api/montre/coros/diagnostic", { method: "POST" });
+  return parseJsonResponse(res, "Erreur diagnostic COROS");
+}
+
+// Compte Garmin connecté depuis le site (fenêtre ⌚) : le mot de passe ne sert qu'à ouvrir la session
+function posterJson(url, corps) {
+  return fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(corps)
+  });
+}
+
+export async function apiConnecterGarmin(email, motDePasse) {
+  const res = await posterJson("/api/montre/garmin/connexion", { email, mot_de_passe: motDePasse });
+  return parseJsonResponse(res, "Erreur connexion Garmin");
+}
+
+export async function apiValiderCodeGarmin(code) {
+  const res = await posterJson("/api/montre/garmin/code", { code });
+  return parseJsonResponse(res, "Erreur code Garmin");
+}
+
+export async function apiAnnulerConnexionGarmin() {
+  const res = await fetch("/api/montre/garmin/annuler", { method: "POST" });
+  return parseJsonResponse(res, "Erreur annulation Garmin");
+}
+
+export async function apiDeconnecterGarmin() {
+  const res = await fetch("/api/montre/garmin/deconnexion", { method: "POST" });
+  return parseJsonResponse(res, "Erreur déconnexion Garmin");
+}
+
+// Clés API Gemini saisies sur le site (fenêtre ⚙) : une seule est utilisée à la fois. Le serveur ne renvoie
+// jamais une clé, seulement sa fin.
+export async function apiGetConnexions() {
+  const res = await fetch("/api/connexions");
+  return parseJsonResponse(res, "Erreur lecture des connexions");
+}
+
+export async function apiAjouterCleGemini(cle, nom) {
+  const res = await posterJson("/api/connexions/gemini/cles", { cle, nom });
+  return parseJsonResponse(res, "Erreur ajout de la clé");
+}
+
+export async function apiActiverCleGemini(idCle) {
+  const res = await fetch(`/api/connexions/gemini/cles/${encodeURIComponent(idCle)}/activer`, { method: "POST" });
+  return parseJsonResponse(res, "Erreur changement de clé");
+}
+
+export async function apiRenommerCleGemini(idCle, nom) {
+  const res = await fetch(`/api/connexions/gemini/cles/${encodeURIComponent(idCle)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nom })
+  });
+  return parseJsonResponse(res, "Erreur renommage de la clé");
+}
+
+export async function apiSupprimerCleGemini(idCle) {
+  const res = await fetch(`/api/connexions/gemini/cles/${encodeURIComponent(idCle)}`, { method: "DELETE" });
+  return parseJsonResponse(res, "Erreur suppression de la clé");
+}
+
+export async function apiImporterCleEnv() {
+  const res = await fetch("/api/connexions/gemini/importer-env", { method: "POST" });
+  return parseJsonResponse(res, "Erreur reprise de la clé du fichier .env");
+}
+
 export async function apiGetActiviteDetail(actId) {
   const res = await fetch(`/api/activite/${encodeURIComponent(actId)}`);
   return parseJsonResponse(res, "Séance introuvable");

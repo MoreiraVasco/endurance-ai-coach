@@ -16,6 +16,8 @@ def chemin_projet(valeur: str) -> str:
 
 
 
+# Facultatifs depuis que la clé Gemini et le compte Garmin se renseignent sur le site (bouton ⚙ et fenêtre ⌚) :
+# ces valeurs du .env ne servent plus que de secours (la clé saisie sur le site est prioritaire).
 GARMIN_EMAIL = os.getenv("GARMIN_EMAIL")
 GARMIN_PASSWORD = os.getenv("GARMIN_PASSWORD")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
@@ -33,4 +35,9 @@ DB_PATH = chemin_projet(os.getenv("DB_PATH", "data/ironman.db"))
 EXCEL_PATH = chemin_projet(os.getenv("EXCEL_PATH", "data/Programme_final_IRONMAN_V3.xlsx"))
 # Jetons de session Garmin Connect (réutilisés pour éviter une reconnexion à chaque synchro)
 GARMIN_TOKEN_DIR = chemin_projet(os.getenv("GARMIN_TOKEN_DIR", ".garmin_tokens"))
+# Connexion COROS (jetons OAuth du serveur officiel, propres à ce PC) et adresse de la passerelle COROS
+COROS_TOKEN_DIR = chemin_projet(os.getenv("COROS_TOKEN_DIR", ".coros_tokens"))
+COROS_MCP_GATEWAY = os.getenv("COROS_MCP_GATEWAY", "https://mcp.coros.com")
+# Secrets saisis sur le site (clé API Gemini, e-mail Garmin), chiffrés avec le compte Windows
+CONNEXIONS_DIR = chemin_projet(os.getenv("CONNEXIONS_DIR", ".connexions"))
 STATIC_DIR = str(BASE_DIR / "static")

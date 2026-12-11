@@ -463,6 +463,8 @@ def init_db() -> None:
             "laps_json": "TEXT",
             "zones_fc_json": "TEXT",
             "courbe_json": "TEXT",
+            # Origine des données : NULL (Garmin, saisie), coros_fit (fichier FIT complet), coros_resume (à enrichir)
+            "source_donnees": "TEXT",
         }
         for col, col_type in nouvelles_colonnes.items():
             if col not in colonnes_existantes:
@@ -532,6 +534,9 @@ def init_db() -> None:
         }
         if "z2_auto" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN z2_auto INTEGER DEFAULT 0")
+        # Marque de la montre synchronisée (garmin ou coros)
+        if "marque_montre" not in cols_profil:
+            conn.execute("ALTER TABLE profil_athlete ADD COLUMN marque_montre TEXT DEFAULT 'garmin'")
 
         cols_profils_ent = {
             row[1] for row in conn.execute("PRAGMA table_info(profils_entrainement)").fetchall()

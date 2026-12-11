@@ -11,6 +11,7 @@ from google import genai
 from google.genai import types
 
 import config
+from core import cles_gemini
 from core.database import (
     JOURS_SEMAINE_ORDRE,
     NIVEAUX_OBJECTIF,
@@ -92,6 +93,7 @@ LIBELLES_NATURE_ERREUR = {
     "reponse": "réponse vide ou JSON invalide",
     "schema": "schéma de réponse refusé",
     "modele": "modèle introuvable ou non autorisé",
+    "cle": "clé API refusée",
     "autre": "erreur",
 }
 _NOMS_ERREURS_RESEAU = {"ConnectError", "ConnectTimeout", "ReadTimeout", "ReadError", "RemoteProtocolError", "Timeout"}
@@ -170,6 +172,8 @@ def _nature_erreur_gemini(exc: Exception) -> str:
         or type(exc).__name__ in _NOMS_ERREURS_RESEAU
     ):
         return "serveur"
+    if "API_KEY_INVALID" in texte or "API key not valid" in texte or "API key expired" in texte:
+        return "cle"
     if code in (400, None) and re.search(r"(?i)schema", texte):
         return "schema"
     # 403/404 : modèle inconnu ou refusé ; FAILED_PRECONDITION : modèle non ouvert à ce niveau de compte
@@ -221,13 +225,19 @@ def _generer_json_une_fois(
         raise ReponseGeminiInvalide(f"JSON invalide{_precision_fin_reponse(response)} : {exc}") from exc
 
 
-def _erreur_gemini_finale(nature: str, modele: str, exc: Exception | None) -> RuntimeError:
-    """Message affiché dans l'application quand la relance (et le modèle de secours) n'ont pas suffi."""
+def _erreur_gemini_finale(
+    nature: str, modele: str, exc: Exception | None, libelle_cle: str | None = None
+) -> RuntimeError:
+    """
+    Message affiché dans l'application quand la relance (et le modèle de secours) n'ont pas suffi.
+    `libelle_cle` nomme la clé utilisée (« « Perso » », « du fichier .env ») quand elle est en cause.
+    """
     detail = _texte_erreur(exc) if exc is not None else ""
+    avec_cle = f" avec la clé {libelle_cle}" if libelle_cle else ""
     messages = {
         "quota_jour": (
-            f"Quota journalier (RPD) Gemini atteint pour '{modele}'. Réessaie après sa réinitialisation, à minuit "
-            "heure du Pacifique (9 h à Paris)."
+            f"Quota journalier (RPD) Gemini atteint pour '{modele}'{avec_cle}. Réessaie après sa réinitialisation, "
+            "à minuit heure du Pacifique (9 h à Paris)."
         ),
         "quota_minute": (
             f"Limite de requêtes par minute de Gemini atteinte pour '{modele}', même après une relance automatique. "
@@ -245,8 +255,65 @@ def _erreur_gemini_finale(nature: str, modele: str, exc: Exception | None) -> Ru
             f"Modèle '{modele}' introuvable ou non autorisé pour ta clé API ({detail}) : vérifie GEMINI_MODEL, "
             "GEMINI_MODEL_MACRO et GEMINI_MODEL_HEBDO dans le .env."
         ),
+        "cle": (
+            f"Clé API Gemini{f' {libelle_cle}' if libelle_cle else ''} refusée par Google (invalide, expirée ou "
+            "supprimée) : remplace-la ou choisis une autre clé dans la fenêtre « Connexions » (bouton ⚙ en haut "
+            "de la page)."
+        ),
     }
     return RuntimeError(messages.get(nature) or f"Échec génération Gemini ({modele}) : {exc}")
+
+
+# Clé copiée depuis Google AI Studio (AIza...) ou Vertex AI (AQ....) : lettres, chiffres, « . », « _ » et « - »
+FORMAT_CLE_GEMINI = re.compile(r"[A-Za-z0-9._-]{20,200}")
+
+
+def cle_env_gemini() -> str:
+    """Clé du fichier .env ou des variables d'environnement GEMINI_API_KEY / GOOGLE_API_KEY (vide si aucune)."""
+    return (
+        getattr(config, "GEMINI_API_KEY", None)
+        or getattr(config, "GOOGLE_API_KEY", None)
+        or os.getenv("GEMINI_API_KEY")
+        or os.getenv("GOOGLE_API_KEY")
+        or ""
+    ).strip()
+
+
+def cle_gemini_utilisee() -> tuple[str, str | None, str | None]:
+    """
+    (clé, origine, libellé) de la clé API Gemini utilisée : la clé choisie parmi celles saisies sur le site
+    (origine « application », prioritaire, libellé « « Perso » »), sinon celle du fichier .env ou des variables
+    d'environnement (origine « env », libellé « du fichier .env »), sinon ("", None, None).
+    """
+    active = cles_gemini.cle_active()
+    if active:
+        return active[0], "application", f"« {active[1]} »"
+    cle = cle_env_gemini()
+    return (cle, "env", "du fichier .env") if cle else ("", None, None)
+
+
+def cle_api_gemini() -> tuple[str, str | None]:
+    """Clé API Gemini utilisée et son origine (« application », « env » ou None) : voir cle_gemini_utilisee()."""
+    cle, origine, _libelle = cle_gemini_utilisee()
+    return cle, origine
+
+
+def verifier_cle_gemini(cle: str) -> tuple[bool | None, str]:
+    """
+    Vérifie une clé auprès de Google en listant les modèles (aucune génération : rien n'est décompté du quota
+    journalier). True : clé acceptée ; False : clé refusée ; None : vérification impossible (réseau, clé Vertex AI).
+    """
+    try:
+        client = genai.Client(api_key=cle, http_options=types.HttpOptions(timeout=15_000))
+        next(iter(client.models.list(config={"page_size": 1})), None)
+        return True, "Clé vérifiée auprès de Google."
+    except Exception as exc:  # la nature de l'erreur décide : clé refusée ou simple vérification impossible
+        texte = str(exc)
+        if "API_KEY_INVALID" in texte or "API key not valid" in texte or "PERMISSION_DENIED" in texte:
+            if cle.startswith("AQ."):
+                return None, "Clé Vertex AI enregistrée : elle sera vérifiée à la première génération."
+            return False, "Google refuse cette clé : copie-la en entier depuis Google AI Studio et réessaie."
+        return None, f"Clé enregistrée sans vérification : Google est injoignable pour le moment ({type(exc).__name__})."
 
 
 def appeler_gemini_json(
@@ -267,15 +334,12 @@ def appeler_gemini_json(
     - `usage` ('macro' ou 'hebdo') choisit le modèle (`modele_gemini`). Si ce modèle dédié reste indisponible
       (quota, saturation, réponse inexploitable, modèle introuvable), l'appel bascule sur GEMINI_MODEL.
     """
-    cle_api = (
-        getattr(config, "GEMINI_API_KEY", None)
-        or getattr(config, "GOOGLE_API_KEY", None)
-        or os.getenv("GEMINI_API_KEY")
-        or os.getenv("GOOGLE_API_KEY")
-        or ""
-    ).strip()
+    # Clé lue à chaque appel : passer sur une autre clé dans la fenêtre ⚙ vaut dès l'appel suivant
+    cle_api, _origine, libelle_cle = cle_gemini_utilisee()
     if not cle_api:
-        raise RuntimeError("Clé GEMINI_API_KEY manquante dans .env / config.py.")
+        raise RuntimeError(
+            "Clé API Gemini manquante : ajoute-la dans la fenêtre « Connexions » (bouton ⚙ en haut de la page)."
+        )
 
     modeles = list(dict.fromkeys((modele_gemini(usage), modele_gemini())))
     vertex = False
@@ -333,7 +397,7 @@ def appeler_gemini_json(
                     flush=True,
                 )
                 continue
-            raise _erreur_gemini_finale(nature, modele, derniere) from derniere
+            raise _erreur_gemini_finale(nature, modele, derniere, libelle_cle) from derniere
     raise RuntimeError("Aucun modèle Gemini configuré.")  # inatteignable : `modeles` n'est jamais vide
 
 

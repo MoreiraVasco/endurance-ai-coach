@@ -12,56 +12,110 @@
 </head>
 <body class="min-h-screen font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200">
 
-  <!-- Barre de commande supérieure fixe -->
-  <header class="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500/20 to-indigo-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 font-extrabold text-sm tracking-tight">
-          IM
+  <!-- En-tête : identité et actions regroupées (1re ligne), saison en cours (2e ligne) -->
+  <header class="relative z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md lg:sticky lg:top-0">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2.5 pb-2 pt-3">
+        <!-- Identité -->
+        <div class="flex min-w-0 flex-1 items-center gap-2.5">
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 text-[13px] font-extrabold tracking-tight text-white shadow-lg shadow-sky-500/20 ring-1 ring-inset ring-white/20" aria-hidden="true">IM</div>
+          <h1 class="truncate text-base font-bold tracking-tight text-white sm:text-lg">Endurance AI Coach</h1>
         </div>
-        <div>
-          <div class="flex flex-wrap items-center gap-2">
-            <h1 class="text-base sm:text-lg font-bold text-white tracking-tight">Endurance AI Coach</h1>
-            <span id="countdown-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
-              Chargement objectif...
-            </span>
-            <span id="objectif-intermediaire-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30"></span>
+
+        <!-- Actions : sur leur propre ligne sous 1024 px -->
+        <div class="order-last flex w-full items-center gap-1.5 sm:gap-2 lg:order-none lg:w-auto">
+          <!-- Profil d'entraînement : objectifs, seuils et zones -->
+          <div class="relative">
+            <button type="button" id="btn-menu-profil" data-menu="menu-profil" aria-haspopup="menu" aria-expanded="false" title="Profil d'entraînement actif : objectifs, seuils et zones" class="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 pl-2.5 pr-2 text-xs font-medium text-slate-200 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:border-slate-500 aria-expanded:bg-slate-800">
+              <svg class="h-4 w-4 shrink-0 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>
+              <span id="header-profil-actif-label" class="hidden truncate md:block md:max-w-[9rem] lg:max-w-[8rem] xl:max-w-[12rem]">Profil</span>
+              <svg class="h-3.5 w-3.5 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="menu-profil" role="menu" aria-labelledby="btn-menu-profil" class="absolute top-full z-40 mt-2 hidden w-72 rounded-xl border border-slate-700/70 bg-slate-900 p-1.5 shadow-2xl shadow-black/60 left-0">
+              <p class="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Profil actif</p>
+              <p id="menu-profil-actif" class="truncate px-2.5 pb-2 text-xs font-semibold text-cyan-200">-</p>
+              <button type="button" role="menuitem" onclick="ouvrirModalObjectif()" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-cyan-500/25 bg-cyan-500/10 text-cyan-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg></span>
+                <span class="min-w-0"><span class="block text-xs font-semibold text-slate-100">Profil &amp; Objectifs</span><span class="block text-[11px] leading-snug text-slate-400">Courses visées, volumes, jours fixes</span></span>
+              </button>
+              <button type="button" role="menuitem" onclick="ouvrirModalProfil()" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-500/25 bg-amber-500/10 text-amber-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span>
+                <span class="min-w-0"><span class="block text-xs font-semibold text-slate-100">Seuils &amp; Zones</span><span class="block text-[11px] leading-snug text-slate-400">FTP, seuils, CSS et zones cardiaques</span></span>
+              </button>
+            </div>
           </div>
-          <p id="header-subtitle" class="text-xs text-slate-400 hidden sm:block">Télémétrie Garmin • Pilotage Zone 2 & Arbitrage Macro</p>
+
+          <!-- Ajouter : séance de muscu, planning Excel -->
+          <div class="relative">
+            <button type="button" id="btn-menu-ajouter" data-menu="menu-ajouter" aria-haspopup="menu" aria-expanded="false" title="Ajouter une séance de muscu ou importer un planning Excel" class="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 pl-2.5 pr-2 text-xs font-medium text-slate-200 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:border-slate-500 aria-expanded:bg-slate-800">
+              <svg class="h-4 w-4 shrink-0 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              <span class="hidden sm:inline lg:hidden xl:inline">Ajouter</span>
+              <svg class="h-3.5 w-3.5 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="menu-ajouter" role="menu" aria-labelledby="btn-menu-ajouter" class="absolute top-full z-40 mt-2 hidden w-72 rounded-xl border border-slate-700/70 bg-slate-900 p-1.5 shadow-2xl shadow-black/60 left-0">
+              <button type="button" role="menuitem" onclick="ouvrirModalMuscu()" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-purple-500/25 bg-purple-500/10 text-purple-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9.5v5"/><path d="M20.5 9.5v5"/><path d="M6.5 12h11"/></svg></span>
+                <span class="min-w-0"><span class="block text-xs font-semibold text-slate-100">Séance de muscu</span><span class="block text-[11px] leading-snug text-slate-400">Exercices, séries et charges</span></span>
+              </button>
+              <button type="button" role="menuitem" onclick="document.getElementById('input-excel').click()" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-500/25 bg-emerald-500/10 text-emerald-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16"/><path d="M4 15h16"/><path d="M10 3v18"/></svg></span>
+                <span class="min-w-0"><span class="block text-xs font-semibold text-slate-100">Importer un planning Excel</span><span class="block text-[11px] leading-snug text-slate-400">Fichier .xlsx, .xlsm ou .xls</span></span>
+              </button>
+            </div>
+            <input type="file" id="input-excel" accept=".xlsx,.xlsm,.xls" class="hidden" onchange="importerPlanningExcel(event)" />
+          </div>
+
+          <!-- Montre : menu (enrichir, montre et compte) et synchro en un clic -->
+          <div class="relative flex h-9 items-stretch rounded-lg border border-slate-700/70 bg-slate-900/60 shadow-sm shadow-black/20">
+            <button type="button" id="btn-montre" data-menu="menu-montre" aria-haspopup="menu" aria-expanded="false" title="Montre synchronisée : enrichir les séances, changer de montre ou de compte" class="inline-flex items-center gap-1.5 rounded-l-lg pl-2.5 pr-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:bg-slate-800">
+              <span class="relative">
+                <svg class="h-4 w-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 10v2l1 1"/><path d="m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05"/><path d="m7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05"/></svg>
+                <span id="montre-alerte" class="absolute -right-1 -top-1 hidden h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-900" aria-hidden="true"></span>
+              </span>
+              <span id="btn-montre-label" class="hidden sm:inline">Garmin</span>
+              <svg class="h-3.5 w-3.5 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <span class="my-2 w-px bg-slate-700/80" aria-hidden="true"></span>
+            <button type="button" id="btn-sync-montre" onclick="lancerAction('/api/sync-montre', this)" title="Importer les séances et la récupération depuis Garmin" class="inline-flex items-center gap-1.5 rounded-r-lg px-3 text-xs font-semibold text-white transition hover:bg-slate-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 disabled:cursor-wait disabled:text-slate-300">
+              <svg class="icone-tourne h-4 w-4 shrink-0 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              <span data-texte>Sync</span>
+            </button>
+            <div id="menu-montre" role="menu" aria-labelledby="btn-montre" class="absolute top-full z-40 mt-2 hidden w-72 rounded-xl border border-slate-700/70 bg-slate-900 p-1.5 shadow-2xl shadow-black/60 right-0">
+              <p class="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Montre : <span id="menu-montre-marque" class="text-slate-300">Garmin</span></p>
+              <button type="button" role="menuitem" onclick="enrichirSeances()" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-indigo-500/25 bg-indigo-500/10 text-indigo-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+                <span class="min-w-0"><span class="block text-xs font-semibold text-slate-100">Enrichir les séances</span><span class="block text-[11px] leading-snug text-slate-400">Compléter courbes, tours et zones</span></span>
+              </button>
+              <button type="button" role="menuitem" onclick="ouvrirModalMontre()" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-sky-500/25 bg-sky-500/10 text-sky-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 10v2l1 1"/><path d="m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05"/><path d="m7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05"/></svg></span>
+                <span class="min-w-0"><span id="menu-montre-gerer" class="block text-xs font-semibold text-slate-100">Montre et compte</span><span class="block text-[11px] leading-snug text-slate-400">Changer de montre ou de compte</span></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Action principale -->
+          <button type="button" id="btn-generer-training" onclick="ouvrirModalEtatForme()" title="Programme de la semaine par le coach IA, selon ton état de forme" class="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-sky-400 to-sky-500 px-3 text-xs font-bold text-slate-950 shadow-lg shadow-sky-500/25 ring-1 ring-inset ring-white/25 transition hover:from-sky-300 hover:to-sky-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-200 disabled:cursor-wait disabled:opacity-75 sm:ml-auto sm:flex-initial sm:px-4 lg:ml-0">
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6a2 2 0 0 0 1.3 1.3L21 12l-5.8 2.1a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.6a2 2 0 0 0-1.3-1.3L3 12l5.8-2.1a2 2 0 0 0 1.3-1.3z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg>
+            <span data-texte class="truncate">Générer<span class="hidden sm:inline"> Training IA</span></span>
+          </button>
+        </div>
+
+        <!-- Connexions : clés API Gemini et compte de la montre -->
+        <div class="flex items-center gap-3">
+          <span class="hidden h-6 w-px bg-slate-800 lg:block" aria-hidden="true"></span>
+          <button type="button" id="btn-connexions" onclick="ouvrirModalConnexions()" aria-label="Connexions" title="Clés API Gemini du coach IA et compte de la montre" class="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-900/60 text-slate-300 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60">
+            <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span id="connexions-alerte" class="absolute -right-1 -top-1 hidden h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950" aria-hidden="true"></span>
+          </button>
         </div>
       </div>
 
-      <!-- Actions rapides -->
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="button" onclick="ouvrirModalObjectif()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 transition inline-flex items-center gap-1.5" title="Gérer les profils d'entraînement, objectifs, volumes et jours fixes">
-          <span>Profil & Objectifs</span>
-          <span id="header-profil-actif-label" class="text-[10px] px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 max-w-[130px] truncate">Actif</span>
-        </button>
-
-        <button type="button" onclick="ouvrirModalProfil()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/30 transition">
-          Seuils & Zones
-        </button>
-
-        <button type="button" onclick="document.getElementById('input-excel').click()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-emerald-500/30 transition">
-          Importer Excel
-        </button>
-        <input type="file" id="input-excel" accept=".xlsx,.xlsm,.xls" class="hidden" onchange="importerPlanningExcel(event)" />
-
-        <button type="button" onclick="ouvrirModalMuscu()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-purple-300 border border-purple-500/30 transition">
-          + Muscu
-        </button>
-
-        <button type="button" onclick="lancerAction('/api/enrichir-activites', this)" title="Compléter la télémétrie FIT manquante" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/30 transition">
-          Enrichir
-        </button>
-
-        <button type="button" onclick="lancerAction('/api/sync-garmin', this)" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition">
-          Sync Garmin
-        </button>
-
-        <button type="button" id="btn-generer-training" onclick="ouvrirModalEtatForme()" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-lg shadow-sky-500/20 transition">
-          Générer Training IA
-        </button>
+      <!-- Saison : course visée, prochain objectif intermédiaire, phase et volume cible (un clic ouvre Profil & Objectifs) -->
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 pb-3 text-[11px] lg:pl-[46px]">
+        <button type="button" id="countdown-badge" onclick="ouvrirModalObjectif()" class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-sky-200 transition hover:border-sky-400/50 hover:bg-sky-500/15">Chargement de l'objectif...</button>
+        <button type="button" id="objectif-intermediaire-badge" onclick="ouvrirModalObjectif()" class="hidden inline-flex max-w-full items-center gap-1.5 rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-rose-200 transition hover:border-rose-400/50 hover:bg-rose-500/15"></button>
+        <span class="mx-1 hidden h-3.5 w-px bg-slate-700 lg:block" aria-hidden="true"></span>
+        <span id="header-subtitle" class="hidden w-full text-slate-400 sm:block lg:w-auto">Télémétrie montre • Pilotage Zone 2 &amp; Arbitrage Macro</span>
       </div>
     </div>
   </header>
@@ -95,9 +149,9 @@
       </div>
 
       <div class="glass-card rounded-xl p-3.5">
-        <span class="text-xs text-slate-400">Training Readiness</span>
+        <span id="physio-tr-titre" class="text-xs text-slate-400">Training Readiness</span>
         <p id="physio-tr" class="text-xl font-bold text-amber-400 mt-1">-</p>
-        <p class="text-[11px] text-slate-500 mt-0.5">Score Garmin</p>
+        <p id="physio-tr-sub" class="text-[11px] text-slate-500 mt-0.5">Score Garmin</p>
       </div>
 
       <div class="glass-card rounded-xl p-3.5">
@@ -422,7 +476,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
               <h2 class="text-base font-bold text-white">Volume & Charge Hebdomadaire (8 sem.)</h2>
-              <p class="text-xs text-slate-400">Course (km), Vélo (h), Natation (km) & Charge Garmin</p>
+              <p class="text-xs text-slate-400">Course (km), Vélo (h), Natation (km) & Charge d'entraînement</p>
             </div>
             <span id="macro-volume-badge" class="text-xs font-medium bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg text-slate-300">-</span>
           </div>
@@ -1053,18 +1107,50 @@
   </div>
 
   <!-- ======================================================================= -->
-  <!-- MODALE CORBEILLE GARMIN                                                 -->
+  <!-- MODALE CORBEILLE (SÉANCES DE LA MONTRE MASQUÉES)                        -->
   <!-- ======================================================================= -->
   <div id="ignorees-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-xl w-full max-h-[80vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
-          <h2 class="text-base font-bold text-white">Corbeille Garmin</h2>
+          <h2 class="text-base font-bold text-white">Corbeille des séances</h2>
           <p class="text-xs text-slate-400">Séances masquées lors des synchronisations</p>
         </div>
         <button onclick="fermerModalCorbeille()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
       </div>
       <div id="ignorees-list" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODALE MONTRE CONNECTÉE (GARMIN OU COROS)                               -->
+  <!-- ======================================================================= -->
+  <div id="montre-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if (event.target === this) fermerModalMontre()">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h2 class="text-base font-bold text-white">Montre connectée</h2>
+          <p class="text-xs text-slate-400">Marque dont les séances, la récupération et le sommeil sont synchronisés</p>
+        </div>
+        <button onclick="fermerModalMontre()" class="shrink-0 whitespace-nowrap px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
+      </div>
+      <div id="montre-contenu" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODALE CONNEXIONS (CLÉ API GEMINI, COMPTE DE LA MONTRE)                 -->
+  <!-- ======================================================================= -->
+  <div id="connexions-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if (event.target === this) fermerModalConnexions()">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h2 class="text-base font-bold text-white">Connexions</h2>
+          <p class="text-xs text-slate-400">Clés du coach IA et compte de la montre : plus besoin de fichier .env</p>
+        </div>
+        <button onclick="fermerModalConnexions()" class="shrink-0 whitespace-nowrap px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
+      </div>
+      <div id="connexions-contenu" class="space-y-4"></div>
     </div>
   </div>
 

@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from config import STATIC_DIR
 from core.database import init_db
-from routers import coach, macro_plan, profile, workouts
+from routers import coach, connexions, macro_plan, montre, profile, workouts
 
 
 @asynccontextmanager
@@ -38,6 +38,8 @@ app.include_router(profile.router)
 app.include_router(workouts.router)
 app.include_router(coach.router)
 app.include_router(macro_plan.router)
+app.include_router(montre.router)
+app.include_router(connexions.router)
 
 
 @app.get("/")

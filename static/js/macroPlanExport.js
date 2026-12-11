@@ -2,8 +2,12 @@ import { state } from "./state.js";
 import { parseJsonResponse } from "./api.js";
 import { afficherToast, changerOnglet, chargerDashboard } from "./main.js";
 import { fermerModalObjectif } from "./ui_profile.js";
+import { exigerCleGemini, ouvrirFenetreSelonErreur } from "./ui_connexions.js";
 
 export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, profileId = null } = {}) {
+  // Sans clé API Gemini, la fenêtre ⚙ Connexions s'ouvre à la place
+  if (!(await exigerCleGemini())) return;
+
   const selectSem =
     btn?.parentElement?.querySelector("select") ||
     document.getElementById("macro-ia-weeks-select-active") ||
@@ -33,7 +37,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
   const libelleHorizon = nbSemaines === 0 ? "jusqu'à la course" : `${nbSemaines} sem.`;
   const idProfilAvant = state.profilEntrainementActif?.id ?? null;
   afficherToast(
-    `Génération du macro-planning IA (${libelleHorizon}) à partir du profil et des 28j Garmin : ` +
+    `Génération du macro-planning IA (${libelleHorizon}) à partir du profil et des 28 derniers jours d'entraînement : ` +
       "le plan est construit par blocs de 8 semaines (1 à 2 min par bloc). Si Google sature, " +
       "les semaines déjà générées sont gardées et reprises à la relance...",
     "info",
@@ -86,6 +90,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
     );
   } catch (err) {
     afficherToast("Erreur génération Excel IA : " + err.message, "error", true);
+    ouvrirFenetreSelonErreur(err.message);
   } finally {
     if (btn) {
       btn.disabled = false;

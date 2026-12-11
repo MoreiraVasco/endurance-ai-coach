@@ -1,18 +1,21 @@
 import asyncio
 import io
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from config import GARMIN_EMAIL, GARMIN_PASSWORD, JOURS_SYNCHRO
+from config import JOURS_SYNCHRO
 from core.database import get_connection
 from core.repositories import (
     activite_existe,
     ajouter_seance_musculation,
+    compter_activites_coros_a_enrichir,
     get_activite_par_id,
     get_activites_a_enrichir,
+    get_activites_coros_a_enrichir,
+    get_marque_montre,
     get_profil_athlete,
     get_profil_entrainement_actif,
     maj_seance_excel,
@@ -22,6 +25,22 @@ from core.repositories import (
     sauvegarder_activite,
     supprimer_activite,
 )
+from services.coros_service import (
+    ClientCoros,
+    CorosNonConnecte,
+    ErreurCoros,
+    ErreurOutilCoros,
+    FormatCorosInattendu,
+    QuotaFitAtteint,
+    collecter_activite,
+    identifiant_activite,
+    lire_identifiant,
+    lister_activites,
+    quota_fit_restant,
+    seance_depuis_fichier_fit,
+    synchroniser_recuperation,
+    telecharger_fit,
+)
 from services.excel_service import (
     appliquer_trame_profil_en_base,
     charger_planning_excel,
@@ -29,16 +48,21 @@ from services.excel_service import (
     importer_fichier_excel,
 )
 from services.garmin_service import (
+    ErreurConnexionGarmin,
     collecter_telemetrie_activite,
     connecter_garmin,
     synchroniser_etat_physiologique,
 )
+from services.fit_decoder import FitInvalide
 from services.metrics_service import (
     calculer_z2_automatique,
     recalculer_temps_z2_activites,
 )
 
-router = APIRouter(prefix="/api", tags=["Séances, Garmin & Excel"])
+router = APIRouter(prefix="/api", tags=["Séances, montre & Excel"])
+
+# Séances COROS complétées par clic sur « Enrichir les séances » (COROS limite les fichiers FIT à 50 par 24 h)
+LIMITE_ENRICHISSEMENT_COROS = 10
 
 
 class SerieMuscuInput(BaseModel):
@@ -67,10 +91,22 @@ class SeanceExcelPatchInput(BaseModel):
     notes: str | None = None
 
 
-def _sync_garmin_sync() -> dict:
-    if not GARMIN_EMAIL or not GARMIN_PASSWORD:
-        raise ValueError("Identifiants Garmin manquants dans .env")
+def _maj_z2_automatique(conn) -> dict:
+    """Profil de l'athlète ; en mode Z2 automatique, le plafond est d'abord recalculé d'après les dernières données."""
+    profil = get_profil_athlete(conn)
+    if profil.get("z2_auto"):
+        est_z2 = calculer_z2_automatique(conn)
+        if est_z2["plafond_z2_bpm"] != profil["plafond_z2_bpm"]:
+            conn.execute(
+                "UPDATE profil_athlete SET plafond_z2_bpm = ?, date_maj = ? WHERE id = 1",
+                (est_z2["plafond_z2_bpm"], datetime.now().strftime("%Y-%m-%d %H:%M")),
+            )
+            recalculer_temps_z2_activites(conn, est_z2["plafond_z2_bpm"])
+            profil = get_profil_athlete(conn)
+    return profil
 
+
+def _sync_garmin_sync() -> dict:
     client = connecter_garmin()
 
     date_debut = (datetime.now() - timedelta(days=JOURS_SYNCHRO)).strftime("%Y-%m-%d")
@@ -85,19 +121,7 @@ def _sync_garmin_sync() -> dict:
     bilan_recuperation = synchroniser_etat_physiologique(client, dates_activites)
 
     with get_connection() as conn:
-        profil = get_profil_athlete(conn)
-        plafond_z2 = profil["plafond_z2_bpm"]
-
-        if profil.get("z2_auto"):
-            est_z2 = calculer_z2_automatique(conn)
-            if est_z2["plafond_z2_bpm"] != plafond_z2:
-                plafond_z2 = est_z2["plafond_z2_bpm"]
-                conn.execute(
-                    "UPDATE profil_athlete SET plafond_z2_bpm = ?, date_maj = ? WHERE id = 1",
-                    (plafond_z2, datetime.now().strftime("%Y-%m-%d %H:%M")),
-                )
-                recalculer_temps_z2_activites(conn, plafond_z2)
-                profil = get_profil_athlete(conn)
+        profil = _maj_z2_automatique(conn)
 
         nouvelles = 0
         for act in activites:
@@ -120,9 +144,6 @@ def _sync_garmin_sync() -> dict:
 
 
 def _enrichir_activites_sync() -> int:
-    if not GARMIN_EMAIL or not GARMIN_PASSWORD:
-        raise ValueError("Identifiants Garmin manquants dans .env")
-
     client = connecter_garmin()
     with get_connection() as conn:
         profil = get_profil_athlete(conn)
@@ -153,9 +174,6 @@ def _enrichir_activites_sync() -> int:
 
 
 def _restaurer_activite_sync(activity_id: str) -> None:
-    if not GARMIN_EMAIL or not GARMIN_PASSWORD:
-        raise ValueError("Identifiants Garmin manquants dans .env")
-
     client = connecter_garmin()
     with get_connection() as conn:
         profil = get_profil_athlete(conn)
@@ -179,8 +197,165 @@ def _restaurer_activite_sync(activity_id: str) -> None:
         marquer_seances_realisees(conn)
 
 
+def _sync_coros_sync() -> dict:
+    """
+    Synchro COROS : activités des JOURS_SYNCHRO derniers jours (fichier FIT complet en priorité, résumé au-delà de
+    la limite COROS de 50 fichiers par 24 h) et récupération (HRV, FC de repos, sommeil, état de récupération).
+    """
+    fin = date.today()
+    debut = fin - timedelta(days=JOURS_SYNCHRO)
+    with ClientCoros() as client:
+        enregistrements = lister_activites(client, debut, fin)
+        bilan_recuperation = synchroniser_recuperation(client)
+
+        conn = get_connection()
+        try:
+            with conn:
+                profil = _maj_z2_automatique(conn)
+            nouvelles = en_resume = 0
+            quota_atteint = False
+            # Les plus récentes d'abord : si la limite de fichiers FIT est atteinte, les plus anciennes arrivent en résumé
+            for enregistrement in reversed(enregistrements):
+                act_id = identifiant_activite(enregistrement["label_id"], enregistrement.get("sport_type"))
+                if activite_existe(conn, act_id):
+                    continue
+                seance = collecter_activite(client, enregistrement, profil, fit_autorise=not quota_atteint)
+                quota_atteint = bool(seance.pop("quota_atteint", False)) or quota_atteint
+                # Validée séance par séance : une synchro interrompue garde les fichiers FIT déjà obtenus
+                with conn:
+                    sauvegarder_activite(conn, act_id, seance)
+                nouvelles += 1
+                en_resume += seance.get("source_donnees") == "coros_resume"
+            with conn:
+                seances_validees = marquer_seances_realisees(conn)
+            restantes = compter_activites_coros_a_enrichir(conn)
+        finally:
+            conn.close()
+
+    return {
+        "nouvelles_seances": nouvelles,
+        "seances_validees": seances_validees,
+        "recuperation": bilan_recuperation,
+        "seances_en_resume": en_resume,
+        "a_enrichir": restantes,
+        "quota_fit_atteint": quota_atteint,
+        "quota_fit_restant": quota_fit_restant(),
+    }
+
+
+def _enrichir_coros_sync() -> dict:
+    """Complète par leur fichier FIT les séances COROS arrivées en résumé (les plus récentes d'abord)."""
+    with ClientCoros() as client:
+        conn = get_connection()
+        try:
+            profil = get_profil_athlete(conn)
+            enrichies = 0
+            quota_atteint = False
+            for act_id, _date, _sport, nom, _dist, _duree in get_activites_coros_a_enrichir(conn, LIMITE_ENRICHISSEMENT_COROS):
+                identite = lire_identifiant(act_id)
+                if not identite:
+                    continue
+                label_id, code_sport = identite
+                try:
+                    contenu = telecharger_fit(client, label_id, code_sport)
+                except QuotaFitAtteint:
+                    quota_atteint = True
+                    break
+                except ErreurOutilCoros as exc:
+                    print(f"[COROS] Fichier FIT refusé pour {act_id}, nouvel essai au prochain clic : {exc}", flush=True)
+                    continue
+                except (FitInvalide, FormatCorosInattendu) as exc:
+                    contenu = b""
+                    print(f"[COROS] Pas de fichier FIT pour {act_id} : {exc}", flush=True)
+                if contenu is None:
+                    continue  # activité encore en cours sur la montre : réessayée au prochain clic
+                seance = seance_depuis_fichier_fit(contenu, profil, nom) if contenu else None
+                with conn:
+                    if seance:
+                        sauvegarder_activite(conn, act_id, seance)
+                        enrichies += 1
+                    else:
+                        # Fichier absent ou illisible chez COROS : la séance garde son résumé et n'est plus
+                        # redemandée à chaque clic (chaque essai compte dans la limite de 50 fichiers par 24 h)
+                        conn.execute(
+                            "UPDATE activites SET source_donnees = 'coros_sans_fit' WHERE activity_id = ?",
+                            (act_id,),
+                        )
+            if enrichies:
+                with conn:
+                    marquer_seances_realisees(conn)
+            restantes = compter_activites_coros_a_enrichir(conn)
+        finally:
+            conn.close()
+    return {
+        "seances_enrichies": enrichies,
+        "a_enrichir": restantes,
+        "quota_fit_atteint": quota_atteint,
+        "quota_fit_restant": quota_fit_restant(),
+    }
+
+
+def _restaurer_coros_sync(activity_id: str) -> None:
+    """Réimporte une séance COROS de la corbeille (fichier FIT si possible, sinon résumé)."""
+    label_id, code_sport = lire_identifiant(activity_id)
+    with get_connection() as conn:
+        infos = conn.execute(
+            "SELECT date_act, distance_km, duree_min FROM activites_ignorees WHERE activity_id = ?",
+            (activity_id,),
+        ).fetchone()
+        profil = get_profil_athlete(conn)
+    date_act = str(infos[0] or "")[:10] if infos else ""
+
+    with ClientCoros() as client:
+        enregistrement = None
+        if date_act:
+            # La liste COROS du jour redonne le nom et le résumé de la séance
+            jour = date.fromisoformat(date_act)
+            try:
+                enregistrement = next(
+                    (e for e in lister_activites(client, jour - timedelta(days=1), jour + timedelta(days=1))
+                     if str(e["label_id"]) == str(label_id)),
+                    None,
+                )
+            except ErreurCoros as exc:
+                print(f"[COROS] Liste du {date_act} indisponible : {exc}", flush=True)
+        if not enregistrement:
+            enregistrement = {
+                "label_id": label_id,
+                "sport_type": code_sport,
+                "date": date_act or None,
+                "distance_km": infos[1] if infos else None,
+                "duree_min": infos[2] if infos else None,
+            }
+        seance = collecter_activite(client, enregistrement, profil)
+    seance.pop("quota_atteint", None)
+
+    with get_connection() as conn:
+        restaurer_activite(conn, activity_id)
+        sauvegarder_activite(conn, activity_id, seance)
+        marquer_seances_realisees(conn)
+
+
+def _marque_montre() -> str:
+    with get_connection() as conn:
+        return get_marque_montre(conn)
+
+
+def _erreur_http(exc: Exception) -> HTTPException:
+    """Erreur d'une synchro de montre traduite en réponse lisible par l'interface."""
+    if isinstance(exc, HTTPException):
+        return exc
+    if isinstance(exc, CorosNonConnecte):
+        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, (ErreurCoros, ErreurConnexionGarmin)):
+        return HTTPException(status_code=502, detail=str(exc))
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=500, detail=str(exc))
+
+
 # ==============================================================================
-# ROUTES MUSCULATION, GARMIN & HISTORIQUE DES SÉANCES
+# ROUTES MUSCULATION, MONTRE (GARMIN, COROS) & HISTORIQUE DES SÉANCES
 # ==============================================================================
 
 
@@ -222,15 +397,28 @@ async def synchroniser_garmin():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/sync-montre")
+async def synchroniser_montre():
+    """Synchro de la montre choisie (bouton « Sync » de l'en-tête) : Garmin ou COROS."""
+    marque = _marque_montre()
+    try:
+        resultat = await asyncio.to_thread(_sync_coros_sync if marque == "coros" else _sync_garmin_sync)
+        return {"status": "ok", "marque": marque, **resultat}
+    except Exception as e:
+        raise _erreur_http(e)
+
+
 @router.post("/enrichir-activites")
 async def enrichir_activites():
+    marque = _marque_montre()
     try:
+        if marque == "coros":
+            resultat = await asyncio.to_thread(_enrichir_coros_sync)
+            return {"status": "ok", "marque": marque, **resultat}
         enrichies = await asyncio.to_thread(_enrichir_activites_sync)
-        return {"status": "ok", "seances_enrichies": enrichies}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        return {"status": "ok", "marque": marque, "seances_enrichies": enrichies}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _erreur_http(e)
 
 
 @router.get("/activite/{activity_id}")
@@ -253,13 +441,13 @@ def effacer_activite(activity_id: str):
 
 @router.post("/activite/{activity_id}/restaurer")
 async def restaurer_activite_endpoint(activity_id: str):
+    # La source se lit dans l'identifiant (coros_... pour COROS), quelle que soit la montre choisie aujourd'hui
+    restauration = _restaurer_coros_sync if lire_identifiant(activity_id) else _restaurer_activite_sync
     try:
-        await asyncio.to_thread(_restaurer_activite_sync, activity_id)
+        await asyncio.to_thread(restauration, activity_id)
         return {"status": "ok", "activity_id": activity_id}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _erreur_http(e)
 
 
 # ==============================================================================

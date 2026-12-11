@@ -72,6 +72,13 @@ export const state = {
   ongletBrutExcelActif: 0,
   seanceExcelEnEditionId: null,
 
+  // Montre synchronisée (garmin ou coros), état des connexions, suivi d'une connexion COROS en cours et
+  // formulaire Garmin rouvert pour se reconnecter
+  montre: { marque: "garmin", etat: null, erreur: null, suivi: null, formulaireGarmin: false },
+
+  // Connexions saisies sur le site (fenêtre ⚙) : clé API Gemini (jamais la clé elle-même, seulement sa fin)
+  connexions: { etat: null, erreur: null },
+
   // Graphiques Chart.js & notifications
   chartInstance: null,
   macroVolumeChartInstance: null,

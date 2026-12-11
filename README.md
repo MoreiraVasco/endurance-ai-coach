@@ -6,7 +6,7 @@ Application web locale développée avec **FastAPI** pour piloter une préparati
 
 ## ✨ Fonctionnalités principales
 
-* **Synchronisation Garmin Connect :** extraction automatique des séances (natation, cyclisme, course à pied) et des métriques physiologiques (fréquence cardiaque, allure/puissance, charge d'entraînement).
+* **Synchronisation de la montre (Garmin ou COROS) :** extraction automatique des séances (natation, cyclisme, course à pied) et des métriques physiologiques (fréquence cardiaque, allure/puissance, charge d'entraînement, HRV, sommeil). Voir [Montre connectée](#montre-connectée-garmin-ou-coros).
 * **Suivi de charge & efficacité :** calcul et visualisation sur tableau de bord dynamique (**Chart.js**) de l'**ACWR** (*Acute:Chronic Workload Ratio*), de l'état de fatigue et du découplage / efficacité aérobie (**EF**).
 * **Coach Macro (Gemini) :** génération d'un macro-planning complet (jusqu'à la course ou sur N semaines) à partir du profil d'entraînement actif et des 28 derniers jours Garmin. S01 repart du niveau de la dernière semaine de charge réelle, calculé par l'app sur les 4 dernières semaines complètes (sans la semaine en cours ni les semaines allégées, sous 85 % de la plus chargée) : même volume de natation + vélo + course (±5 %, au plus 1,3 fois la moyenne de ces semaines après une coupure) et sorties longues vélo et course au moins égales aux dernières faites. La suite de la saison (montée, semaines allégées, pic, affûtage) est calculée par l'app : voir [Structure de saison](#structure-de-saison-macro-planning). L'onglet `Reperes_Objectifs` de l'Excel montre ce repère et ce que S01 en a fait. Le plan est construit par blocs de 8 semaines (un bloc incomplet est redemandé ; un plan qui reste incomplet n'est jamais importé), exporté en `.xlsx` puis importé en base. Chaque bloc obtenu est gardé en base : si la génération s'interrompt (Google saturé, quota journalier…), la relancer d'ici le vendredi de la même semaine, avec le même profil (réglages inchangés) et le même nombre de semaines, reprend au premier bloc manquant : les semaines déjà générées ne sont pas redemandées à Gemini, même après une synchro Garmin ou une réactivation du profil, et le repère de départ de S01 reste celui de la première tentative.
 * **Coach Hebdomadaire (Gemini) :** programme détaillé de la semaine, aligné sur la semaine correspondante du macro-planning, avec justification des écarts (`justification_ecart_excel`), étapes structurées envoyables sur la montre Garmin et date réelle de chaque séance.
@@ -18,6 +18,24 @@ Application web locale développée avec **FastAPI** pour piloter une préparati
   * La semaine de la compétition principale n'est pas plafonnée en volume (affûtage).
 * **Import de planning macroscopique (`.xlsx`) :** lecture du programme théorique semaine par semaine et suivi de l'avancement ; les séances réalisées (même jour, même discipline qu'une activité Garmin ou manuelle) passent automatiquement à « Fait ».
 * **Base locale privée (SQLite) :** stockage local dans `data/ironman.db` incluant les séances saisies manuellement (ex. renforcement musculaire) sans les renvoyer vers des services tiers.
+
+### En-tête
+
+* **Profil ▾** (nom du profil actif) : « Profil & Objectifs » et « Seuils & Zones ».
+* **Ajouter ▾** : séance de muscu, import d'un planning Excel.
+* **⌚ Montre ▾ | Sync** : « Sync » importe les séances et la récupération de la montre choisie ; le menu ⌚ propose « Enrichir les séances » et « Montre et compte ».
+* **Générer Training IA** : programme de la semaine, après la fenêtre d'[état de forme](#état-de-forme-de-la-semaine).
+* **⚙** : clés API Gemini du coach IA et compte de la montre (fenêtre « Connexions »).
+* **Ligne de la saison**, sous les boutons : course visée et compte à rebours, prochaine course intermédiaire, phase et volume cible. Un clic sur une course ouvre « Profil & Objectifs ».
+* Sous 1024 px de large, les boutons passent sous le titre et l'en-tête ne reste plus fixé en haut de l'écran.
+
+### Montre connectée (Garmin ou COROS)
+
+* **Choix de la marque :** dans l'en-tête, « Montre et compte » (menu ⌚) ouvre la fenêtre « Montre connectée ». « Sync » et « Enrichir les séances » utilisent la montre choisie ; changer de montre ne supprime rien, les séances déjà importées restent dans l'historique.
+* **Garmin :** connexion depuis la fenêtre ⌚ avec l'e-mail et le mot de passe du compte Garmin Connect, puis le code de validation si Garmin en envoie un (e-mail ou SMS). Le mot de passe n'est jamais enregistré : seuls les jetons de session restent sur le PC, dans `.garmin_tokens/` (ignoré par Git). « Reconnecter » sert quand la session a expiré. Garmin est aujourd'hui la seule montre vers laquelle les séances du plan peuvent être envoyées.
+* **COROS :** connexion par le serveur officiel de COROS. « Connecter mon compte COROS » ouvre la page COROS dans un nouvel onglet : l'athlète s'y connecte et autorise l'accès, l'application ne voit jamais son mot de passe. Les jetons restent sur le PC dans `.coros_tokens/` (ignoré par Git) ; la connexion dure 180 jours et se prolonge à chaque synchro.
+* **Données COROS :** séances détaillées lues dans leur fichier FIT (courbe, tours, zones cardiaques, puissance, SWOLF), HRV de nuit, FC de repos, score de sommeil et état de récupération (affiché à la place du Training Readiness). COROS limite les fichiers FIT à **50 par 24 h** : au-delà, les séances arrivent en résumé (durée, distance, FC, charge) avec un badge « résumé », et « Enrichir les séances » (menu ⌚) les complète plus tard (10 par clic, les plus récentes d'abord).
+* **Diagnostic :** COROS répond surtout en texte libre. Si une donnée manque après une synchro, le bouton « Diagnostic » de la fenêtre enregistre les réponses brutes de COROS dans `data/diagnostic_coros.json` (sans mot de passe ni jeton) pour adapter la lecture.
 
 ### FC de repos et zone 2
 
@@ -75,6 +93,7 @@ Un profil peut contenir, en plus de sa compétition principale, des **courses in
 
 ### Appels à Gemini
 
+* **Clés API :** saisies dans la fenêtre ⚙ « Connexions » de l'en-tête (clé gratuite sur Google AI Studio). Plusieurs clés nommées peuvent être enregistrées (10 au plus) ; une seule sert à la fois et « Utiliser » passe sur une autre dès l'appel suivant. Chaque clé est vérifiée auprès de Google sans génération (rien n'est décompté du quota), puis enregistrée sur le PC dans `.connexions/` (ignoré par Git), chiffrée avec le compte Windows : copiée sur un autre PC ou lue depuis un autre compte, elle est inutilisable. Le serveur ne renvoie jamais une clé à l'interface, seulement ses 4 derniers caractères. Une clé `GEMINI_API_KEY` du `.env` s'ajoute à la liste en un clic (« Ajouter à la liste »). Sans clé, la fenêtre s'ouvre au lieu de lancer la génération ; une erreur de quota ou de clé refusée nomme la clé en cause. Les quotas gratuits de Google sont comptés par projet : deux clés d'un même projet partagent le même quota.
 * **Réponse structurée :** chaque coach impose à Gemini la structure exacte de sa réponse : champs et types, jours de la semaine, types d'étapes et de cibles Garmin, et le nombre exact de semaines de chaque bloc du macro-planning. Si l'API refuse cette structure, l'appel est refait sans elle ; la réponse passe de toute façon par les garde-fous.
 * **Relance automatique :** une relance après une erreur temporaire de Google ou du réseau (500, 502, 503, 504 : attente d'une minute, car une saturation de Google dure souvent plus de quelques secondes et chaque essai peut compter dans le quota journalier de l'offre gratuite), une limite de requêtes par minute (429 : délai indiqué par Google, 60 s au plus) ou une réponse vide / JSON invalide. Un quota journalier épuisé n'est pas relancé.
 * **Modèle par coach :** `GEMINI_MODEL_MACRO` et `GEMINI_MODEL_HEBDO` (facultatifs, dans le `.env`) choisissent un modèle différent pour le coach macro (ex. un modèle plus puissant : il est appelé rarement mais structure toute la saison) ou pour le coach hebdomadaire. Sans eux, les deux coachs utilisent `GEMINI_MODEL`. Si le modèle dédié reste indisponible (quota, saturation, réponse inexploitable, modèle introuvable ou réservé aux comptes payants), l'appel bascule sur `GEMINI_MODEL`. Exemple (décembre 2026) : `GEMINI_MODEL_MACRO="gemini-4-neon"`, plus puissant que `gemini-4-hydrogen` mais non disponible avec une clé gratuite : il faut activer la facturation du projet Google AI Studio, qui rend alors payants tous les appels de cette clé.
@@ -90,9 +109,11 @@ ironman_app/
 ├── Lancer_Ironman.bat          # Lancement rapide sous Windows (http://127.0.0.1:7255)
 ├── core/
 │   ├── database.py             # Connexion SQLite, création et migration des tables
+│   ├── secrets_locaux.py       # Secrets saisis sur le site (chiffrés avec le compte Windows)
+│   ├── cles_gemini.py          # Clés API Gemini nommées, dont une seule utilisée à la fois
 │   ├── repositories.py         # Requêtes métier (profils, activités, contexte macro, suivi « Fait »)
 │   └── utils.py                # Règle de la semaine planifiée, disciplines, lecture tolérante des valeurs
-├── routers/                    # Routes API : coach, macro_plan, profile, workouts
+├── routers/                    # Routes API : coach, connexions, macro_plan, montre, profile, workouts
 ├── services/
 │   ├── coach_unifier.py        # Contexte athlète unifié, appel Gemini régulé, garde-fous communs
 │   ├── prompts.py              # Coach Hebdomadaire (prompt + validation du JSON)
@@ -101,6 +122,9 @@ ironman_app/
 │   ├── excel_macro_exporter.py # Export .xlsx du macro-planning IA
 │   ├── excel_service.py        # Import / export des plannings Excel
 │   ├── garmin_service.py       # Garmin Connect : activités, récupération, envoi des séances
+│   ├── coros_service.py        # COROS : connexion officielle, activités, récupération, diagnostic
+│   ├── fit_decoder.py          # Lecture des fichiers FIT (format standard des montres)
+│   ├── activite_fit.py         # Séance de l'application construite depuis un fichier FIT
 │   └── metrics_service.py      # Zones, ACWR, découplage, efficacité aérobie
 ├── static/                     # Interface web (index.html, css/, js/ en modules ES)
 └── data/                       # Base SQLite et fichiers locaux (ignorés par Git, sauf exemples)
@@ -112,23 +136,22 @@ ironman_app/
 
 ### 1. Prérequis
 * **Python 3.11+**
-* Un compte **Garmin Connect**
+* Un compte **Garmin Connect** ou **COROS**
 * Une clé API **Google Gemini**
 
 ### 2. Installation des dépendances
 ```bash
 git clone https://github.com/MoreiraVasco/ironman_app.git
 cd ironman_app
-pip install fastapi uvicorn google-genai garminconnect openpyxl python-dotenv
+pip install fastapi uvicorn google-genai garminconnect openpyxl python-dotenv requests
 ```
 
-### 3. Configuration (`.env`)
-Crée un fichier `.env` à la racine du projet pour renseigner tes identifiants locaux (ce fichier est ignoré par Git) :
+### 3. Connexions (depuis le site)
+Aucun fichier à créer : au premier lancement, la fenêtre ⚙ « Connexions » s'ouvre pour saisir une clé API Gemini (d'autres peuvent être ajoutées ensuite), et le compte de la montre se connecte dans la fenêtre ⌚ (Garmin : e-mail, mot de passe et code de validation ; COROS : page officielle COROS).
+
+Le fichier `.env` à la racine du projet (ignoré par Git) devient **facultatif**. Il sert aux réglages avancés ci-dessous ; une clé `GEMINI_API_KEY` ou des identifiants `GARMIN_EMAIL` / `GARMIN_PASSWORD` qu'il contiendrait encore restent lus en secours, mais une clé saisie sur le site est prioritaire :
 
 ```env
-GEMINI_API_KEY="ta_cle_api_gemini"
-GARMIN_EMAIL="ton.email@exemple.com"
-GARMIN_PASSWORD="ton_mot_de_passe_garmin"
 # Optionnel : modèle Gemini (sinon la valeur par défaut de config.py)
 # GEMINI_MODEL="..."
 # Optionnel : modèle dédié au coach macro et/ou au coach hebdomadaire (sinon GEMINI_MODEL)
@@ -137,6 +160,8 @@ GARMIN_PASSWORD="ton_mot_de_passe_garmin"
 # Optionnel : emplacements (un chemin relatif part du dossier du projet, quel que soit le dossier de lancement)
 # DB_PATH="data/ironman.db"
 # GARMIN_TOKEN_DIR=".garmin_tokens"
+# COROS_TOKEN_DIR=".coros_tokens"
+# CONNEXIONS_DIR=".connexions"
 ```
 
 ### 4. Lancement de l'application
@@ -147,7 +172,7 @@ GARMIN_PASSWORD="ton_mot_de_passe_garmin"
   ```
 Ouvre ensuite ton navigateur à l'adresse `http://127.0.0.1:7255/`.
 
-> **Sécurité :** l'application n'a pas d'authentification et agit sur ton compte Garmin. Elle écoute donc uniquement sur ton PC (`127.0.0.1`). N'utilise `--host 0.0.0.0` que sur un réseau de confiance.
+> **Sécurité :** l'application n'a pas d'authentification et agit sur ton compte Garmin ou COROS ; c'est aussi elle qui enregistre la clé Gemini et connecte le compte de la montre. Elle écoute donc uniquement sur ton PC (`127.0.0.1`), et ses fenêtres de connexion refusent les demandes envoyées par un autre site ouvert dans le navigateur. N'utilise `--host 0.0.0.0` que sur un réseau de confiance.
 
 ## 📊 Format du fichier Excel à importer (`.xlsx`)
 

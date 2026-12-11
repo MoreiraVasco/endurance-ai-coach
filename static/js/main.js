@@ -87,6 +87,40 @@ import {
   fermerDetailDrawer,
   renderGraphiques
 } from "./ui_dashboard.js";
+import {
+  NOMS_MARQUES,
+  afficherFormulaireGarmin,
+  annulerConnexionCoros,
+  annulerConnexionGarmin,
+  appliquerMarqueMontre,
+  chargerEtatMontre,
+  choisirMarqueMontre,
+  connecterCoros,
+  connecterGarmin,
+  deconnecterCoros,
+  deconnecterGarmin,
+  fermerModalMontre,
+  formaterScoreRecuperation,
+  lancerDiagnosticCoros,
+  masquerFormulaireGarmin,
+  ouvrirModalMontre,
+  validerCodeGarmin
+} from "./ui_montre.js";
+import {
+  ajouterCleGemini,
+  basculerAffichageCle,
+  exigerCleGemini,
+  fermerModalConnexions,
+  gererMontreDepuisConnexions,
+  importerCleEnv,
+  initialiserConnexions,
+  ouvrirFenetreSelonErreur,
+  ouvrirModalConnexions,
+  renommerCleGemini,
+  supprimerCleGemini,
+  utiliserCleGemini
+} from "./ui_connexions.js";
+import { initialiserMenusEntete } from "./ui_entete.js";
 
 export { api };
 
@@ -153,21 +187,40 @@ export function formaterDateFr(dateIso) {
   return `${parseInt(d, 10)} ${mois[parseInt(m, 10)] || m} ${y}`;
 }
 
+// Puces de la saison (en-tête) : course principale (drapeau) et prochaine course intermédiaire (fanion)
+const ICONE_COURSE_PRINCIPALE =
+  '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></svg>';
+const ICONE_COURSE_INTERMEDIAIRE =
+  '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 22V2l10 5-10 5"/></svg>';
+
+function htmlPuceSaison(icone, nom, precision = "", jours = null) {
+  let compte = "";
+  if (Number.isFinite(jours)) {
+    const texte = jours > 0 ? `J-${jours}` : jours < 0 ? `J+${-jours}` : "Jour J";
+    compte = `<span class="-mr-1 ml-0.5 shrink-0 rounded-full bg-white/10 px-1.5 py-px font-bold tabular-nums text-white">${texte}</span>`;
+  }
+  const detail = precision ? `<span class="shrink-0 opacity-70">${escapeHtml(precision)}</span>` : "";
+  return `${icone}<span class="truncate font-semibold">${escapeHtml(nom)}</span>${detail}${compte}`;
+}
+
 export function majCompteARebours() {
   const badge = document.getElementById("countdown-badge");
   const headerLabel = document.getElementById("header-profil-actif-label");
+  const menuProfil = document.getElementById("menu-profil-actif");
   const subHeader = document.getElementById("header-subtitle");
   if (!badge) return;
 
   const p = state.profilEntrainementActif;
   if (!p) {
-    badge.innerText = "Aucun objectif configuré";
+    badge.innerHTML = htmlPuceSaison(ICONE_COURSE_PRINCIPALE, "Aucun objectif configuré");
+    badge.title = "Créer un profil d'entraînement et son objectif";
+    if (menuProfil) menuProfil.innerText = "Aucun profil actif";
     return;
   }
 
-  if (headerLabel) {
-    headerLabel.innerText = p.nom_profil || "Profil actif";
-  }
+  const nomProfil = p.nom_profil || "Profil actif";
+  if (headerLabel) headerLabel.innerText = nomProfil;
+  if (menuProfil) menuProfil.innerText = nomProfil;
 
   // Prochain objectif intermédiaire (course pendant la prépa)
   const badgeInter = document.getElementById("objectif-intermediaire-badge");
@@ -181,7 +234,7 @@ export function majCompteARebours() {
       const jours = Math.round(
         (new Date(`${prochain.date}T12:00:00`) - new Date(`${aujourdHui}T12:00:00`)) / 86400000
       );
-      badgeInter.innerText = `${prochain.nom} • ${formaterDateFr(prochain.date)} • ${jours ? `J-${jours}` : "aujourd'hui"}`;
+      badgeInter.innerHTML = htmlPuceSaison(ICONE_COURSE_INTERMEDIAIRE, prochain.nom, formaterDateFr(prochain.date), jours);
       badgeInter.title = `Objectif intermédiaire — envie de performer : ${NIVEAUX_OBJECTIF[prochain.niveau] || ""}`;
       badgeInter.classList.remove("hidden");
     } else {
@@ -200,14 +253,19 @@ export function majCompteARebours() {
       ].join(", ");
   const ech = p.echeance || {};
   if (ech.valide && ech.jours_restants !== null && ech.jours_restants !== undefined) {
-    const signe = ech.jours_restants >= 0 ? `J-${ech.jours_restants}` : `J+${Math.abs(ech.jours_restants)}`;
-    badge.innerText = `${nomComp} • ${formaterDateFr(p.date_competition)} • ${signe}`;
-    badge.title = `${ech.phase_periodisation || ""} (${ech.semaines_restantes} semaines)`;
+    badge.innerHTML = htmlPuceSaison(
+      ICONE_COURSE_PRINCIPALE,
+      nomComp,
+      formaterDateFr(p.date_competition),
+      ech.jours_restants
+    );
+    badge.title = `${ech.phase_periodisation || ""} (${ech.semaines_restantes} semaines) : clique pour modifier l'objectif`;
     if (subHeader) {
       subHeader.innerText = `${ech.phase_periodisation || "Préparation"} • Cible ${p.volume_hebdo_cible_h} h/sem. (${quotasResume})`;
     }
   } else {
-    badge.innerText = `${nomComp} • ${p.format_epreuve || "Profil actif"}`;
+    badge.innerHTML = htmlPuceSaison(ICONE_COURSE_PRINCIPALE, nomComp, p.format_epreuve || "Profil actif");
+    badge.title = "Clique pour modifier l'objectif";
     if (subHeader) {
       subHeader.innerText = `Cible ${p.volume_hebdo_cible_h} h/sem. (${quotasResume})`;
     }
@@ -263,7 +321,9 @@ const EXEMPLES_ETAT_FORME = {
 // Un état déclaré il y a moins de 14 jours (ex. blessure en cours) est proposé à nouveau
 const DUREE_RAPPEL_ETAT_MS = 14 * 24 * 3600 * 1000;
 
-export function ouvrirModalEtatForme() {
+export async function ouvrirModalEtatForme() {
+  // Sans clé API Gemini, la fenêtre ⚙ Connexions s'ouvre à la place
+  if (!(await exigerCleGemini())) return;
   const dateRapport = state.dateDernierRapport ? new Date(state.dateDernierRapport.replace(" ", "T")) : null;
   const recent = state.dernierEtatForme && dateRapport && Date.now() - dateRapport.getTime() < DUREE_RAPPEL_ETAT_MS;
   const etat = recent ? state.dernierEtatForme : { etat: "rien", precisions: "", disciplines_a_eviter: [] };
@@ -306,10 +366,16 @@ export async function confirmerGenerationTraining() {
   await lancerAction("/api/generer-training", document.getElementById("btn-generer-training"), etatForme);
 }
 
+// Texte d'un bouton d'action : son élément [data-texte] s'il en a un (l'icône reste en place), sinon tout le bouton
+function zoneTexteBouton(btn) {
+  return btn.querySelector("[data-texte]") || btn;
+}
+
 export async function lancerAction(url, btn, corps = null) {
-  const txtOrig = btn.innerText;
+  const zoneTexte = zoneTexteBouton(btn);
+  const contenuOrig = zoneTexte.innerHTML;
   btn.disabled = true;
-  btn.innerText = "En cours...";
+  zoneTexte.innerText = "En cours...";
   if (url.includes("generer-training")) {
     const etatTxt = corps && corps.etat && corps.etat !== "rien" ? ` (état : ${ETATS_FORME[corps.etat] || corps.etat})` : "";
     afficherToast(
@@ -322,7 +388,8 @@ export async function lancerAction(url, btn, corps = null) {
   try {
     const data = await api.apiPostAction(url, corps);
 
-    if (url.includes("sync-garmin")) {
+    if (url.includes("sync-montre") || url.includes("sync-garmin")) {
+      const nomMarque = NOMS_MARQUES[data.marque] || NOMS_MARQUES.garmin;
       const recup = data.recuperation || {};
       const nbJours = recup.jours || 0;
       const morceaux = [`${data.nouvelles_seances ?? 0} nouvelle(s) séance(s)`];
@@ -333,24 +400,51 @@ export async function lancerAction(url, btn, corps = null) {
         morceaux.push(`récupération : HRV ${recup.hrv}/${nbJours} j, sommeil ${recup.sommeil}/${nbJours} j`);
       }
       const erreursRecup = Object.keys(recup.erreurs || {});
+      // COROS : au-delà de 50 fichiers détaillés par 24 h, les séances arrivent en résumé
+      const enResume = data.seances_en_resume || 0;
       afficherToast(
-        `Synchronisation terminée : ${morceaux.join(" • ")}.` +
-          (erreursRecup.length ? ` Données Garmin indisponibles : ${erreursRecup.join(", ")} (détail dans la console du serveur).` : ""),
-        erreursRecup.length ? "info" : "success",
-        erreursRecup.length > 0
+        `Synchronisation ${nomMarque} terminée : ${morceaux.join(" • ")}.` +
+          (enResume
+            ? ` ${enResume} séance(s) en résumé (limite COROS de 50 fichiers détaillés par 24 h) : « Enrichir les séances » (menu ⌚ de l'en-tête) les complétera.`
+            : "") +
+          (erreursRecup.length ? ` Données ${nomMarque} indisponibles : ${erreursRecup.join(", ")} (détail dans la console du serveur).` : ""),
+        erreursRecup.length || enResume ? "info" : "success",
+        erreursRecup.length > 0 || enResume > 0
       );
     } else if (url.includes("enrichir-activites")) {
-      afficherToast(`${data.seances_enrichies} activité(s) enrichie(s).`, "success");
+      if (data.marque === "coros") {
+        let message = `${data.seances_enrichies} séance(s) COROS complétée(s)`;
+        if (data.a_enrichir) message += `, ${data.a_enrichir} encore en résumé`;
+        message += ".";
+        if (data.quota_fit_atteint) message += " Limite COROS de 50 fichiers détaillés par 24 h atteinte : réessaie plus tard.";
+        afficherToast(message, data.quota_fit_atteint ? "info" : "success", Boolean(data.quota_fit_atteint));
+      } else {
+        afficherToast(`${data.seances_enrichies} activité(s) enrichie(s).`, "success");
+      }
     } else if (url.includes("generer-training")) {
       afficherToast("Nouveau programme hebdomadaire généré par le Coach IA !", "success");
     }
     await chargerDashboard();
   } catch (e) {
     afficherToast("Erreur : " + e.message, "error", true);
+    // Clé Gemini ou compte de la montre à connecter : la fenêtre concernée s'ouvre
+    ouvrirFenetreSelonErreur(e.message);
   } finally {
     btn.disabled = false;
-    btn.innerText = txtOrig;
+    zoneTexte.innerHTML = contenuOrig;
   }
+}
+
+// « Enrichir les séances » (menu ⌚ de l'en-tête) : le bouton Sync montre l'avancement ; jamais pendant une synchro
+export async function enrichirSeances() {
+  const btn = document.getElementById("btn-sync-montre");
+  if (!btn) return;
+  if (btn.disabled) {
+    afficherToast("Une synchronisation est en cours : réessaie quand elle sera terminée.", "info");
+    return;
+  }
+  afficherToast("Enrichissement des séances en cours (courbes, tours et zones)...", "info", true);
+  await lancerAction("/api/enrichir-activites", btn);
 }
 
 export async function envoyerVersGarmin(idx, btn) {
@@ -368,6 +462,7 @@ export async function envoyerVersGarmin(idx, btn) {
     btn.disabled = false;
     btn.innerText = txtOrig;
     afficherToast("Erreur Garmin : " + e.message, "error");
+    ouvrirFenetreSelonErreur(e.message);
   }
 }
 
@@ -377,6 +472,7 @@ export async function chargerDashboard() {
 
     state.profilEntrainementActif = data.profil_entrainement || null;
     state.profilsEntrainement = data.profils_entrainement || [];
+    appliquerMarqueMontre(data.montre?.marque);
     majCompteARebours();
 
     if (data.profil) {
@@ -397,10 +493,10 @@ export async function chargerDashboard() {
       const origine = physio.fc_repos ? (physio.fc_repos_de_nuit ? " · nuit" : " · relevé de jour") : "";
       rhrSub.innerText = `${reference}${origine}`;
       rhrSub.title = physio.fc_repos_reference_methode
-        ? `Référence : ${physio.fc_repos_reference_methode}. Sans port de la montre la nuit, Garmin relève la FC de repos en journée (valeur surestimée).`
+        ? `Référence : ${physio.fc_repos_reference_methode}. Sans port de la montre la nuit, la FC de repos est relevée en journée (valeur surestimée).`
         : "";
     }
-    document.getElementById("physio-tr").innerText = physio.training_readiness ? `${physio.training_readiness}/100` : "-";
+    document.getElementById("physio-tr").innerText = formaterScoreRecuperation(physio.training_readiness);
     document.getElementById("physio-sleep").innerText = physio.score_sommeil ? `${physio.score_sommeil}/100` : "-";
 
     state.planningExcelActuel = data.planning_excel || { actif: false };
@@ -448,6 +544,8 @@ document.addEventListener("keydown", (e) => {
     fermerModalMuscu();
     fermerModalNoteExcel();
     fermerModalCorbeille();
+    fermerModalMontre();
+    fermerModalConnexions();
   }
 });
 
@@ -455,6 +553,29 @@ document.addEventListener("keydown", (e) => {
 Object.assign(window, {
   activerProfilObjectifSelectionne,
   afficherToast,
+  annulerConnexionCoros,
+  choisirMarqueMontre,
+  connecterCoros,
+  deconnecterCoros,
+  fermerModalMontre,
+  lancerDiagnosticCoros,
+  ouvrirModalMontre,
+  afficherFormulaireGarmin,
+  annulerConnexionGarmin,
+  connecterGarmin,
+  deconnecterGarmin,
+  masquerFormulaireGarmin,
+  validerCodeGarmin,
+  enrichirSeances,
+  ajouterCleGemini,
+  basculerAffichageCle,
+  fermerModalConnexions,
+  gererMontreDepuisConnexions,
+  importerCleEnv,
+  ouvrirModalConnexions,
+  renommerCleGemini,
+  supprimerCleGemini,
+  utiliserCleGemini,
   ajouterExerciceMuscu,
   ajouterObjectifIntermediaire,
   ajouterSerieMuscu,
@@ -552,5 +673,10 @@ document.addEventListener("DOMContentLoaded", () => {
   if (["plan", "excel", "charts", "history"].includes(hash)) {
     changerOnglet(hash);
   }
+  initialiserMenusEntete();
   chargerDashboard();
+  // État des connexions de la montre (reprend le suivi d'une connexion COROS en cours)
+  chargerEtatMontre();
+  // Clé API Gemini : sans clé, la fenêtre ⚙ Connexions s'ouvre une fois par session
+  initialiserConnexions();
 });

@@ -3,3 +3,11 @@ body { background-color: #070b14; color: #f1f5f9; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #090d16; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    /* En-tête : apparition des menus déroulants, icône de synchro qui tourne pendant l'opération */
+    [role="menu"]:not(.hidden) { animation: menu-apparition 0.12s ease-out; }
+    @keyframes menu-apparition { from { opacity: 0; translate: 0 -4px; } }
+    button:disabled .icone-tourne { animation: icone-rotation 0.9s linear infinite; }
+    @keyframes icone-rotation { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      [role="menu"]:not(.hidden), button:disabled .icone-tourne { animation: none; }
+    }

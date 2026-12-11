@@ -1,4 +1,5 @@
 import json
+import math
 import sqlite3
 import statistics
 from datetime import date, datetime, timedelta
@@ -65,6 +66,85 @@ def calculer_zones_physiologiques(
         "zones_natation_css": zones_natation,
         "zones_cardio_bpm": zones_cardio,
     }
+
+
+def calculer_decouplage_aerobie(courbe: list[dict], sport: str) -> float:
+    """Calcule le découplage aérobie global (Pw:HR ou Pa:HR) entre la 1re et la 2e moitié."""
+    if len(courbe) < 10:
+        return 0.0
+
+    sport_low = (sport or "").lower()
+    est_velo = any(k in sport_low for k in ("cycl", "bik", "ride", "vel"))
+    est_course = any(k in sport_low for k in ("run", "course"))
+    if not est_velo and not est_course:
+        return 0.0
+
+    pts_valides = [p for p in courbe if p.get("hr") and p["hr"] > 40]
+    if len(pts_valides) < 10:
+        return 0.0
+
+    if est_velo and sum(1 for p in pts_valides if (p.get("pwr") or 0) > 0) >= len(pts_valides) * 0.5:
+        pts_valides = [p for p in pts_valides if (p.get("pwr") or 0) > 0]
+        extraire = lambda p: float(p["pwr"])
+    else:
+        pts_valides = [p for p in pts_valides if (p.get("vit_kmh") or 0) > 0]
+        extraire = lambda p: (float(p["vit_kmh"]) * 1000.0) / 60.0
+
+    if len(pts_valides) < 10:
+        return 0.0
+
+    milieu = len(pts_valides) // 2
+    m1 = pts_valides[:milieu]
+    m2 = pts_valides[milieu:]
+
+    hr1 = sum(p["hr"] for p in m1) / len(m1)
+    hr2 = sum(p["hr"] for p in m2) / len(m2)
+    out1 = sum(extraire(p) for p in m1) / len(m1)
+    out2 = sum(extraire(p) for p in m2) / len(m2)
+
+    if hr1 <= 0 or hr2 <= 0 or out1 <= 0:
+        return 0.0
+
+    ef1 = out1 / hr1
+    ef2 = out2 / hr2
+    return round(((ef1 - ef2) / ef1) * 100.0, 2)
+
+
+def estimer_charge_si_absente(
+    duree_min: float,
+    bpm_moy: int,
+    puissance_moy: int,
+    ftp_velo: int,
+    sport: str,
+    fc_repos: float = 52.0,
+    fc_max: float = 200.0,
+) -> float:
+    """
+    Calcule une charge physiologique (Banister TRIMP ou TSS puissance) lorsque la montre n'en fournit
+    pas (Garmin sans activityTrainingLoad, ex. BODY BIKE ou piscine sans ceinture ; COROS, dont les
+    fichiers FIT ne contiennent pas sa charge).
+    Le TRIMP utilise la FC de repos de référence et la FC max estimées de l'athlète (valeurs
+    génériques 52 / 200 BPM seulement si elles ne sont pas encore connues).
+    """
+    if duree_min <= 0:
+        return 0.0
+
+    sport_low = (sport or "").lower()
+    if puissance_moy > 0 and ftp_velo > 0 and any(k in sport_low for k in ("cycl", "bik", "ride", "vel")):
+        intensity_factor = puissance_moy / float(ftp_velo)
+        tss_est = ((duree_min * 60.0) * puissance_moy * intensity_factor) / (ftp_velo * 36.0)
+        return round(max(1.0, tss_est), 1)
+
+    if bpm_moy > 55:
+        if not (30.0 <= fc_repos < fc_max - 40.0):
+            fc_repos, fc_max = 52.0, 200.0
+        hrr = max(0.25, min(1.0, (bpm_moy - fc_repos) / (fc_max - fc_repos)))
+        trimp = duree_min * hrr * 0.64 * math.exp(1.92 * hrr)
+        return round(max(1.0, trimp), 1)
+
+    # Repli minimal si ni FC ni puissance (ex: natation en piscine sans capteur)
+    facteur = 0.85 if "swim" in sport_low or "nat" in sport_low else 0.7
+    return round(duree_min * facteur, 1)
 
 
 def repartir_temps_zones(
