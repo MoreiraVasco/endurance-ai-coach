@@ -27,6 +27,7 @@ from services.gemini_client import (
     schema_objet,
     schema_texte,
 )
+from services.moments_journee import CONSIGNE_MOMENT, MOMENTS_PROPOSES
 from services.structure_saison import (
     HAUSSE_MAX_SEMAINE_CHARGE_PCT,
     calculer_structure_saison,
@@ -44,6 +45,7 @@ class DaySessionPlan(BaseModel):
     intensite: str
     contenu: str
     nutrition_consigne: str
+    moment: str = ""  # cf. services/moments_journee.py
 
 
 class WeekPlan(BaseModel):
@@ -90,6 +92,7 @@ class CompactSession(BaseModel):
     cible_cardio_allure: str = ""
     contenu: str = ""
     nutrition: str = ""
+    moment: str = ""
 
 
 class CompactWeekPlan(BaseModel):
@@ -112,6 +115,7 @@ def schema_reponse_macro(nb_semaines: int) -> types.Schema:
     """Structure imposée à un bloc du macro-plan (sortie structurée Gemini) : exactement `nb_semaines` semaines."""
     seance = schema_objet({
         "jour": schema_texte(enum=list(JOURS_SEMAINE_ORDRE)),
+        "moment": schema_texte(enum=MOMENTS_PROPOSES),
         "discipline": schema_texte(),
         "duree_min": schema_entier(),
         "distance_km": schema_nombre(),
@@ -239,6 +243,7 @@ def _hydrater_semaine(
                 intensite=intensite_affiche,
                 contenu=s["consignes"],
                 nutrition_consigne=s["nutrition"],
+                moment=s["moment"],
             )
         )
 
@@ -285,6 +290,7 @@ def _parser_reponse_compacte(raw: dict[str, Any]) -> CompactMacroPlanPayload:
                     cible_cardio_allure=str(s.get("cible_cardio_allure") or ""),
                     contenu=str(s.get("contenu") or s.get("consignes") or ""),
                     nutrition=str(s.get("nutrition") or s.get("nutrition_consigne") or ""),
+                    moment=str(s.get("moment") or ""),
                 )
             )
         weeks_clean.append(
@@ -700,6 +706,7 @@ def generate_macro_plan_with_gemini(
                     "seances": [
                         {
                             "jour": "Lundi",
+                            "moment": "libre",
                             "discipline": "Natation",
                             "duree_min": 55,
                             "distance_km": 2.2,
@@ -829,6 +836,7 @@ def generate_macro_plan_with_gemini(
             "RÈGLES IMPÉRATIVES :\n"
             f"1. `weeks` doit contenir exactement {taille} éléments, dans l'ordre S{num_debut:02d} -> S{num_fin:02d}. "
             "Dans `seances`, liste chaque séance séparément (si 2 séances le même jour, crée 2 objets distincts avec le même `jour`). Omets les jours de repos.\n"
+            f"   {CONSIGNE_MOMENT.format(champ='contenu')}\n"
             f"{regle_volume}"
             "3. Respecte strictement les quotas (fixes vs IA_AUTO), jours fixes, jours de repos et règles d'agencement du cadre ci-dessus.\n"
             "4. Unités unifiées : Natation en mètres dans `volume` (ex: '2 200 m') et km dans `distance_km` (ex: 2.2) ; "

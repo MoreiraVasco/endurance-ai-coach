@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import date, datetime, timedelta
+from itertools import groupby
 from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -26,7 +27,9 @@ from core.utils import date_du_jour_semaine, lundi_semaine_cible
 from services.coach_unifier import synchroniser_plan_hebdo_vers_macro
 from services.coros_seances import motif_non_envoyable
 from services.excel_service import charger_planning_excel
+from services.moments_journee import completer_moments_journee
 from services.prompts import generer_plan_ia
+from services.regles_profil import moments_jours_fixes
 
 router = APIRouter(prefix="/api", tags=["Coach IA & Dashboard"])
 
@@ -111,6 +114,16 @@ def obtenir_dashboard():
                 s["date_fr"] = dt_seance.strftime("%d/%m")
                 # Raison pour laquelle COROS ne peut pas recevoir la séance (sport, date passée), affichée sur sa carte
                 s["envoi_coros"] = motif_non_envoyable(s)
+            # Plan généré sans moments : une journée à plusieurs séances dit quand même comment les placer
+            moments = moments_jours_fixes(profil_entrainement_actif)
+            plan_obj["programme_semaine_suivante"] = [
+                s
+                for _, journee in groupby(
+                    sorted(plan_obj.get("programme_semaine_suivante", []), key=lambda s: s["date_iso"]),
+                    key=lambda s: s["date_iso"],
+                )
+                for s in completer_moments_journee(list(journee), moments)
+            ]
             contenu_enrichi = json.dumps(plan_obj, ensure_ascii=False)
         except Exception:
             pass

@@ -28,13 +28,15 @@ from core.utils import (
 )
 from services.garde_fous_charge import DISCIPLINES_VOLUME_ENDURANCE
 from services.metrics_service import estimer_fc_repos_reference
+from services.moments_journee import normaliser_moment_seance
 from services.objectifs_intermediaires import formater_objectifs_intermediaires
 from services.regles_profil import (
-    LIBELLES_DISCIPLINES_FIXES,
     LIBELLES_REGLES_AGENCEMENT,
     QUOTAS_DISCIPLINES,
     _ligne_quota,
     extraire_flags_profil,
+    lignes_jours_fixes,
+    moments_jours_fixes,
     normaliser_jour_fr,
 )
 
@@ -82,12 +84,14 @@ def formater_cadre_profil_unifie(
         else f"     * Sortie longue course à pied maximale (plafond strict) : {flags['max_cap_km']} km"
     )
 
-    jours_fixes = p.get("jours_fixes") or {}
-    lignes_jf = [
-        f"     * {LIBELLES_DISCIPLINES_FIXES.get(k.lower(), k.capitalize())} : {', '.join(v)}"
-        for k, v in jours_fixes.items()
-        if v
-    ]
+    lignes_jf = [f"     * {ligne}" for ligne in lignes_jours_fixes(p)]
+    if moments_jours_fixes(p):
+        lignes_jf.append(
+            "     * Le moment entre parenthèses (matin, midi, soir) est imposé : l'application l'inscrit sur la séance. "
+            "Tiens-en compte pour la récupération entre deux séances rapprochées (ex. soir puis lendemain matin) et pour "
+            "la nutrition (petit-déjeuner, déjeuner ou dîner). Deux séances du même jour à des moments différents sont "
+            "deux séances séparées, pas un enchaînement ; au même moment, elles se font à la suite."
+        )
     bloc_jf = "\n".join(lignes_jf) if lignes_jf else "     * Aucun jour fixe imposé."
 
     jours_repos = p.get("jours_repos") or []
@@ -348,6 +352,7 @@ def construire_contexte_unifie_athlete(
             "duree_max_sortie_longue_velo_min": flags["max_velo_min"],
             "distance_max_sortie_longue_cap_km": flags["max_cap_km"],
             "jours_fixes": profil_ent["jours_fixes"],
+            "moments_fixes": profil_ent["moments_fixes"],
             "jours_repos": profil_ent["jours_repos"],
             "regles_agencement": regles_traduites,
             "materiel_disponible": profil_ent["materiel_disponible"],
@@ -491,8 +496,8 @@ def synchroniser_plan_hebdo_vers_macro(
             INSERT INTO planning_macro_seances (
                 semaine_code, date_seance, jour, discipline, duree_min,
                 distance_cible, intensite, contenu, nutrition_consigne,
-                statut_excel, rpe_reel, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                statut_excel, rpe_reel, notes, moment
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 sem_code,
@@ -507,6 +512,7 @@ def synchroniser_plan_hebdo_vers_macro(
                 statut_prev,
                 rpe_prev,
                 notes_prev,
+                normaliser_moment_seance(s.get("moment")),
             ),
         )
 

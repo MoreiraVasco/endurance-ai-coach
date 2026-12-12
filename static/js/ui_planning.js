@@ -1,4 +1,4 @@
-import { state } from "./state.js";
+import { MOMENTS_JOURNEE, state } from "./state.js";
 import * as api from "./api.js";
 import {
   escapeHtml,
@@ -7,6 +7,17 @@ import {
   changerOnglet,
   chargerDashboard
 } from "./main.js";
+
+/** Pastilles du moment d'une séance : « matin » ou « matin (à la suite) » ; vide si le moment est libre. */
+export function badgeMoment(moment) {
+  const libelle = MOMENTS_JOURNEE[(moment || "").split(" ")[0]];
+  if (!libelle) return "";
+  const classes = "ml-1.5 px-1.5 py-0.5 rounded text-[11px] font-medium border";
+  const suite = moment.includes("à la suite")
+    ? `<span class="${classes} bg-cyan-500/10 text-cyan-300 border-cyan-500/30" title="À enchaîner directement après la séance précédente">↳ À la suite</span>`
+    : "";
+  return `<span class="${classes} bg-amber-500/10 text-amber-300 border-amber-500/30">${libelle}</span>${suite}`;
+}
 
 export function styleBadgeDiscipline(discipline) {
   const d = (discipline || "")
@@ -301,6 +312,7 @@ export function renderPlanningQuotidienExcel() {
         s.semaine_code,
         s.date_seance,
         s.jour,
+        s.moment,
         s.phase,
         s.discipline,
         s.distance_cible,
@@ -466,6 +478,7 @@ export function renderLigneSeanceExcel(s, inclureSemaine, cibleCode) {
       <td class="py-2.5 pr-3 whitespace-nowrap">
         <span class="font-semibold text-slate-100">${escapeHtml(s.jour)}</span>
         <span class="text-slate-400 ml-1">${escapeHtml((s.date_seance || "").slice(5))}</span>
+        ${badgeMoment(s.moment)}
       </td>
       ${colPhase}
       <td class="py-2.5 pr-3 whitespace-nowrap">

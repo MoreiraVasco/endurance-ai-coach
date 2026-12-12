@@ -15,6 +15,7 @@ import {
   majApercuEcheanceObjectif,
   renderSelecteursJoursObjectif,
   toggleJourFixeObjectif,
+  choisirMomentJourFixe,
   toggleJourReposObjectif,
   collecterPayloadProfilObjectif,
   enregistrerProfilObjectif,
@@ -706,6 +707,7 @@ Object.assign(window, {
   supprimerSerieMuscu,
   toggleFormatPersonnalise,
   toggleJourFixeObjectif,
+  choisirMomentJourFixe,
   toggleJourReposObjectif,
   toggleModeIaProfilObjectif
 });

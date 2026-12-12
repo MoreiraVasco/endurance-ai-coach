@@ -3,12 +3,16 @@ import json
 import re
 import unicodedata
 from datetime import date, datetime, timedelta
+from itertools import groupby
+
 import openpyxl
 
 from core.database import get_connection
 from core.repositories import archiver_semaines_macro, marquer_seances_realisees
 from core.repo_profils import get_profil_entrainement_actif
 from core.utils import lundi_semaine_cible
+from services.moments_journee import completer_moments_journee, normaliser_moment_seance
+from services.regles_profil import moments_jours_fixes
 
 
 def _norm_texte(val) -> str:
@@ -217,6 +221,8 @@ def importer_fichier_excel(contenu_bytes: bytes, nom_fichier: str) -> dict:
                             col_map["nutrition"] = c_i
                         elif "statut" in cell_txt and "statut" not in col_map:
                             col_map["statut"] = c_i
+                        elif cell_txt == "moment":
+                            col_map["moment"] = c_i
                         elif "volume total" in cell_txt:
                             col_map["vol_tot"] = c_i
                         elif "natation" in cell_txt:
@@ -264,6 +270,9 @@ def importer_fichier_excel(contenu_bytes: bytes, nom_fichier: str) -> dict:
                         "contenu": contenu_val,
                         "nutrition_consigne": nutri_val,
                         "statut_excel": statut_val,
+                        "moment": normaliser_moment_seance(
+                            row[col_map["moment"]] if "moment" in col_map and col_map["moment"] < len(row) else ""
+                        ),
                     })
 
             elif "vol_tot" in col_map and not hebdo_extrait:
@@ -415,13 +424,14 @@ def importer_fichier_excel(contenu_bytes: bytes, nom_fichier: str) -> dict:
                 INSERT INTO planning_macro_seances (
                     semaine_code, date_seance, jour, discipline, duree_min,
                     distance_cible, intensite, contenu, nutrition_consigne,
-                    statut_excel, rpe_reel, notes, activity_id_lie
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    statut_excel, rpe_reel, notes, activity_id_lie, moment
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     sc["semaine_code"], sc["date_seance"], sc["jour"], sc["discipline"],
                     sc["duree_min"], sc["distance_cible"], sc["intensite"], sc["contenu"],
                     sc["nutrition_consigne"], statut_prev, rpe_prev, notes_prev, activite_liee,
+                    sc["moment"],
                 ),
             )
 
@@ -496,7 +506,7 @@ def charger_planning_excel() -> dict:
             """
             SELECT id, semaine_code, date_seance, jour, discipline, duree_min,
                    distance_cible, intensite, contenu, nutrition_consigne,
-                   statut_excel, rpe_reel, notes, activity_id_lie
+                   statut_excel, rpe_reel, notes, activity_id_lie, moment
             FROM planning_macro_seances
             ORDER BY date_seance ASC, id ASC
             """
@@ -520,7 +530,16 @@ def charger_planning_excel() -> dict:
                 "rpe_reel": s[11] or "",
                 "notes": s[12] or "",
                 "activity_id_lie": s[13],
+                "moment": s[14] or "",
             })
+
+        # Plan importé ou généré sans moments : une journée à plusieurs séances dit quand même comment les placer
+        moments = moments_jours_fixes(profil_actif)
+        seances = [
+            s
+            for _, journee in groupby(seances, key=lambda s: s["date_seance"])
+            for s in completer_moments_journee(list(journee), moments)
+        ]
 
         rows_feuilles = conn.execute(
             "SELECT ordre, nom_feuille, lignes_json FROM planning_macro_feuilles ORDER BY ordre ASC"

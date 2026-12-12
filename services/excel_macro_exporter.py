@@ -8,6 +8,7 @@ from openpyxl.utils import get_column_letter
 
 from core.database import JOURS_SEMAINE_ORDRE
 from services.gemini_macro_planner import MacroPlanPayload
+from services.regles_profil import lignes_jours_fixes
 from services.structure_saison import (
     BAISSE_SEMAINE_ALLEGEE_PCT,
     HAUSSE_MAX_SEMAINE_CHARGE_PCT,
@@ -123,6 +124,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
         "Contenu détaillé",
         "Nutrition / Consignes",
         "Statut",
+        "Moment",
     ]
     ws_daily.append(headers_daily)
 
@@ -174,6 +176,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
                 day_item.contenu or "",
                 day_item.nutrition_consigne or w.focus_nutrition or "",
                 "À faire",
+                day_item.moment.capitalize(),
             ])
             ws_daily.row_dimensions[row_cursor].height = 38 if not est_repos else 22
 
@@ -188,7 +191,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
                 elif w.is_recovery_week:
                     cell.fill = recov_fill
                 cell.alignment = Alignment(
-                    horizontal="center" if c in (1, 2, 3, 5, 6, 7, 11) else "left",
+                    horizontal="center" if c in (1, 2, 3, 5, 6, 7, 11, 12) else "left",
                     vertical="center",
                     wrap_text=True,
                 )
@@ -416,7 +419,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
         ],
         [
             "Jours fixes & Repos",
-            str(profil.get("jours_fixes") or {}),
+            " ; ".join(lignes_jours_fixes(profil)) or "Aucun jour fixe",
             f"Repos : {', '.join(profil.get('jours_repos') or []) or 'Aucun'}",
             f"Matériel : {profil.get('materiel_disponible') or '-'}",
         ],
@@ -525,7 +528,7 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
             _ecrire_dict("", sec_data)
 
     # Largeurs de colonnes propres
-    daily_widths = {1: 10, 2: 13, 3: 12, 4: 24, 5: 22, 6: 13, 7: 16, 8: 24, 9: 52, 10: 40, 11: 12}
+    daily_widths = {1: 10, 2: 13, 3: 12, 4: 24, 5: 22, 6: 13, 7: 16, 8: 24, 9: 52, 10: 40, 11: 12, 12: 20}
     for idx_c, width in daily_widths.items():
         ws_daily.column_dimensions[get_column_letter(idx_c)].width = width
 

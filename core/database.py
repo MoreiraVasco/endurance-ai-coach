@@ -46,6 +46,7 @@ JOURS_SEMAINE_ORDRE = [
     "Samedi",
     "Dimanche",
 ]
+MOMENTS_JOURNEE = ("matin", "midi", "soir")
 
 
 def sec_to_pace(total_sec: int | float | None) -> str:
@@ -172,6 +173,41 @@ def _normaliser_jours_fixes(jours_fixes_raw) -> dict[str, list[str]]:
         liste_jours = _normaliser_liste_jours(jours)
         if liste_jours:
             resultat[cle_disc] = liste_jours
+    return resultat
+
+
+def normaliser_moment(valeur) -> str:
+    """Moment de la journée d'une séance : « matin », « midi », « soir », ou vide (non précisé)."""
+    texte = str(valeur or "").strip().lower()
+    return texte if texte in MOMENTS_JOURNEE else ""
+
+
+def _normaliser_moments_fixes(moments_raw, jours_fixes: dict[str, list[str]]) -> dict[str, dict[str, str]]:
+    """
+    Normalise le dictionnaire JSON discipline -> {jour: moment}, ex. {"natation": {"Lundi": "matin"}}. Seuls les jours
+    fixes de la discipline (`jours_fixes`, déjà normalisés) gardent un moment ; un jour absent n'a pas de préférence.
+    """
+    if isinstance(moments_raw, str):
+        try:
+            moments_raw = json.loads(moments_raw)
+        except Exception:
+            moments_raw = {}
+    if not isinstance(moments_raw, dict):
+        return {}
+
+    resultat: dict[str, dict[str, str]] = {}
+    for disc, moments in moments_raw.items():
+        cle_disc = str(disc or "").strip().lower()
+        if not isinstance(moments, dict):
+            continue
+        par_jour: dict[str, str] = {}
+        for jour_raw, moment_raw in moments.items():
+            moment = normaliser_moment(moment_raw)
+            for jour in _normaliser_liste_jours([jour_raw]):
+                if moment and jour in jours_fixes.get(cle_disc, []):
+                    par_jour[jour] = moment
+        if par_jour:
+            resultat[cle_disc] = {j: par_jour[j] for j in JOURS_SEMAINE_ORDRE if j in par_jour}
     return resultat
 
 
@@ -358,7 +394,8 @@ def init_db() -> None:
                 date_creation TEXT,
                 date_maj TEXT,
                 objectifs_intermediaires TEXT NOT NULL DEFAULT '[]',
-                montee_volume TEXT NOT NULL DEFAULT 'reguliere'
+                montee_volume TEXT NOT NULL DEFAULT 'reguliere',
+                moments_fixes TEXT NOT NULL DEFAULT '{{}}'
             )
         """)
         conn.execute("""
@@ -528,7 +565,9 @@ def init_db() -> None:
         cols_macro_seances = {
             row[1] for row in conn.execute("PRAGMA table_info(planning_macro_seances)").fetchall()
         }
-        for col, col_type in {"rpe_reel": "TEXT", "notes": "TEXT", "activity_id_lie": "TEXT"}.items():
+        for col, col_type in {
+            "rpe_reel": "TEXT", "notes": "TEXT", "activity_id_lie": "TEXT", "moment": "TEXT",
+        }.items():
             if col not in cols_macro_seances:
                 conn.execute(f"ALTER TABLE planning_macro_seances ADD COLUMN {col} {col_type}")
 
@@ -587,6 +626,8 @@ def init_db() -> None:
             "sortie_longue_ia_auto_course": "INTEGER NOT NULL DEFAULT 0",
             "objectifs_intermediaires": "TEXT NOT NULL DEFAULT '[]'",
             "montee_volume": "TEXT NOT NULL DEFAULT 'reguliere'",
+            # Moment de la journée (matin, midi, soir) des jours fixes : {"natation": {"Lundi": "matin"}}
+            "moments_fixes": "TEXT NOT NULL DEFAULT '{}'",
         }
         for col, col_def in nouvelles_cols_profils.items():
             if col not in cols_profils_ent:

@@ -8,6 +8,13 @@ export const JOURS_SEMAINE_FR = [
   "Dimanche"
 ];
 
+// Moments de la journée proposés pour chaque jour fixe (facultatif)
+export const MOMENTS_JOURNEE = {
+  matin: "Matin",
+  midi: "Midi",
+  soir: "Soir"
+};
+
 export const DISCIPLINES_JOURS_FIXES = [
   { key: "natation", label: "Natation" },
   { key: "velo", label: "Vélo" },
@@ -49,6 +56,8 @@ export const state = {
     course: [],
     renfo: []
   },
+  // { natation: { Lundi: "matin" } } : seulement les jours fixes dont le moment est choisi
+  momentsFixesTemp: {},
   joursReposTemp: [],
   objectifsIntermediairesTemp: [],
 

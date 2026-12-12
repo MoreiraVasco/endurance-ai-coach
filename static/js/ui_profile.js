@@ -1,4 +1,4 @@
-import { state, JOURS_SEMAINE_FR, DISCIPLINES_JOURS_FIXES, NIVEAUX_OBJECTIF, SPORTS_OBJECTIF } from "./state.js";
+import { state, JOURS_SEMAINE_FR, DISCIPLINES_JOURS_FIXES, MOMENTS_JOURNEE, NIVEAUX_OBJECTIF, SPORTS_OBJECTIF } from "./state.js";
 import * as api from "./api.js";
 import {
   escapeHtml,
@@ -217,6 +217,9 @@ export function remplirFormulaireObjectif(p) {
     course: Array.isArray(jf.course) ? [...jf.course] : [],
     renfo: Array.isArray(jf.renfo) ? [...jf.renfo] : []
   };
+  state.momentsFixesTemp = Object.fromEntries(
+    Object.entries(p.moments_fixes || {}).map(([discipline, moments]) => [discipline, { ...moments }])
+  );
   state.joursReposTemp = Array.isArray(p.jours_repos) ? [...p.jours_repos] : [];
 
   const reglesSet = new Set(Array.isArray(p.regles_agencement) ? p.regles_agencement : []);
@@ -508,10 +511,34 @@ export function renderSelecteursJoursObjectif() {
           </button>`;
       }).join("");
 
+      // Un jour activé propose son moment de la journée ; recliquer sur le moment choisi l'enlève
+      const moments = JOURS_SEMAINE_FR.filter((jour) => actifs.has(jour)).map((jour) => {
+        const choisi = state.momentsFixesTemp[d.key]?.[jour];
+        const boutons = Object.entries(MOMENTS_JOURNEE).map(([cle, libelle]) => {
+          const cls = choisi === cle
+            ? "bg-amber-400 text-slate-950 font-bold"
+            : "bg-slate-900 text-slate-400 hover:text-slate-200";
+          return `
+            <button type="button" onclick="choisirMomentJourFixe('${d.key}', '${jour}', '${cle}')"
+              aria-pressed="${choisi === cle}" aria-label="${d.label}, ${jour}, ${libelle}"
+              class="px-1.5 py-0.5 text-[11px] transition ${cls}">
+              ${libelle}
+            </button>`;
+        }).join("");
+        return `
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] text-slate-400 w-6">${jour.slice(0, 3)}</span>
+            <div class="flex rounded border border-slate-700 divide-x divide-slate-700 overflow-hidden">${boutons}</div>
+          </div>`;
+      }).join("");
+
       return `
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-medium text-slate-300 w-24">${d.label}</span>
-          <div class="flex flex-wrap gap-1">${pills}</div>
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-medium text-slate-300 w-24">${d.label}</span>
+            <div class="flex flex-wrap gap-1">${pills}</div>
+          </div>
+          ${moments ? `<div class="flex flex-wrap justify-end gap-x-3 gap-y-1">${moments}</div>` : ""}
         </div>`;
     }).join("");
   }
@@ -537,10 +564,21 @@ export function toggleJourFixeObjectif(discipline, jour) {
   const idx = liste.indexOf(jour);
   if (idx >= 0) {
     liste.splice(idx, 1);
+    delete state.momentsFixesTemp[discipline]?.[jour];
   } else {
     liste.push(jour);
   }
   state.joursFixesTemp[discipline] = JOURS_SEMAINE_FR.filter((j) => liste.includes(j));
+  renderSelecteursJoursObjectif();
+}
+
+export function choisirMomentJourFixe(discipline, jour, moment) {
+  const moments = (state.momentsFixesTemp[discipline] ||= {});
+  if (moments[jour] === moment) {
+    delete moments[jour];
+  } else {
+    moments[jour] = moment;
+  }
   renderSelecteursJoursObjectif();
 }
 
@@ -599,6 +637,7 @@ export function collecterPayloadProfilObjectif() {
       Boolean(document.getElementById("obj-input-sl-ia-velo")?.checked) &&
       Boolean(document.getElementById("obj-input-sl-ia-cap")?.checked),
     jours_fixes: state.joursFixesTemp,
+    moments_fixes: state.momentsFixesTemp,
     jours_repos: state.joursReposTemp,
     regles_agencement: regles,
     materiel_disponible: document.getElementById("obj-input-materiel").value.trim(),

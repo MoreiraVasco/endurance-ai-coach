@@ -18,6 +18,7 @@ from core.utils import (
     sans_accents,
 )
 from services.garde_fous_charge import _controler_charge_semaine
+from services.moments_journee import poser_moments_journee
 from services.objectifs_intermediaires import (
     _encadrer_veille_lendemain,
     _objectifs_intermediaires_semaine,
@@ -28,6 +29,7 @@ from services.regles_profil import (
     _jours_fixes_par_discipline,
     _sans_accents,
     extraire_flags_profil,
+    moments_jours_fixes,
     normaliser_jour_fr,
 )
 from services.seances_outils import _formater_duree_humaine, _mettre_a_l_echelle_etapes
@@ -74,6 +76,9 @@ def normaliser_et_valider_seances_semaine(
       niveau 2 ou 3 ; sans enveloppe : phase du profil, volume non contrôlé
     - Verrouillage Jour J / J-1 / J+1 si la compétition tombe dans la semaine
     - Conservation de plusieurs séances distinctes sur un même jour (pas de fusion destructive)
+    - Moment de la journée (`moment`, cf. services/moments_journee.py) : celui choisi dans le profil pour ce jour fixe de
+      la discipline ; un jour à plusieurs séances dit toujours quand faire chacune (matin, midi, soir, à la suite) et
+      les range dans cet ordre. Jamais sur une course, dont l'horaire est imposé
     Chaque correction est décrite dans `journal` (si fourni) afin d'être affichée à l'athlète.
     """
     profil_entrainement = profil_entrainement or {}
@@ -134,6 +139,7 @@ def normaliser_et_valider_seances_semaine(
 
     # 1. Lecture tolérante des séances brutes (repos, durées nulles et jours déjà écoulés écartés)
     seances: list[dict[str, Any]] = []
+    precedente_du_jour: dict[str, str] = {}  # discipline proposée juste avant, le même jour (séance « à la suite »)
     for raw in seances_brutes or []:
         if not isinstance(raw, dict):
             continue
@@ -144,6 +150,7 @@ def normaliser_et_valider_seances_semaine(
 
         if disc_canon == "repos" or duree_min <= 0:
             continue
+        precedente, precedente_du_jour[jour] = precedente_du_jour.get(jour, ""), disc_canon
         if jour in exclus:
             notes.append(f"{disc_raw} du {jour} retirée : ce jour est déjà passé.")
             continue
@@ -189,6 +196,7 @@ def normaliser_et_valider_seances_semaine(
             "nutrition": str(raw.get("nutrition") or raw.get("nutrition_consigne") or "").strip(),
             "justification_ecart_excel": str(raw.get("justification_ecart_excel") or "").strip(),
             "etapes_garmin": raw.get("etapes_garmin") if isinstance(raw.get("etapes_garmin"), list) else [],
+            "_moment_propose": (raw.get("moment"), jour, precedente),
         })
 
     # 2. Quotas fixes des 4 disciplines (0 = aucune séance) : on garde d'abord les séances posées
@@ -406,6 +414,7 @@ def normaliser_et_valider_seances_semaine(
             "nutrition": s["nutrition"] or "Hydratation + électrolytes adaptés à la durée.",
             "justification_ecart_excel": s["justification_ecart_excel"],
             "etapes_garmin": etapes,
+            "_moment_propose": s["_moment_propose"],
         })
 
     # 5b. Objectifs intermédiaires : veille et lendemain encadrés selon le niveau, course posée le jour J
@@ -561,10 +570,13 @@ def normaliser_et_valider_seances_semaine(
         except ValueError:
             pass
 
-    # 7. Ordonner Lundi -> Dimanche et hydrater les jours de repos manquants (hors jours déjà écoulés)
+    # 7. Ordre Lundi -> Dimanche, moments de chaque journée (et ordre matin -> soir), jours de repos manquants (hors
+    #    jours déjà écoulés)
+    moments = moments_jours_fixes(profil_entrainement)
     par_jour: dict[str, list[dict[str, Any]]] = {j: [] for j in JOURS_SEMAINE_ORDRE}
     for s in resultat_final:
         par_jour[s["jour"]].append(s)
+    par_jour = {j: poser_moments_journee(seances_jour, j, moments) for j, seances_jour in par_jour.items()}
 
     ordonne: list[dict[str, Any]] = []
     for j in JOURS_SEMAINE_ORDRE:
@@ -573,6 +585,7 @@ def normaliser_et_valider_seances_semaine(
         elif completer_jours_repos and j not in exclus:
             ordonne.append({
                 "jour": j,
+                "moment": "",
                 "discipline": "Repos",
                 "duree_min": 0,
                 "distance_km": 0.0,

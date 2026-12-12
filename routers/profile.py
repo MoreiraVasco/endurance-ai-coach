@@ -66,6 +66,8 @@ class ProfilEntrainementInput(BaseModel):
     sortie_longue_ia_auto_velo: bool = False
     sortie_longue_ia_auto_course: bool = False
     jours_fixes: dict[str, list[str]] = Field(default_factory=dict)
+    # Moment de la journée des jours fixes : {"natation": {"Lundi": "matin"}} ; None (champ absent) : réglage conservé
+    moments_fixes: dict[str, dict[str, Literal["matin", "midi", "soir"]]] | None = None
     jours_repos: list[str] = Field(default_factory=list)
     regles_agencement: list[str] = Field(default_factory=list)
     materiel_disponible: str = Field("", max_length=600)

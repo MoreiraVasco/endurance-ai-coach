@@ -269,7 +269,7 @@ def get_contexte_macro_planning(conn: sqlite3.Connection, reference_date: str | 
         if semaine_cible:
             rows = cur.execute(
                 """
-                SELECT date_seance, jour, discipline, duree_min, distance_cible, intensite, contenu, statut_excel
+                SELECT date_seance, jour, discipline, duree_min, distance_cible, intensite, contenu, statut_excel, moment
                 FROM planning_macro_seances
                 WHERE semaine_code = ?
                 ORDER BY date_seance ASC, id ASC
@@ -292,6 +292,7 @@ def get_contexte_macro_planning(conn: sqlite3.Connection, reference_date: str | 
                     "distance_prevue": r["distance_cible"],
                     "intensite_prevue": r["intensite"],
                     "statut": r["statut_excel"] or "À faire",
+                    "moment": r["moment"] or "",
                 })
 
         directives = []

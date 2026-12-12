@@ -188,6 +188,8 @@ Ces règles s'appliquent toujours :
 
 * quotas fixes par discipline (0 = aucune séance) ;
 * jours fixes et jours de repos obligatoires ;
+* moment de la journée choisi pour un jour fixe (matin, midi ou soir) : il est inscrit sur la séance ;
+* jour à plusieurs séances : chacune indique quand la faire (matin, midi, soir, ou « à la suite » de la précédente), et elles sont rangées dans cet ordre. Le profil prime, puis la proposition du coach ; sans proposition, l'application répartit les séances dans la journée (`services/moments_journee.py`). C'est aussi vrai à l'affichage d'un plan importé ou plus ancien ;
 * plafonds des sorties longues (le volume, les consignes et les étapes de la montre sont recalculés) ;
 * semaine de course verrouillée.
 
@@ -319,6 +321,7 @@ endurance-ai-coach/
 │   ├── garde_fous.py           # Garde-fou commun : validation des séances proposées par Gemini
 │   ├── garde_fous_charge.py    # Contrôles de charge : séances dures, volume, enveloppe de la semaine
 │   ├── objectifs_intermediaires.py  # Courses pendant la préparation : estimation, jour J, veille et lendemain
+│   ├── moments_journee.py      # Matin, midi, soir ou à la suite : jours à plusieurs séances
 │   ├── regles_profil.py        # Quotas, jours fixes, règles d'agencement du profil
 │   ├── seances_outils.py       # Durées lisibles, mise à l'échelle des étapes de montre
 │   ├── prompts.py              # Coach Hebdomadaire : prompt et validation du JSON
@@ -543,6 +546,7 @@ Il décrit chaque séance de la journée. Le Coach IA s'y compare et explique se
 | **`Contenu`** | `Échauffement Z2 + 5x5 min seuil (récup 2 min)` | Structure détaillée de la séance |
 | **`Nutrition / consigne`** | `60-70 g glucides/h + 500-750 ml/h` | Protocole d'hydratation, nutrition ou limite FC |
 | **`Statut séance`** | `À faire`, `Fait`, `Partiel`, `Annulé` | État d'avancement (les semaines `À faire` sont ciblées en priorité) |
+| **`Moment`** *(optionnel)* | `Matin`, `Midi`, `Soir`, `Matin (à la suite)` | Moment de la journée ; « à la suite » : enchaînée avec la séance précédente |
 | **`RPE réel`** *(optionnel)* | `6` | Ressenti d'effort sur 10 |
 | **`Notes`** *(optionnel)* | Texte libre | Observations complémentaires |
 
@@ -596,6 +600,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 |---|---|
 | `test_garde_fous_charge` | Séances dures, jours intenses consécutifs, plafond par phase, règles d'agencement, volume de la semaine, natation intense, enveloppe |
 | `test_objectifs_intermediaires` | Courses pendant la préparation : jour J, veille et lendemain selon le niveau, estimations, prompt, route |
+| `test_moments_journee` | Matin, midi ou soir des jours fixes, jours à plusieurs séances (moments, séances à la suite) : migration, API, garde-fous, prompt, Excel, synchro vers le macro-planning |
 | `test_etat_forme` | État de forme déclaré : normalisation, consignes au coach, sports à éviter, route |
 | `test_structure_saison` | Cycles 3+1, montée, pic, affûtage, objectifs intermédiaires |
 | `test_formats_epreuve` | Formats d'épreuve neutres, reconnaissance longue / mi-distance, anciens libellés migrés, base renommée au démarrage du serveur |

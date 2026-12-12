@@ -4,7 +4,7 @@ par discipline, jours fixes, règles d'agencement cochées, options « l'IA déc
 """
 from typing import Any
 
-from core.database import JOURS_SEMAINE_ORDRE
+from core.database import JOURS_SEMAINE_ORDRE, normaliser_moment
 from core.utils import canoniser_discipline, index_jour_fr, parse_float_tolerant, parse_int_tolerant, sans_accents
 
 
@@ -123,3 +123,27 @@ def _jours_fixes_par_discipline(profil_entrainement: dict[str, Any]) -> dict[str
             if jour not in resultat.setdefault(dc, []):
                 resultat[dc].append(jour)
     return resultat
+
+
+def moments_jours_fixes(profil_entrainement: dict[str, Any]) -> dict[tuple[str, str], str]:
+    """Moment de la journée choisi pour un jour fixe : {('natation', 'Lundi'): 'matin', ...}."""
+    resultat: dict[tuple[str, str], str] = {}
+    for cle, moments in (profil_entrainement.get("moments_fixes") or {}).items():
+        for jour, valeur in (moments or {}).items():
+            moment = normaliser_moment(valeur)
+            if moment and index_jour_fr(str(jour)) is not None:
+                resultat[(canoniser_discipline(str(cle)), normaliser_jour_fr(str(jour)))] = moment
+    return resultat
+
+
+def lignes_jours_fixes(profil_entrainement: dict[str, Any]) -> list[str]:
+    """Jours fixes en clair, une ligne par discipline : « Natation : Lundi (matin), Jeudi »."""
+    moments = moments_jours_fixes(profil_entrainement)
+    lignes = []
+    for cle, jours in (profil_entrainement.get("jours_fixes") or {}).items():
+        if not jours:
+            continue
+        dc = canoniser_discipline(str(cle))
+        textes = [f"{j} ({moments[(dc, j)]})" if (dc, j) in moments else j for j in jours]
+        lignes.append(f"{LIBELLES_DISCIPLINES_FIXES.get(cle.lower(), cle.capitalize())} : {', '.join(textes)}")
+    return lignes

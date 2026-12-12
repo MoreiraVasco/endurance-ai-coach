@@ -8,6 +8,7 @@ from core.utils import date_du_jour_semaine, lundi_semaine_cible, parse_int_tole
 from services.coach_unifier import construire_contexte_unifie_athlete, formater_cadre_profil_unifie
 from services.garde_fous import normaliser_et_valider_seances_semaine
 from services.garde_fous_charge import enveloppe_volume_semaine
+from services.moments_journee import CONSIGNE_MOMENT, MOMENTS_PROPOSES
 from services.objectifs_intermediaires import DISCIPLINE_SEANCE_OBJECTIF, libelle_objectif_intermediaire
 from services.gemini_client import (
     appeler_gemini_json,
@@ -27,6 +28,7 @@ RÈGLES MÉTHODOLOGIQUES ABSOLUES :
    - Applique exactement les quotas hebdomadaires (fixes vs IA_AUTO par discipline), les jours fixes, les jours de repos obligatoires, les plafonds de sortie longue et les règles d'agencement.
    - Prends en compte la fatigue neuromusculaire des séances de musculation (tonnage, groupes musculaires, RPE) avant de placer une séance intense.
    - Si deux séances tombent le même jour (ex. Natation + Course à pied), crée deux objets distincts dans `programme_semaine_suivante` avec le même `jour`.
+   - __CONSIGNE_MOMENT__
 
 2. ANALYSE TÉLÉMÉTRIQUE ET CHARGE :
    - Utilise les seuils physiologiques exacts (`seuils_physiologiques` : FTP, allure seuil CAP, CSS natation, plafond Z2) pour calculer les allures, puissances et fréquences cardiaques cibles.
@@ -52,6 +54,7 @@ FORMAT DE SORTIE STRICT (JSON UNIQUEMENT, SANS MARKDOWN) :
   "programme_semaine_suivante": [
     {
       "jour": "Lundi",
+      "moment": "libre",
       "discipline": "Natation",
       "duree_min": 55,
       "distance_km": 2.2,
@@ -99,7 +102,7 @@ FORMAT DE SORTIE STRICT (JSON UNIQUEMENT, SANS MARKDOWN) :
     }
   ]
 }
-"""
+""".replace("__CONSIGNE_MOMENT__", CONSIGNE_MOMENT.format(champ="consignes"))
 
 # Structure imposée à la réponse du coach hebdomadaire (sortie structurée Gemini), identique au format ci-dessus
 _TYPES_ETAPE_GARMIN = ["echauffement", "corps", "recuperation", "repos", "retour_calme"]
@@ -120,6 +123,7 @@ SCHEMA_REPONSE_HEBDO = schema_objet({
     "programme_semaine_suivante": schema_liste(
         schema_objet({
             "jour": schema_texte(enum=list(JOURS_SEMAINE_ORDRE)),
+            "moment": schema_texte(enum=MOMENTS_PROPOSES),
             "discipline": schema_texte(),
             "duree_min": schema_entier(),
             "distance_km": schema_nombre(),
@@ -330,6 +334,7 @@ def nettoyer_et_valider_json(
         programme_valide.append({
             "jour": s["jour"],
             "date_iso": date_du_jour_semaine(lundi, s["jour"]),
+            "moment": s["moment"],
             "discipline": s["discipline"],
             "duree_min": s["duree_min"],
             "distance_km": s["distance_km"],

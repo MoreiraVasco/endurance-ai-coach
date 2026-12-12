@@ -88,7 +88,7 @@ egal("racine : objet, champs ordonnés et obligatoires", (s.get("type"), g.cle(s
 programme = s["properties"]["programme_semaine_suivante"]
 egal("programme : au moins une séance", int(g.cle(programme, "minItems")), 1)
 egal("champs d'une séance", g.cle(programme["items"], "propertyOrdering"),
-     ["jour", "discipline", "duree_min", "distance_km", "volume", "intensite", "cible_cardio_allure", "consignes",
+     ["jour", "moment", "discipline", "duree_min", "distance_km", "volume", "intensite", "cible_cardio_allure", "consignes",
       "nutrition", "justification_ecart_excel", "etapes_garmin"])
 egal("jours de la semaine imposés", programme["items"]["properties"]["jour"].get("enum"),
      ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"])

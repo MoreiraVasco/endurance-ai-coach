@@ -1,7 +1,7 @@
 import { DISCIPLINES_JOURS_FIXES, ETATS_FORME, state } from "./state.js";
 import * as api from "./api.js";
 import { escapeHtml, afficherToast, chargerDashboard } from "./main.js";
-import { styleBadgeDiscipline } from "./ui_planning.js";
+import { badgeMoment, styleBadgeDiscipline } from "./ui_planning.js";
 
 function texteEtatForme(etat) {
   const libelle = etat.libelle || ETATS_FORME[etat.etat] || etat.etat;
@@ -99,6 +99,7 @@ export function renderPlanIA(rapport) {
               <div>
                 <span class="text-sm font-extrabold text-white">${escapeHtml(s.jour)}</span>
                 ${s.date_fr ? `<span class="text-xs text-slate-400 ml-1.5">${escapeHtml(s.date_fr)}</span>` : ""}
+                ${badgeMoment(s.moment)}
               </div>
               <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${styleBadgeDiscipline(s.discipline)}">
                 ${escapeHtml(s.discipline)}

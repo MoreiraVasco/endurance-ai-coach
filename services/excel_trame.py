@@ -4,7 +4,6 @@ en-tête de l'objectif, créneaux par discipline selon les quotas, jours fixes e
 de cette trame. Import d'un classeur et lecture du planning : services/excel_service.py.
 """
 import io
-import json
 import re
 from datetime import date, datetime, timedelta
 
@@ -14,8 +13,10 @@ from openpyxl.utils import get_column_letter
 
 from core.database import JOURS_SEMAINE_ORDRE, calculer_echeance_et_phase
 from core.formats_epreuve import est_triathlon_longue_distance
-from core.utils import lundi_semaine_cible
+from core.utils import canoniser_discipline, lundi_semaine_cible
 from services.excel_service import _construire_en_tete_objectif, _norm_texte, importer_fichier_excel
+from services.moments_journee import completer_moments_journee
+from services.regles_profil import lignes_jours_fixes, moments_jours_fixes
 
 
 def _prestructurer_creneaux_semaine(
@@ -359,6 +360,7 @@ def generer_classeur_excel_profil(
         total_semaines = 12
 
     vol_cible_min = int(round(float(p.get("volume_hebdo_cible_h") or 10.5) * 60))
+    moments = moments_jours_fixes(p)
     semaines_gen: list[dict] = []
     seances_gen: list[dict] = []
 
@@ -508,10 +510,11 @@ def generer_classeur_excel_profil(
             "focus_nutrition": focus_txt,
         })
 
+        seances_sem: dict[str, list[dict]] = {j: [] for j in JOURS_SEMAINE_ORDRE}
         for c in creneaux_sem:
             idx_jour = JOURS_SEMAINE_ORDRE.index(c["jour"])
             d_seance = (d_debut + timedelta(days=idx_jour)).strftime("%Y-%m-%d")
-            seances_gen.append({
+            seances_sem[c["jour"]].append({
                 "semaine_code": sem_code,
                 "date_seance": d_seance,
                 "jour": c["jour"],
@@ -523,7 +526,10 @@ def generer_classeur_excel_profil(
                 "contenu": c["contenu"],
                 "nutrition_consigne": c["nutrition_consigne"],
                 "statut_excel": "À faire",
+                "moment": moments.get((canoniser_discipline(c["discipline"]), c["jour"]), ""),
             })
+        for journee in seances_sem.values():
+            seances_gen.extend(completer_moments_journee(journee, moments))
 
     # Création du classeur OpenPyXL stylisé
     wb = openpyxl.Workbook()
@@ -590,7 +596,7 @@ def generer_classeur_excel_profil(
 
     # Onglet 2 : Planning_Quotidien
     ws_quot = wb.create_sheet("Planning_Quotidien")
-    ws_quot.merge_cells("A1:K1")
+    ws_quot.merge_cells("A1:L1")
     ws_quot["A1"] = f"PLANNING QUOTIDIEN — {en_tete['titre_objectif']}"
     ws_quot["A1"].font = font_banner
     ws_quot["A1"].fill = fill_banner
@@ -600,7 +606,7 @@ def generer_classeur_excel_profil(
     headers_quot = [
         "Semaine", "Date", "Jour", "Phase", "Discipline",
         "Durée (min)", "Distance cible", "Intensité", "Contenu détaillé",
-        "Nutrition / Consigne", "Statut"
+        "Nutrition / Consigne", "Statut", "Moment"
     ]
     ws_quot.append(headers_quot)
     for col_idx in range(1, len(headers_quot) + 1):
@@ -615,7 +621,8 @@ def generer_classeur_excel_profil(
         row_vals = [
             sc["semaine_code"], sc["date_seance"], sc["jour"], sc["phase"],
             sc["discipline"], sc["duree_min"], sc["distance_cible"],
-            sc["intensite"], sc["contenu"], sc["nutrition_consigne"], sc["statut_excel"]
+            sc["intensite"], sc["contenu"], sc["nutrition_consigne"], sc["statut_excel"],
+            sc["moment"].capitalize(),
         ]
         ws_quot.append(row_vals)
         for col_idx in range(1, len(row_vals) + 1):
@@ -660,7 +667,7 @@ def generer_classeur_excel_profil(
             "Calibrage progressif auto" if p.get("sortie_longue_ia_auto_course") else "Endurance Z2 stricte",
             f"Plafond cardiaque Z2 : <= {(profil_athlete or {}).get('plafond_z2_bpm', 149)} BPM",
         ],
-        ["Jours fixes imposés", json.dumps(p.get("jours_fixes") or {}, ensure_ascii=False), f"Jours repos : {', '.join(p.get('jours_repos') or []) or 'Aucun'}", "Verrouillés dans le pré-remplissage hebdomadaire"],
+        ["Jours fixes imposés", " ; ".join(lignes_jours_fixes(p)) or "Aucun jour fixe", f"Jours repos : {', '.join(p.get('jours_repos') or []) or 'Aucun'}", "Verrouillés dans le pré-remplissage hebdomadaire"],
         ["Matériel disponible", p.get("materiel_disponible") or "-", "-", "Adapté aux contraintes logistiques"],
     ]
     for lr in lignes_rep:

@@ -10,6 +10,7 @@ from core.database import (
     MONTEE_REGULIERE,
     _normaliser_jours_fixes,
     _normaliser_liste_jours,
+    _normaliser_moments_fixes,
     _normaliser_montee_volume,
     _normaliser_objectifs_intermediaires,
     _normaliser_regles_agencement,
@@ -45,6 +46,8 @@ def _serialiser_profil_entrainement(row: tuple) -> dict:
     if sl_legacy and not (sl_velo or sl_cap):
         sl_velo = sl_cap = True
 
+    jours_fixes = _normaliser_jours_fixes(row[23])
+
     return {
         "id": int(row[0]),
         "est_actif": bool(row[1]),
@@ -69,7 +72,8 @@ def _serialiser_profil_entrainement(row: tuple) -> dict:
         "sortie_longue_ia_auto": bool(sl_velo and sl_cap),
         "sortie_longue_ia_auto_velo": sl_velo,
         "sortie_longue_ia_auto_course": sl_cap,
-        "jours_fixes": _normaliser_jours_fixes(row[23]),
+        "jours_fixes": jours_fixes,
+        "moments_fixes": _normaliser_moments_fixes(row[32], jours_fixes),
         "jours_repos": _normaliser_liste_jours(row[24]),
         "regles_agencement": _normaliser_regles_agencement(row[25]),
         "materiel_disponible": row[26] or "",
@@ -158,6 +162,10 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
     sortie_longue_ia_auto = 1 if (sl_velo and sl_cap) else 0
 
     jours_fixes = _normaliser_jours_fixes(data.get("jours_fixes"))
+    # Absent du formulaire (ancien client) : None = moments existants conservés
+    moments_fixes = data.get("moments_fixes")
+    if moments_fixes is not None:
+        moments_fixes = _normaliser_moments_fixes(moments_fixes, jours_fixes)
     jours_repos = _normaliser_liste_jours(data.get("jours_repos"))
     regles_agencement = _normaliser_regles_agencement(data.get("regles_agencement"))
     materiel_disponible = str(data.get("materiel_disponible") or "").strip()
@@ -205,6 +213,7 @@ def _normaliser_payload_profil_entrainement(data: dict) -> dict:
         "sortie_longue_ia_auto_velo": sl_velo,
         "sortie_longue_ia_auto_course": sl_cap,
         "jours_fixes": jours_fixes,
+        "moments_fixes": moments_fixes,
         "jours_repos": jours_repos,
         "regles_agencement": regles_agencement,
         "materiel_disponible": materiel_disponible,
@@ -230,7 +239,8 @@ _COLS_PROFIL_ENTRAINEMENT = """
     jours_fixes, jours_repos, regles_agencement, materiel_disponible,
     consignes_specifiques, date_creation, date_maj,
     COALESCE(objectifs_intermediaires, '[]'),
-    COALESCE(montee_volume, 'reguliere')
+    COALESCE(montee_volume, 'reguliere'),
+    COALESCE(moments_fixes, '{}')
 """
 
 
@@ -296,8 +306,9 @@ def creer_profil_entrainement(
             distance_max_sortie_longue_cap, sortie_longue_ia_auto,
             sortie_longue_ia_auto_velo, sortie_longue_ia_auto_course,
             jours_fixes, jours_repos, regles_agencement, materiel_disponible,
-            consignes_specifiques, date_creation, date_maj, objectifs_intermediaires, montee_volume
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            consignes_specifiques, date_creation, date_maj, objectifs_intermediaires, montee_volume,
+            moments_fixes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             doit_activer,
@@ -331,6 +342,7 @@ def creer_profil_entrainement(
             maintenant,
             json.dumps(clean["objectifs_intermediaires"] or [], ensure_ascii=False),
             clean["montee_volume"] or MONTEE_REGULIERE,
+            json.dumps(clean["moments_fixes"] or {}, ensure_ascii=False),
         ),
     )
     return get_profil_entrainement_par_id(conn, int(cur.lastrowid))  # type: ignore[return-value]
@@ -350,6 +362,8 @@ def modifier_profil_entrainement(
         clean["objectifs_intermediaires"] = existant["objectifs_intermediaires"]
     if clean["montee_volume"] is None:
         clean["montee_volume"] = existant["montee_volume"]
+    if clean["moments_fixes"] is None:
+        clean["moments_fixes"] = _normaliser_moments_fixes(existant["moments_fixes"], clean["jours_fixes"])
 
     if data.get("est_actif") is True:
         conn.execute("UPDATE profils_entrainement SET est_actif = 0")
@@ -389,6 +403,7 @@ def modifier_profil_entrainement(
             consignes_specifiques = ?,
             objectifs_intermediaires = ?,
             montee_volume = ?,
+            moments_fixes = ?,
             date_maj = ?
         WHERE id = ?
         """,
@@ -422,6 +437,7 @@ def modifier_profil_entrainement(
             clean["consignes_specifiques"],
             json.dumps(clean["objectifs_intermediaires"], ensure_ascii=False),
             clean["montee_volume"],
+            json.dumps(clean["moments_fixes"], ensure_ascii=False),
             maintenant,
             profil_id,
         ),
