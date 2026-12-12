@@ -1,8 +1,8 @@
 """
 Structure de saison calculée par l'application : volume total visé (renfo compris) et nature de chaque semaine du
 plan, sans appel Gemini. Elle est construite à rebours depuis la course principale :
-- semaine de course et affûtage : 3 semaines pour un Ironman (-20 %, -35 %, puis -60 % la semaine de course, par
-  rapport au pic), 2 semaines pour un 70.3 ou moins (-35 % puis -60 %) ;
+- semaine de course et affûtage : 3 semaines pour un triathlon longue distance (-20 %, -35 %, puis -60 % la semaine
+  de course, par rapport au pic), 2 semaines pour un mi-distance ou moins (-35 % puis -60 %) ;
 - bloc de pic de 3 semaines juste avant l'affûtage, soit 4 à 5 semaines avant la course ;
 - avant, cycles de 3 semaines de charge + 1 semaine allégée (-30 % de la semaine de charge qui la précède), alignés sur
   la course : les semaines allégées tombent aux mêmes dates quel que soit le jour de la génération. Seul le premier
@@ -25,16 +25,17 @@ from core.database import (
     _normaliser_objectifs_intermediaires,
     calculer_echeance_et_phase,
 )
+from core.formats_epreuve import est_triathlon_longue_distance
 from core.utils import parse_float_tolerant, parse_int_tolerant, sans_accents
-from services.coach_unifier import extraire_flags_profil
+from services.regles_profil import extraire_flags_profil
 
 LIBELLES_MONTEE = {MONTEE_REGULIERE: "régulière", MONTEE_RAPIDE: "au plus vite"}
 HAUSSE_MAX_SEMAINE_CHARGE_PCT = 8  # hausse maximale du volume d'une semaine de charge à la suivante
 BAISSE_SEMAINE_ALLEGEE_PCT = 30  # semaine allégée : -30 % de la semaine de charge qui la précède
 SEMAINES_PAR_CYCLE = 4  # 3 semaines de charge + 1 semaine allégée
 NB_SEMAINES_PIC = 3  # semaines au volume du pic, juste avant l'affûtage
-AFFUTAGE_IRONMAN = (0.80, 0.65, 0.40)  # part du volume du pic : S-2, S-1, semaine de course
-AFFUTAGE_COURT = (0.65, 0.40)  # 70.3 ou moins : S-1, semaine de course
+AFFUTAGE_LONGUE_DISTANCE = (0.80, 0.65, 0.40)  # part du volume du pic : S-2, S-1, semaine de course
+AFFUTAGE_COURT = (0.65, 0.40)  # mi-distance ou moins : S-1, semaine de course
 PART_APRES_COURSE = 0.50  # semaines après la course : transition
 DUREE_RENFO_DEFAUT_MIN = 45  # séance de renfo comptée quand l'historique n'en montre aucune
 
@@ -49,12 +50,6 @@ LIBELLES_TYPE = {
 TYPES_CHARGE = {"charge", "pic"}
 # Semaines marquées « Assimilation » dans l'Excel (la semaine de course a son propre marquage)
 TYPES_RECUPERATION = {"allegee", "affutage", "apres_course"}
-
-
-def est_format_ironman(format_epreuve: str | None) -> bool:
-    """Ironman complet (affûtage de 3 semaines), reconnu comme pour la semaine de course du garde-fou."""
-    texte = sans_accents(format_epreuve)
-    return "ironman" in texte and "half" not in texte and "70.3" not in texte and "70,3" not in texte
 
 
 def formater_duree(minutes: Any) -> str:
@@ -158,7 +153,7 @@ def construire_structure_saison(
     if date_course is not None and date_course >= lundi_depart:
         idx_course = (date_course - lundi_depart).days // 7
     total = max(nb, idx_course + 1) if idx_course is not None else nb
-    affutage = AFFUTAGE_IRONMAN if est_format_ironman(format_epreuve) else AFFUTAGE_COURT
+    affutage = AFFUTAGE_LONGUE_DISTANCE if est_triathlon_longue_distance(format_epreuve) else AFFUTAGE_COURT
     debut_affutage = idx_course - len(affutage) + 1 if idx_course is not None else total
     types = _types_semaines(total, idx_course, len(affutage), semaines_reelles)
 
@@ -231,7 +226,7 @@ def construire_structure_saison(
         "semaine_volume_cible": atteinte,
         "renfo_min": renfo,
         "semaine_course": idx_course + 1 if idx_course is not None else None,
-        "ironman": est_format_ironman(format_epreuve),
+        "longue_distance": est_triathlon_longue_distance(format_epreuve),
         "semaines": semaines,
     }
 

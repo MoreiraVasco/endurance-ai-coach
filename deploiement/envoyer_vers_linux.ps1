@@ -8,7 +8,7 @@ jour avec deploiement/linux/installer.sh. Le plus simple : double-cliquer sur de
 
 Le serveur doit accepter une connexion SSH par clé. Ne partent que les fichiers du projet suivis par Git, ou nouveaux
 et non ignorés : ni .env, ni base, ni jetons des montres, ni clés Gemini. Avec -CopierBase, la base qui était sur le
-serveur est gardée à côté (avant-copie.ironman.db) ; les clés Gemini et la montre sont à ressaisir sur le serveur.
+serveur est gardée à côté (avant-copie.endurance.db) ; les clés Gemini et la montre sont à ressaisir sur le serveur.
 #>
 param(
     [string]$Cible = "xavier",
@@ -43,11 +43,12 @@ try {
         $base = (python -c "import config; print(config.DB_PATH)" | Select-Object -Last 1).Trim()
         if (-not (Test-Path -LiteralPath $base)) { throw "Base introuvable : $base" }
         # Sauvegarde SQLite, et non simple copie du fichier : la copie reste cohérente même si l'appli tourne sur ce PC
-        Invoke-Etape "Copie de la base de ce PC" { python -c "import pathlib, sqlite3, sys; s = sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True); d = sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" $base (Join-Path $travail "ironman.db") }
+        Invoke-Etape "Copie de la base de ce PC" { python -c "import pathlib, sqlite3, sys; s = sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True); d = sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" $base (Join-Path $travail "endurance.db") }
         Push-Location $travail
-        try { Invoke-Etape "Envoi de la base" { scp -q ironman.db "${Cible}:endurance-coach/ironman.db.nouvelle" } } finally { Pop-Location }
-        # Commande entre apostrophes : $f est pour le shell du serveur. L'ancienne base garde son journal (-wal).
-        Invoke-Etape "Remplacement de la base sur $Cible (l'ancienne est gardée en avant-copie.ironman.db)" { ssh $Cible 'cd ~/endurance-coach && mkdir -p donnees/data && (systemctl --user stop endurance-coach 2>/dev/null || true) && for f in ironman.db ironman.db-wal ironman.db-shm; do if [ -f donnees/data/$f ]; then mv -f donnees/data/$f donnees/data/avant-copie.$f; fi; done && mv ironman.db.nouvelle donnees/data/ironman.db && chmod 600 donnees/data/ironman.db' }
+        try { Invoke-Etape "Envoi de la base" { scp -q endurance.db "${Cible}:endurance-coach/endurance.db.nouvelle" } } finally { Pop-Location }
+        # Commande entre apostrophes : $f est pour le shell du serveur. L'ancienne base garde son journal (-wal). Une base
+        # restée sous l'ancien nom (ironman.db) est mise de côté de la même façon.
+        Invoke-Etape "Remplacement de la base sur $Cible (l'ancienne est gardée en avant-copie.endurance.db)" { ssh $Cible 'cd ~/endurance-coach && mkdir -p donnees/data && (systemctl --user stop endurance-coach 2>/dev/null || true) && for f in endurance.db endurance.db-wal endurance.db-shm ironman.db ironman.db-wal ironman.db-shm; do if [ -f donnees/data/$f ]; then mv -f donnees/data/$f donnees/data/avant-copie.$f; fi; done && mv endurance.db.nouvelle donnees/data/endurance.db && chmod 600 donnees/data/endurance.db' }
     }
 
     Invoke-Etape "Installation sur $Cible" { ssh $Cible "cd ~/endurance-coach && tar -xzf code.tgz -C app.new && rm -f code.tgz && bash app.new/deploiement/linux/installer.sh" }

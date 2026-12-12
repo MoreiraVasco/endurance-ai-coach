@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from core.database import get_connection
-from core.repositories import activer_profil_entrainement
+from core.repo_profils import activer_profil_entrainement
 from core.utils import lundi_semaine_cible
 from services.excel_macro_exporter import build_macro_plan_xlsx
 from services.excel_service import importer_fichier_excel

@@ -1,6 +1,6 @@
 """
 Objectifs intermédiaires (courses pendant la préparation) dans le garde-fou commun des coachs
-(services/coach_unifier.normaliser_et_valider_seances_semaine) : séance de course posée le jour J, jour réservé,
+(services/garde_fous.normaliser_et_valider_seances_semaine, services/objectifs_intermediaires.py) : séance de course posée le jour J, jour réservé,
 veille et lendemain encadrés selon le niveau, blessure, estimations de durée, section du prompt, route du coach.
 Règles : README, section « Objectifs intermédiaires ». Aucun appel réseau.
 """
@@ -23,9 +23,12 @@ EXEMPLE = donnees_exemple.creer_base()
 
 import routers.coach as r_coach  # noqa: E402
 import services.coach_unifier as cu  # noqa: E402
+import core.utils as utils  # noqa: E402,PLC0415
+import services.objectifs_intermediaires as oi  # noqa: E402,PLC0415
+import services.garde_fous as gf  # noqa: E402,PLC0415
 import services.prompts as prompts  # noqa: E402
 from core.database import get_connection  # noqa: E402
-from core.repositories import get_profil_entrainement_actif, modifier_profil_entrainement  # noqa: E402
+from core.repo_profils import get_profil_entrainement_actif, modifier_profil_entrainement  # noqa: E402
 from services.metrics_service import calculer_zones_physiologiques  # noqa: E402
 
 verifier, egal = banc.verifier, banc.egal
@@ -65,7 +68,7 @@ DIX_KM = {"nom": "10 km de Noël", "date": jour(6), "sport": "course", "distance
 
 def cas(seances, prof, pa=PA, **kw):
     journal: list[str] = []
-    res = cu.normaliser_et_valider_seances_semaine(copy.deepcopy(seances), prof, pa, lundi_semaine=LUNDI,
+    res = gf.normaliser_et_valider_seances_semaine(copy.deepcopy(seances), prof, pa, lundi_semaine=LUNDI,
                                                     journal=journal, **kw)
     return [x for x in res if x["discipline"] != "Repos"], journal
 
@@ -79,7 +82,7 @@ def objectifs(res):
 
 
 def famille(x):
-    return cu.canoniser_discipline(x["discipline"])
+    return utils.canoniser_discipline(x["discipline"])
 
 
 def resume(res):
@@ -156,7 +159,7 @@ egal("dimanche : seulement la compétition", [x["discipline"] for x in du_jour(r
 
 banc.titre("G9 - Objectif le jour de la compétition principale : ignoré")
 res, _ = cas(SEMAINE[:3], profil([{"nom": "Doublon", "date": jour(6), "sport": "course", "niveau": 2}],
-                                 date_competition=jour(6), format_epreuve="Ironman (3,8 / 180 / 42,2 km)"))
+                                 date_competition=jour(6), format_epreuve="Triathlon longue distance (3,8 / 180 / 42,2 km)"))
 egal("pas de séance d'objectif intermédiaire", objectifs(res), [])
 
 banc.titre("G10 - Course un jour de repos obligatoire (vendredi) : maintenue, rien d'autre ce jour-là")
@@ -176,7 +179,7 @@ for o, duree_attendue in (
     ({"sport": "course", "distance": "marathon", "objectif": "sub 3h"}, 180),
     ({"sport": "course", "distance": "42,2 km", "objectif": "3:05:00"}, 185),
 ):
-    duree, km = cu.estimer_duree_objectif(o, PA)
+    duree, km = oi.estimer_duree_objectif(o, PA)
     egal(f"chrono lu : {o['distance']} « {o['objectif']} »", duree, duree_attendue)
 for o, km_min, km_max in (
     ({"sport": "course", "distance": "10 km", "objectif": ""}, 10, 10),
@@ -185,10 +188,10 @@ for o, km_min, km_max in (
     ({"sport": "triathlon", "distance": "70.3", "objectif": ""}, 100, 125),
     ({"sport": "triathlon", "distance": "M", "objectif": ""}, 45, 60),
 ):
-    duree, km = cu.estimer_duree_objectif(o, PA)
+    duree, km = oi.estimer_duree_objectif(o, PA)
     verifier(km_min <= km <= km_max and duree >= 10 and duree % 5 == 0,
              f"estimation sans chrono : {o['sport']} {o['distance']}", (duree, km))
-duree, km = cu.estimer_duree_objectif({"sport": "course", "distance": "", "objectif": ""}, PA)
+duree, km = oi.estimer_duree_objectif({"sport": "course", "distance": "", "objectif": ""}, PA)
 verifier(duree >= 10, "distance inconnue : une durée par défaut", (duree, km))
 
 banc.titre("G13 à G18 - Veille et lendemain : séance gardée rendue courte et facile")
@@ -237,9 +240,9 @@ verifier(len(lundi) == 1 and lundi[0]["discipline"] == "Natation" and "seuil" no
          "G18 lendemain : natation au seuil rendue facile", lundi)
 
 banc.titre("G19 - Volume affiché de la séance objectif")
-x = cu._seance_objectif_intermediaire({**DIX_KM, "jour": "Dimanche", "sport_canon": None, "base": None}, PA)
+x = oi._seance_objectif_intermediaire({**DIX_KM, "jour": "Dimanche", "sport_canon": None, "base": None}, PA)
 verifier("10" in x["volume"] and "km" in x["volume"], "10 km affiché", x["volume"])
-x = cu._seance_objectif_intermediaire({**DIX_KM, "sport": "triathlon", "distance": "70.3", "objectif": "",
+x = oi._seance_objectif_intermediaire({**DIX_KM, "sport": "triathlon", "distance": "70.3", "objectif": "",
                                        "jour": "Dimanche", "sport_canon": None, "base": None}, PA)
 verifier(x["duree_min"] >= 240, "triathlon 70.3 : durée de course réaliste", (x["volume"], x["duree_min"]))
 
@@ -252,7 +255,7 @@ objs = [{"nom": "10 km de Noël", "date": (auj + timedelta(days=6)).isoformat(),
         {"nom": "Cross ancien", "date": (auj - timedelta(days=40)).isoformat(), "sport": "course", "niveau": 1},
         {"nom": "Parkrun", "date": (auj - timedelta(days=7)).isoformat(), "sport": "course", "distance": "5 km",
          "niveau": 1}]
-p = profil(objs, nom_profil="Test", nom_competition="Ironman", format_epreuve="Ironman",
+p = profil(objs, nom_profil="Test", nom_competition="Triathlon", format_epreuve="Triathlon longue distance",
            date_competition=(auj + timedelta(days=150)).isoformat())
 cadre = cu.formater_cadre_profil_unifie(p, {"plafond_z2_bpm": 152})
 section = cadre[cadre.index("5. OBJECTIFS"):] if "5. OBJECTIFS" in cadre else ""

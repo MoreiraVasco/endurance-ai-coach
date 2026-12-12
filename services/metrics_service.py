@@ -30,7 +30,7 @@ def calculer_zones_physiologiques(
     zones_velo = {
         "Z1_recuperation": f"< {round(ftp_velo_w * 0.55)} W (< 55% FTP)",
         "Z2_endurance": f"{round(ftp_velo_w * 0.56)}–{round(ftp_velo_w * 0.75)} W (56–75% FTP)",
-        "Z3_tempo_ironman": f"{round(ftp_velo_w * 0.76)}–{round(ftp_velo_w * 0.90)} W (76–90% FTP)",
+        "Z3_tempo_longue_distance": f"{round(ftp_velo_w * 0.76)}–{round(ftp_velo_w * 0.90)} W (76–90% FTP)",
         "Z4_seuil": f"{round(ftp_velo_w * 0.91)}–{round(ftp_velo_w * 1.05)} W (91–105% FTP)",
         "Z5_vo2max": f"{round(ftp_velo_w * 1.06)}–{round(ftp_velo_w * 1.20)} W (106–120% FTP)",
     }
@@ -46,7 +46,7 @@ def calculer_zones_physiologiques(
     zones_natation = {
         "Z1_technique_echauffement": f"> {sec_to_pace(css_natation_sec + 12)}/100m",
         "Z2_endurance_aerobie": f"{sec_to_pace(css_natation_sec + 6)}–{sec_to_pace(css_natation_sec + 12)}/100m",
-        "Z3_allure_ironman": f"{sec_to_pace(css_natation_sec + 2)}–{sec_to_pace(css_natation_sec + 5)}/100m",
+        "Z3_allure_longue_distance": f"{sec_to_pace(css_natation_sec + 2)}–{sec_to_pace(css_natation_sec + 5)}/100m",
         "Z4_seuil_css": f"{sec_to_pace(max(1, css_natation_sec - 2))}–{sec_to_pace(css_natation_sec + 1)}/100m",
         "Z5_vitesse": f"< {sec_to_pace(max(1, css_natation_sec - 2))}/100m",
     }
@@ -192,7 +192,7 @@ def repartir_temps_zones(
 
 
 def recalculer_temps_z2_activites(conn: sqlite3.Connection, plafond_z2_bpm: int) -> int:
-    """Recalcule temps_z2_min et temps_z3_plus_min uniquement dans ironman.db selon le nouveau plafond Z2."""
+    """Recalcule temps_z2_min et temps_z3_plus_min des activités de la base selon le nouveau plafond Z2."""
     rows = conn.execute(
         "SELECT activity_id, duree_min, bpm_moy, courbe_json FROM activites"
     ).fetchall()

@@ -16,8 +16,10 @@ import donnees_exemple  # noqa: E402
 EXEMPLE = donnees_exemple.creer_base()
 
 from core.database import get_connection  # noqa: E402
-from core.repositories import get_profil_athlete, get_profil_entrainement_actif  # noqa: E402
-import services.coach_unifier as cu  # noqa: E402
+from core.repo_profils import get_profil_athlete, get_profil_entrainement_actif  # noqa: E402
+import core.utils as utils  # noqa: E402,PLC0415
+import services.garde_fous as gf  # noqa: E402,PLC0415
+import services.garde_fous_charge as gfc  # noqa: E402,PLC0415
 
 with get_connection() as conn:
     PROFIL = get_profil_entrainement_actif(conn)
@@ -49,14 +51,14 @@ LUNDI = EXEMPLE["lundi_s01"] + timedelta(weeks=4)  # S05 du plan : ni objectif n
 
 def generer(seances, enveloppe, profil=None, lundi=LUNDI):
     journal = []
-    res = cu.normaliser_et_valider_seances_semaine(
+    res = gf.normaliser_et_valider_seances_semaine(
         seances_brutes=[dict(s) for s in seances], profil_entrainement=profil or PROFIL, profil_athlete=ATHLETE,
         lundi_semaine=lundi, completer_jours_repos=True, journal=journal, enveloppe=enveloppe)
     return res, journal
 
 
 def endurance(res):
-    return sum(int(s["duree_min"]) for s in res if cu.canoniser_discipline(s["discipline"]) in cu.DISCIPLINES_VOLUME_ENDURANCE)
+    return sum(int(s["duree_min"]) for s in res if utils.canoniser_discipline(s["discipline"]) in gfc.DISCIPLINES_VOLUME_ENDURANCE)
 
 
 base, _ = generer(SEMAINE, {"volume_min": 0, "phase": "Développement (Build)"})
@@ -69,12 +71,12 @@ res, journal = generer(SEMAINE, {"volume_min": cible, "phase": "Développement (
                                  "allonger_sous": True})
 v1 = endurance(res)
 verifier("semaine à 85 % complétée à ±5 min du volume visé", abs(v1 - cible) <= 5, f"{v1} pour {cible}")
-avant = {(s["jour"], cu.canoniser_discipline(s["discipline"])): int(s["duree_min"]) for s in base}
-apres = {(s["jour"], cu.canoniser_discipline(s["discipline"])): int(s["duree_min"]) for s in res}
+avant = {(s["jour"], utils.canoniser_discipline(s["discipline"])): int(s["duree_min"]) for s in base}
+apres = {(s["jour"], utils.canoniser_discipline(s["discipline"])): int(s["duree_min"]) for s in res}
 verifier("aucune séance allongée de plus d'un quart",
          all(apres[k] <= int(avant[k] * 1.25) for k in avant), str({k: (avant[k], apres[k]) for k in avant}))
 seuil = next(s for s in res if "Seuil" in (s.get("intensite") or ""))
-renfo = next(s for s in res if cu.canoniser_discipline(s["discipline"]) == "renfo")
+renfo = next(s for s in res if utils.canoniser_discipline(s["discipline"]) == "renfo")
 verifier("séance intense et renfo inchangés", int(seuil["duree_min"]) == 50 and int(renfo["duree_min"]) == 60,
          f"{seuil['duree_min']} {renfo['duree_min']}")
 velo = next(s for s in res if s["jour"] == "Samedi")

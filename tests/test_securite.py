@@ -22,7 +22,7 @@ from starlette.requests import Request  # noqa: E402
 import app as module_app  # noqa: E402
 from core import securite  # noqa: E402
 from core.database import get_connection  # noqa: E402
-from core.repositories import creer_profil_entrainement  # noqa: E402
+from core.repo_profils import creer_profil_entrainement  # noqa: E402
 from routers.connexions import exiger_meme_origine  # noqa: E402
 
 verifier, egal = banc.verifier, banc.egal

@@ -32,7 +32,7 @@ import donnees_exemple  # noqa: E402
 
 donnees_exemple.creer_base(avec_rapport=True)
 
-import services.coach_unifier as cu  # noqa: E402
+from google import genai  # noqa: E402,PLC0415
 import services.garmin_service as gs  # noqa: E402
 
 
@@ -42,7 +42,7 @@ class _Bloque:
 
 
 gs.Garmin = _Bloque
-cu.genai.Client = _Bloque
+genai.Client = _Bloque
 
 import requests  # noqa: E402
 import uvicorn  # noqa: E402
@@ -118,7 +118,7 @@ def seance(discipline="Course à pied", jours=1, etapes=None, **autres):
 
 
 def preparer(s, avant=None):
-    return cse.preparer_seance(s, avant, prefixe="IM27", aujourd_hui=AUJ)
+    return cse.preparer_seance(s, avant, prefixe="LD27", aujourd_hui=AUJ)
 
 
 def conforme(prep, message):
@@ -149,7 +149,7 @@ verifier(p.course["sections"] == [
     {"sectionType": 4, "targetType": 2, "targetValue": 600},
 ], f"fractionné : échauffement FC, 6 x (1000 m à 4:10-4:20/km, récup 2 min sans cible), retour au calme "
    f"{json.dumps(p.course['sections'])}")
-verifier(p.course["courseName"] == "IM27 - Course à pied (12 km)", f"nom : {p.course['courseName']!r}")
+verifier(p.course["courseName"] == "LD27 - Course à pied (12 km)", f"nom : {p.course['courseName']!r}")
 desc = p.course["courseDescription"]
 verifier(desc.startswith("Fractionné au seuil") and "Repères : Seuil | 4:10-4:20/km" in desc
          and "Étapes : Footing progressif ; 1000 m allure seuil ; Trot ; Retour au calme" in desc, f"description : {desc!r}")
@@ -331,7 +331,7 @@ verifier(code == 200 and r.get("action") == "mise_a_jour" and nb("updateSchedule
 verifier(len(au_calendrier(1)) == 1 and au_calendrier(1)[0] != ancien_id
          and registre()[f"{d(1)}|course|0"]["id_in_plan"] == au_calendrier(1)[0],
          "toujours une seule séance ; nouvel identifiant rendu par COROS retenu")
-verifier(etat.calendrier[au_calendrier(1)[0]]["course"]["courseName"] == "IM27 - Course à pied (14 km)"
+verifier(etat.calendrier[au_calendrier(1)[0]]["course"]["courseName"] == "LD27 - Course à pied (14 km)"
          or etat.calendrier[au_calendrier(1)[0]]["course"]["courseName"].endswith("(14 km)"), "contenu mis à jour chez COROS")
 
 print("== 3b. Séance supprimée dans l'app COROS, puis réalisée")
@@ -372,7 +372,7 @@ seance2 = seance(jours=4, volume="6 km", consignes="Footing de récupération.",
 code2, r2 = envoyer(seance2, ["Course à pied"])
 verifier(code == 200 and code2 == 200 and r1.get("action") == "creee" and r2.get("action") == "creee"
          and len(au_calendrier(4)) == 2, "deux séances distinctes au calendrier")
-verifier(r2.get("autres_seances") == ["IM27 - Course à pied (12 km)"], f"autre séance du jour signalée : {r2.get('autres_seances')}")
+verifier(r2.get("autres_seances") == ["LD27 - Course à pied (12 km)"], f"autre séance du jour signalée : {r2.get('autres_seances')}")
 premiere = next(i for i in au_calendrier(4) if etat.calendrier[i]["course"]["courseName"].endswith("(12 km)"))
 code, r = envoyer({**seance2, "volume": "7 km"}, ["Course à pied"])
 verifier(code == 200 and r.get("action") == "mise_a_jour" and premiere in au_calendrier(4) and len(au_calendrier(4)) == 2,

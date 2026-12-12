@@ -29,7 +29,7 @@ import donnees_exemple  # noqa: E402
 
 donnees_exemple.creer_base()
 
-import services.coach_unifier as cu  # noqa: E402
+from google import genai  # noqa: E402,PLC0415
 import services.garmin_service as gs  # noqa: E402
 
 
@@ -39,7 +39,7 @@ class _Bloque:
 
 
 gs.Garmin = _Bloque
-cu.genai.Client = _Bloque
+genai.Client = _Bloque
 
 import requests  # noqa: E402
 import uvicorn  # noqa: E402
@@ -48,6 +48,7 @@ import app  # noqa: E402
 import config  # noqa: E402
 import routers.montre as routeur_montre  # noqa: E402
 import routers.workouts as routeur_seances  # noqa: E402
+import services.coros_activites as ca  # noqa: E402
 import services.coros_service as cs  # noqa: E402
 
 assert config.DB_PATH == BASE and config.COROS_TOKEN_DIR == DOSSIER_JETONS and config.COROS_MCP_GATEWAY == etat.base
@@ -91,22 +92,22 @@ ID = lambda label, code: f"coros_{code}_{label}"  # noqa: E731
 # ================================================================== 0. lecteurs des réponses COROS
 print("== 0. Lecture des réponses COROS (exemples de la documentation officielle)")
 doc_detail = {"content": [{"type": "text", "text": "Sport(9807) Activity Details\n\nWorkout Time: 2:12:38\nDistance: 12.03 km\nAverage Pace: 11:01 /km\nAverage Heart Rate: 76 bpm\nCalories: 372 kcal"}]}
-d = cs.analyser_detail(doc_detail)
+d = ca.analyser_detail(doc_detail)
 verifier(d["bpm_moy"] == 76 and d["distance_km"] == 12.03 and abs(d["duree_min"] - 132.63) < 0.01, f"détail : {d}")
 doc_liste = {"content": [{"type": "text", "text": "Sport Records — 2026-09-19 to 2026-10-18 (1 records)\n\n1. Sport(9807) — 2026-10-03\n   Duration: 2:12:38 | Distance: 12.03 km\n   Average Pace: 11:01 /km"}]}
 try:
-    cs.analyser_activites(doc_liste)
+    ca.analyser_activites(doc_liste)
     verifier(False, "liste sans identifiants : FormatCorosInattendu attendu")
 except cs.FormatCorosInattendu:
     verifier(True, "liste sans identifiants -> FormatCorosInattendu (diagnostic proposé)")
 json_liste = {"structuredContent": {"records": [{"labelId": "123456", "sportType": 200, "happenDay": 20261203,
                                                   "totalTime": 3600, "distance": 30000, "name": "Vélo"}]}}
-a = cs.analyser_activites(json_liste)
+a = ca.analyser_activites(json_liste)
 verifier(a == [{"label_id": "123456", "sport_type": 200, "date": "2026-12-03", "duree_min": 60.0,
                 "distance_km": 30.0, "nom": "Vélo"}], f"liste JSON : {a}")
 doc_sommeil = {"content": [{"type": "text", "text": "Sleep Overview\n\n2026-10-15\nSleep Score: 91\nDaily Sleep: 7h 57min (incl. naps)\nMain Sleep Window: 2026-10-15 00:28 - 2026-10-15 08:30\nNaps Total: 0 min"}]}
-verifier(cs.valeurs_par_jour(doc_sommeil, "sommeil") == {"2026-10-15": 91}, "sommeil : score 91 au 2026-10-15")
-verifier(cs.analyser_recuperation({"content": [{"type": "text", "text": "Current Recovery: 82%\nRecovery Level: Good"}]}) == 82,
+verifier(ca.valeurs_par_jour(doc_sommeil, "sommeil") == {"2026-10-15": 91}, "sommeil : score 91 au 2026-10-15")
+verifier(ca.analyser_recuperation({"content": [{"type": "text", "text": "Current Recovery: 82%\nRecovery Level: Good"}]}) == 82,
          "récupération : 82 %")
 verifier(cs._adresse_autorisee("https://mcpeu.coros.com/x") and not cs._adresse_autorisee("http://127.0.0.1.evil.com/x")
          and not cs._adresse_autorisee("javascript:alert(1)") and cs._adresse_autorisee("http://127.0.0.1:9/x"),
@@ -297,10 +298,10 @@ code, m = appel("PUT", "/api/montre", json={"marque": "garmin"})
 code, g1 = appel("POST", "/api/sync-montre")
 code2, g2 = appel("POST", "/api/enrichir-activites")
 code3, g3 = appel("POST", "/api/activite/123456789/restaurer")
-code4, g4 = appel("POST", "/api/sync-garmin")
 verifier(code == 200 and g1["marque"] == "garmin" and code2 == 200 and g2 == {"status": "ok", "marque": "garmin", "seances_enrichies": 7}
-         and code3 == 200 and code4 == 200, f"routes Garmin : {g1} {g2} {code3} {code4}")
-verifier(appels_garmin == ["sync", "enrichir", ("restaurer", "123456789"), "sync"], f"fonctions Garmin appelées : {appels_garmin}")
+         and code3 == 200, f"routes Garmin : {g1} {g2} {code3}")
+verifier(appels_garmin == ["sync", "enrichir", ("restaurer", "123456789")], f"fonctions Garmin appelées : {appels_garmin}")
+verifier(appel("POST", "/api/sync-garmin")[0] == 404, "ancienne route /api/sync-garmin retirée (remplacée par /api/sync-montre)")
 
 # ================================================================== 12. tableau de bord et détail
 print("== 12. Tableau de bord et détail")

@@ -1,7 +1,7 @@
 """
 Base d'exemple fabriquée pour les essais : aucun chiffre ne vient d'une vraie base.
 
-Un athlète fictif prépare un Ironman. Il a 5 semaines d'historique complètes juste avant la semaine en cours
+Un athlète fictif prépare un triathlon longue distance. Il a 5 semaines d'historique complètes juste avant la semaine en cours
 (dates calculées depuis aujourd'hui), chacune sur le même modèle : renfo 60 min le lundi, course (30 % des séances
 courtes), vélo d'intérieur (40 %) et natation (30 %) en semaine, sortie longue vélo le samedi et course longue le dimanche.
 
@@ -16,7 +16,7 @@ courtes), vélo d'intérieur (40 %) et natation (30 %) en semaine, sortie longue
 Repère de départ attendu du coach macro : semaine S-1, 502 min d'endurance, 60 min de renfo, vélo long 205 min,
 course longue 82 min. L'athlète sort d'une seule semaine de charge : S01 est une semaine de charge.
 
-Profil actif : Ironman le dimanche de la 22e semaine du plan (S22), volume cible 16 h renfo compris, sorties longues
+Profil actif : triathlon longue distance le dimanche de la 22e semaine du plan (S22), volume cible 16 h renfo compris, sorties longues
 plafonnées à 300 min (vélo) et 30 km (course), et un 10 km de niveau 2 (« bien performer ») le dimanche de S09.
 """
 from __future__ import annotations
@@ -94,15 +94,12 @@ def programme_semaine(lundi: date) -> dict:
 def creer_base(aujourd_hui: date | None = None, avec_profil: bool = True, avec_historique: bool = True,
                avec_rapport: bool = False) -> dict:
     """
-    Crée les tables puis, au choix, le profil (Ironman, course dans 22 semaines), l'historique d'exemple et un
+    Crée les tables puis, au choix, le profil (triathlon longue distance, course dans 22 semaines), l'historique d'exemple et un
     programme du coach hebdomadaire pour S01. Renvoie {"profil_id", "lundi_s01", "date_course", "semaines"}.
     """
     from core.database import get_connection, init_db  # noqa: PLC0415
-    from core.repositories import (  # noqa: PLC0415
-        creer_profil_entrainement,
-        sauvegarder_etat_physiologique,
-        sauvegarder_profil_athlete,
-    )
+    from core.repo_activites import sauvegarder_etat_physiologique
+    from core.repo_profils import creer_profil_entrainement, sauvegarder_profil_athlete
 
     init_db()
     aujourd_hui = aujourd_hui or date.today()
@@ -115,9 +112,9 @@ def creer_base(aujourd_hui: date | None = None, avec_profil: bool = True, avec_h
                 "plafond_z2_bpm": 148, "z2_auto": False,
             })
             profil = creer_profil_entrainement(conn, {
-                "nom_profil": "Essai Ironman", "nom_competition": "Ironman d'essai",
+                "nom_profil": "Essai longue distance", "nom_competition": "Triathlon d'essai",
                 "date_competition": resultat["date_course"].isoformat(),
-                "format_epreuve": "Ironman (3,8 / 180 / 42,2 km)", "objectif_principal": "Finir",
+                "format_epreuve": "Triathlon longue distance (3,8 / 180 / 42,2 km)", "objectif_principal": "Finir",
                 "nb_natation": 2, "nb_velo": 3, "nb_course": 3, "nb_renfo": 1,
                 "volume_hebdo_cible_h": VOLUME_CIBLE_H, "duree_max_sortie_longue_velo": 300,
                 "distance_max_sortie_longue_cap": 30,

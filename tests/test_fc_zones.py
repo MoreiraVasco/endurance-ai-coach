@@ -19,10 +19,12 @@ import donnees_exemple  # noqa: E402
 EXEMPLE = donnees_exemple.creer_base()
 
 import services.coach_unifier as cu  # noqa: E402
+import services.garmin_seances as gsea  # noqa: E402
 import services.garmin_service as gs  # noqa: E402
 import services.metrics_service as ms  # noqa: E402
 from core.database import get_connection  # noqa: E402
-from core.repositories import get_donnees_dashboard, get_profil_entrainement_actif  # noqa: E402
+from core.repositories import get_donnees_dashboard  # noqa: E402
+from core.repo_profils import get_profil_entrainement_actif  # noqa: E402
 
 verifier, egal = banc.verifier, banc.egal
 
@@ -219,33 +221,34 @@ verifier(isinstance(ctx["seuils_physiologiques"]["plafond_z2_bpm"], int), "plafo
 # ---------------------------------------------------------------------------------------------------------------
 banc.titre("Z7 - Préfixe des séances envoyées à Garmin")
 CAS_PREFIXE = [
-    ("Ironman 2027", {"format_epreuve": "Ironman (3,8 / 180 / 42,2 km)", "date_competition": "2027-05-08"}, "IM27"),
-    ("70.3 en 2028", {"format_epreuve": "Half Ironman / 70.3 (1,9 / 90 / 21,1 km)", "date_competition": "2028-06-04"},
-     "70.3 2028"),
+    ("longue distance 2027", {"format_epreuve": "Triathlon longue distance (3,8 / 180 / 42,2 km)", "date_competition": "2027-05-08"}, "LD27"),
+    ("mi-distance en 2028", {"format_epreuve": "Triathlon mi-distance (1,9 / 90 / 21,1 km)", "date_competition": "2028-06-04"},
+     "MD28"),
+    ("ancien libellé mi-distance", {"format_epreuve": "Triathlon 70.3", "date_competition": "2028-06-04"}, "MD28"),
     ("format personnalisé", {"format_epreuve": "Trail 45 km", "nom_competition": "Ecotrail de Paris",
                              "date_competition": "2027-03-20"}, "Ecotrail 2027"),
     ("sans objectif", {}, "Coach IA"),
     ("sans profil", None, "Coach IA"),
 ]
 for nom, p, attendu in CAS_PREFIXE:
-    egal(nom, gs.prefixe_seances_garmin(p), attendu)
+    egal(nom, gsea.prefixe_seances_garmin(p), attendu)
 for nom, p in [("Marathon", {"format_epreuve": "Marathon (42,2 km)", "date_competition": "2027-04-11"}),
                ("Semi", {"format_epreuve": "Semi-Marathon (21,1 km)", "date_competition": "2027-03-07"}),
                ("Olympique", {"format_epreuve": "Triathlon Olympique (1,5 / 40 / 10 km)", "date_competition": "2027-07-01"}),
-               ("Ironman sans date", {"format_epreuve": "Ironman (3,8 / 180 / 42,2 km)", "date_competition": ""})]:
-    prefixe = gs.prefixe_seances_garmin(p)
+               ("Longue distance sans date", {"format_epreuve": "Triathlon longue distance (3,8 / 180 / 42,2 km)", "date_competition": ""})]:
+    prefixe = gsea.prefixe_seances_garmin(p)
     verifier(prefixe and prefixe != "Coach IA" and len(prefixe) <= 16
              and (("27" in prefixe) if p["date_competition"] else not any(c.isdigit() for c in prefixe)),
              f"{nom} : abréviation courte + année", prefixe)
 
 envois = []
-gs.connecter_garmin = lambda: object()
-gs._post_garmin_api = lambda garmin, endpoint, payload: (envois.append((endpoint, payload)), {"workoutId": 4242})[1]
-res = gs.envoyer_et_planifier_workout({"discipline": "Vélo", "jour": "Samedi", "volume": "4h00 • 106.7 km",
+gsea.connecter_garmin = lambda: object()
+gsea._post_garmin_api = lambda garmin, endpoint, payload: (envois.append((endpoint, payload)), {"workoutId": 4242})[1]
+res = gsea.envoyer_et_planifier_workout({"discipline": "Vélo", "jour": "Samedi", "volume": "4h00 • 106.7 km",
                                        "date_iso": REF, "etapes_garmin": []})
 with get_connection() as conn:
-    attendu = gs.prefixe_seances_garmin(get_profil_entrainement_actif(conn))
-verifier(attendu == "IM" + str(EXEMPLE["date_course"].year)[2:] and res["nom_workout"].startswith(attendu),
+    attendu = gsea.prefixe_seances_garmin(get_profil_entrainement_actif(conn))
+verifier(attendu == "LD" + str(EXEMPLE["date_course"].year)[2:] and res["nom_workout"].startswith(attendu),
          "envoi simulé : nom préfixé par l'objectif du profil actif", res["nom_workout"])
 verifier(envois and envois[0][0] == "/workout-service/workout", "envoi simulé : séance créée puis planifiée",
          [e[0] for e in envois])

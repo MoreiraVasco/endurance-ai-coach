@@ -25,8 +25,10 @@ from pydantic import ValidationError  # noqa: E402
 import routers.coach as r_coach  # noqa: E402
 import services.prompts as prompts  # noqa: E402
 from core.database import get_connection  # noqa: E402
-from core.repositories import get_historique_plans_coach, get_profil_athlete  # noqa: E402
-from services.coach_unifier import canoniser_discipline, normaliser_et_valider_seances_semaine  # noqa: E402
+from core.repositories import get_historique_plans_coach  # noqa: E402
+from core.repo_profils import get_profil_athlete  # noqa: E402
+from core.utils import canoniser_discipline  # noqa: E402
+from services.garde_fous import normaliser_et_valider_seances_semaine  # noqa: E402
 
 verifier, egal = banc.verifier, banc.egal
 
@@ -125,7 +127,7 @@ with get_connection() as conn:
 journal: list[str] = []
 res = normaliser_et_valider_seances_semaine(
     [{"jour": "Mardi", "discipline": "Vélo", "duree_min": 60}, {"jour": "Mercredi", "discipline": "Natation", "duree_min": 45}],
-    {"date_competition": "2026-12-13", "format_epreuve": "Ironman (3,8 / 180 / 42,2 km)", "nom_competition": "Test",
+    {"date_competition": "2026-12-13", "format_epreuve": "Triathlon longue distance (3,8 / 180 / 42,2 km)", "nom_competition": "Test",
      "jours_repos": [], "jours_fixes": {}, "quotas_ia_auto": 1},
     pa, lundi_semaine=date(2026, 12, 7), journal=journal,
     disciplines_a_eviter=["velo"], motif_eviction="blessure déclarée, discipline à éviter",

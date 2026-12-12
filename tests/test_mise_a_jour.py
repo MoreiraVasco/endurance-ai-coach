@@ -245,7 +245,8 @@ shutil.rmtree(maj.DOSSIER_TELECHARGEMENTS)
 verifier(erreur_de(maj.nettoyer_telechargements) is None, "sans dossier : rien à faire")
 
 print("\n10. Route GET /api/mise-a-jour")
-from services import coach_unifier, garmin_service  # noqa: E402
+from google import genai  # noqa: E402,PLC0415
+from services import garmin_service  # noqa: E402
 
 
 class Interdit:
@@ -254,7 +255,7 @@ class Interdit:
 
 
 garmin_service.Garmin = Interdit
-coach_unifier.genai.Client = Interdit
+genai.Client = Interdit
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app as module_app  # noqa: E402

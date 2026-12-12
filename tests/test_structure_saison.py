@@ -44,14 +44,14 @@ def charges_ok(st, pct=8):
 
 L = date(2026, 12, 7)
 COURSE = date(2027, 5, 8)
-IM = "Ironman (3,8 / 180 / 42,2 km)"
+LD = "Triathlon longue distance (3,8 / 180 / 42,2 km)"
 HIST_USER = [{"allegee": False}, {"allegee": True}, {"allegee": False}, {"allegee": False}]
 CHARGE = {"allegee": False}
 LEGERE = {"allegee": True}
 
 # 1. Ton plan : 22 semaines, montée régulière et au plus vite
 for mode in ("reguliere", "rapide"):
-    st = ss.construire_structure_saison(L, 22, 562, 960, 60, mode, COURSE, IM, HIST_USER)
+    st = ss.construire_structure_saison(L, 22, 562, 960, 60, mode, COURSE, LD, HIST_USER)
     verifier(f"[{mode}] calendrier S04/S08/S12/S16 allégées, pic S17-S19, affûtage S20-S21, course S22",
              types(st) == "CCCaCCCaCCCaCCCaPPPttR", types(st))
     verifier(f"[{mode}] S01 = 9h20 au total dont 1h renfo", st["semaines"][0]["volume_total_min"] == 560
@@ -64,8 +64,8 @@ for mode in ("reguliere", "rapide"):
              str([s["volume_total_min"] for s in st["semaines"][19:]]))
     verifier(f"[{mode}] semaine de course non marquée assimilation, affûtage marqué",
              not st["semaines"][21]["is_recovery_week"] and st["semaines"][19]["is_recovery_week"])
-reg = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, IM, HIST_USER)
-rap = ss.construire_structure_saison(L, 22, 562, 960, 60, "rapide", COURSE, IM, HIST_USER)
+reg = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, LD, HIST_USER)
+rap = ss.construire_structure_saison(L, 22, 562, 960, 60, "rapide", COURSE, LD, HIST_USER)
 verifier("régulière : +4,6 % par semaine de charge, cible atteinte en S17", reg["hausse_semaine_charge_pct"] == 4.6
          and reg["semaine_volume_cible"] == 17, f"{reg['hausse_semaine_charge_pct']} {reg['semaine_volume_cible']}")
 verifier("au plus vite : cible atteinte en S10 puis plateau", rap["semaine_volume_cible"] == 10
@@ -87,7 +87,7 @@ verifier("lignes sans libellé en double", lignes[16] == "S17 (lundi 2027-03-29)
          and lignes[3].startswith("S04 (lundi 2026-12-28) Assimilation — semaine allégée : 7h10"), "\n".join(lignes))
 
 # 2. Même course, départ une semaine plus tard (21 semaines) : mêmes dates de semaines allégées
-st = ss.construire_structure_saison(L + timedelta(days=7), 21, 562, 960, 60, "reguliere", COURSE, IM, HIST_USER)
+st = ss.construire_structure_saison(L + timedelta(days=7), 21, 562, 960, 60, "reguliere", COURSE, LD, HIST_USER)
 verifier("21 semaines : semaines allégées aux mêmes dates", [s["lundi"] for s in st["semaines"] if s["type"] == "allegee"]
          == [s["lundi"] for s in reg["semaines"] if s["type"] == "allegee"], types(st))
 
@@ -95,36 +95,36 @@ verifier("21 semaines : semaines allégées aux mêmes dates", [s["lundi"] for s
 c23 = COURSE + timedelta(days=7)
 for hist, attendu in (([LEGERE], "C"), ([CHARGE, LEGERE], "C"), ([CHARGE, CHARGE, LEGERE], "a"),
                       ([CHARGE, CHARGE, CHARGE, LEGERE], "a"), ([CHARGE] * 4, "a")):
-    st = ss.construire_structure_saison(L, 23, 562, 960, 60, "reguliere", c23, IM, hist)
+    st = ss.construire_structure_saison(L, 23, 562, 960, 60, "reguliere", c23, LD, hist)
     verifier(f"S01 sur une semaine allégée, {ss._charges_enchainees(hist)} semaine(s) de charge avant : S01 = {attendu}",
              types(st)[:5] == attendu + "CCCa", types(st))
-st = ss.construire_structure_saison(L, 23, 562, 960, 60, "reguliere", c23, IM, [CHARGE, CHARGE, LEGERE])
+st = ss.construire_structure_saison(L, 23, 562, 960, 60, "reguliere", c23, LD, [CHARGE, CHARGE, LEGERE])
 verifier("S01 allégée = 70 % du repère, S02 reprend au repère", st["semaines"][0]["volume_total_min"] == 395
          and st["semaines"][1]["volume_total_min"] == 560, f"{st['semaines'][0]['volume_total_min']} {st['semaines'][1]['volume_total_min']}")
 verifier("résumé : départ = première semaine de charge", ss.resume_structure(st)["montee"].startswith(
     "montée régulière : 9h20 pour la première semaine de charge"))
 # 3 semaines de charge avant, semaine allégée prévue en S04 : avancée en S01
-st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, IM, [CHARGE, CHARGE, CHARGE, LEGERE])
+st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, LD, [CHARGE, CHARGE, CHARGE, LEGERE])
 verifier("3 semaines de charge avant et S04 allégée : S01 allégée, puis S04 comme prévu", types(st)[:8] == "aCCaCCCa", types(st))
-st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, IM, [CHARGE, CHARGE, LEGERE])
+st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, LD, [CHARGE, CHARGE, LEGERE])
 verifier("2 semaines de charge avant et S04 allégée : calendrier inchangé", types(st)[:4] == "CCCa", types(st))
 # Semaine allégée prévue en S02 : S01 reste une semaine de charge même après 3 semaines de charge
 c20 = COURSE - timedelta(days=14)
-st = ss.construire_structure_saison(L, 20, 562, 960, 60, "reguliere", c20, IM, [CHARGE] * 4)
+st = ss.construire_structure_saison(L, 20, 562, 960, 60, "reguliere", c20, LD, [CHARGE] * 4)
 verifier("S02 allégée prévue : S01 reste en charge", types(st)[:2] == "Ca", types(st))
 
-# 4. 70.3 : affûtage de 2 semaines
-st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, "Half Ironman / 70.3 (1,9 / 90 / 21,1 km)", HIST_USER)
-verifier("70.3 : pic S18-S20, affûtage S21 (65 %), course S22 (40 %)", types(st)[-6:] == "aPPPtR"
-         and [s["volume_total_min"] for s in st["semaines"][-2:]] == [625, 385] and not st["ironman"], types(st))
+# 4. Mi-distance : affûtage de 2 semaines
+st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, "Triathlon mi-distance (1,9 / 90 / 21,1 km)", HIST_USER)
+verifier("mi-distance : pic S18-S20, affûtage S21 (65 %), course S22 (40 %)", types(st)[-6:] == "aPPPtR"
+         and [s["volume_total_min"] for s in st["semaines"][-2:]] == [625, 385] and not st["longue_distance"], types(st))
 
 # 5. Course au-delà de l'horizon : mêmes volumes que le plan complet
-st = ss.construire_structure_saison(L, 12, 562, 960, 60, "reguliere", COURSE, IM, HIST_USER)
+st = ss.construire_structure_saison(L, 12, 562, 960, 60, "reguliere", COURSE, LD, HIST_USER)
 verifier("12 semaines, course en S22 : mêmes volumes que les 12 premières du plan complet",
          [s["volume_total_min"] for s in st["semaines"]] == [s["volume_total_min"] for s in reg["semaines"][:12]]
          and len(st["semaines"]) == 12 and st["semaine_course"] == 22)
 # 6. Semaines après la course
-st = ss.construire_structure_saison(L, 24, 562, 960, 60, "reguliere", COURSE, IM, HIST_USER)
+st = ss.construire_structure_saison(L, 24, 562, 960, 60, "reguliere", COURSE, LD, HIST_USER)
 verifier("S23-S24 après la course à 50 % du pic", types(st)[-2:] == "xx" and st["semaines"][-1]["volume_total_min"] == 480
          and st["semaines"][-1]["phase"].startswith("Transition"), types(st))
 verifier("résumé : récupération après la course", "récupération après la course : S23-S24" in ss.resume_structure(st)["reperes"])
@@ -132,40 +132,40 @@ verifier("résumé : récupération après la course", "récupération après la
 # 7. Sans course : cycle de l'athlète poursuivi
 for hist, attendu in ((HIST_USER, "CCaCCCaCCCaC"), ([LEGERE], "CCCaCCCaCCCa"), ([CHARGE] * 3, "aCCCaCCCaCCC"),
                       ([CHARGE, CHARGE, LEGERE], "CaCCCaCCCaCC")):
-    st = ss.construire_structure_saison(L, 12, 562, 960, 60, "reguliere", None, IM, hist)
+    st = ss.construire_structure_saison(L, 12, 562, 960, 60, "reguliere", None, LD, hist)
     verifier(f"sans course, {ss._charges_enchainees(hist)} semaine(s) de charge avant : {attendu}", types(st) == attendu, types(st))
-st = ss.construire_structure_saison(L, 12, 562, 960, 60, "reguliere", None, IM, HIST_USER)
+st = ss.construire_structure_saison(L, 12, 562, 960, 60, "reguliere", None, LD, HIST_USER)
 verifier("sans course : volume cible à la dernière semaine de charge", st["semaines"][-1]["volume_total_min"] == 960
          and st["semaine_course"] is None and charges_ok(st), str([s["volume_total_min"] for s in st["semaines"]]))
-st = ss.construire_structure_saison(L, 12, 562, 960, 60, "reguliere", date(2026, 12, 1), IM, HIST_USER)
+st = ss.construire_structure_saison(L, 12, 562, 960, 60, "reguliere", date(2026, 12, 1), LD, HIST_USER)
 verifier("course déjà passée = sans course", st["semaine_course"] is None and types(st) == "CCaCCCaCCCaC")
 
 # 8. Plan très court
-st = ss.construire_structure_saison(L, 2, 562, 960, 60, "reguliere", L + timedelta(days=12), IM, HIST_USER)
-verifier("course en S02 (Ironman) : S01 affûtage à 65 % du repère, S02 course à 40 %", types(st) == "tR"
+st = ss.construire_structure_saison(L, 2, 562, 960, 60, "reguliere", L + timedelta(days=12), LD, HIST_USER)
+verifier("course en S02 (longue distance) : S01 affûtage à 65 % du repère, S02 course à 40 %", types(st) == "tR"
          and [s["volume_total_min"] for s in st["semaines"]] == [365, 225], str([s["volume_total_min"] for s in st["semaines"]]))
-st = ss.construire_structure_saison(L, 1, 562, 960, 60, "reguliere", L + timedelta(days=5), IM, HIST_USER)
+st = ss.construire_structure_saison(L, 1, 562, 960, 60, "reguliere", L + timedelta(days=5), LD, HIST_USER)
 verifier("course cette semaine : semaine de course seule", types(st) == "R")
-st = ss.construire_structure_saison(L, 5, 562, 960, 60, "reguliere", L + timedelta(days=33), IM, HIST_USER)
+st = ss.construire_structure_saison(L, 5, 562, 960, 60, "reguliere", L + timedelta(days=33), LD, HIST_USER)
 verifier("course en S05 : S01-S02 pic au repère, affûtage, course", types(st) == "PPttR"
          and st["semaines"][0]["volume_total_min"] == 560, types(st))
 
 # 9. Départ au-dessus de la cible
-st = ss.construire_structure_saison(L, 22, 1100, 960, 60, "reguliere", COURSE, IM, HIST_USER)
+st = ss.construire_structure_saison(L, 22, 1100, 960, 60, "reguliere", COURSE, LD, HIST_USER)
 verifier("départ au-dessus de la cible : plafonné au volume cible", st["semaines"][0]["volume_total_min"] == 960
          and st["volume_pic_min"] == 960 and "volume cible dès la première semaine de charge" in ss.resume_structure(st)["montee"],
          ss.resume_structure(st)["montee"])
 
 # 10. Objectif intermédiaire « performance maximale »
 obj = [{"date": "2027-02-07", "nom": "10 km des Champs"}]
-st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, IM, HIST_USER, obj)
+st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, LD, HIST_USER, obj)
 verifier("objectif niveau 3 le 07/02 : S09 allégée, pic et affûtage inchangés", types(st) == "CCCaCCCaaCCaCCCaPPPttR"
          and st["semaines"][8]["phase"] == "Assimilation — objectif « 10 km des Champs »", types(st))
-st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, IM, HIST_USER, [{"date": "2027-01-27", "nom": "X"}])
+st = ss.construire_structure_saison(L, 22, 562, 960, 60, "reguliere", COURSE, LD, HIST_USER, [{"date": "2027-01-27", "nom": "X"}])
 verifier("objectif dans une semaine déjà allégée : phase annotée", st["semaines"][7]["phase"] == "Assimilation — objectif « X »")
 
 # 11. Écart trop grand : le pic reste sous la cible
-st = ss.construire_structure_saison(L, 22, 300, 960, 0, "reguliere", COURSE, IM, HIST_USER)
+st = ss.construire_structure_saison(L, 22, 300, 960, 0, "reguliere", COURSE, LD, HIST_USER)
 verifier("départ 5h00, cible 16h00 : +8 % maximum, pic sous la cible signalé", st["pic_sous_cible"]
          and st["hausse_semaine_charge_pct"] == 8.0 and st["volume_pic_min"] < 960 and charges_ok(st)
          and "hors d'atteinte" in ss.resume_structure(st)["montee"], f"{st['volume_pic_min']}")
@@ -176,7 +176,7 @@ verifier("sans volume de départ ou sans cible : pas de structure",
 # 12. Raccord profil + repère
 ref = {"cible_s01_endurance_min": 502, "renfo_min": 60, "semaines": HIST_USER}
 profil = {"volume_hebdo_cible_h": 16.0, "nb_renfo": 1, "quotas_ia_auto_renfo": False, "montee_volume": "rapide",
-          "format_epreuve": IM, "date_competition": "2027-05-08",
+          "format_epreuve": LD, "date_competition": "2027-05-08",
           "objectifs_intermediaires": [{"nom": "10 km", "date": "2027-02-07", "niveau": 2},
                                        {"nom": "Semi", "date": "2027-03-14", "niveau": 3},
                                        {"nom": "Principale", "date": "2027-05-08", "niveau": 3}]}

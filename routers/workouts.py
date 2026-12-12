@@ -8,23 +8,20 @@ from pydantic import BaseModel, Field
 
 from config import JOURS_SYNCHRO
 from core.database import get_connection
-from core.repositories import (
+from core.repositories import maj_seance_excel, marquer_seances_realisees
+from core.repo_activites import (
     activite_existe,
     ajouter_seance_musculation,
     compter_activites_coros_a_enrichir,
     get_activite_par_id,
     get_activites_a_enrichir,
     get_activites_coros_a_enrichir,
-    get_marque_montre,
-    get_profil_athlete,
-    get_profil_entrainement_actif,
-    maj_seance_excel,
-    marquer_seances_realisees,
     modifier_seance_musculation,
     restaurer_activite,
     sauvegarder_activite,
     supprimer_activite,
 )
+from core.repo_profils import get_marque_montre, get_profil_athlete, get_profil_entrainement_actif
 from routers.connexions import exiger_meme_origine
 from services.coros_seances import envoyer_seance as envoyer_seance_coros
 from services.coros_service import (
@@ -34,28 +31,26 @@ from services.coros_service import (
     ErreurOutilCoros,
     FormatCorosInattendu,
     QuotaFitAtteint,
+    quota_fit_restant,
+)
+from services.coros_activites import (
     collecter_activite,
     identifiant_activite,
     lire_identifiant,
     lister_activites,
-    quota_fit_restant,
     seance_depuis_fichier_fit,
     synchroniser_recuperation,
     telecharger_fit,
 )
-from services.excel_service import (
-    appliquer_trame_profil_en_base,
-    charger_planning_excel,
-    generer_classeur_excel_profil,
-    importer_fichier_excel,
-)
+from services.excel_service import charger_planning_excel, importer_fichier_excel
+from services.excel_trame import appliquer_trame_profil_en_base, generer_classeur_excel_profil
 from services.garmin_service import (
     ErreurConnexionGarmin,
     collecter_telemetrie_activite,
     connecter_garmin,
-    envoyer_et_planifier_workout,
     synchroniser_etat_physiologique,
 )
+from services.garmin_seances import envoyer_et_planifier_workout
 from services.fit_decoder import FitInvalide
 from services.metrics_service import (
     calculer_z2_automatique,
@@ -391,17 +386,6 @@ def editer_musculation(activity_id: str, seance: SeanceMuscuInput):
         return {"status": "ok", "activity_id": activity_id}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post("/sync-garmin")
-async def synchroniser_garmin():
-    try:
-        resultat = await asyncio.to_thread(_sync_garmin_sync)
-        return {"status": "ok", **resultat}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

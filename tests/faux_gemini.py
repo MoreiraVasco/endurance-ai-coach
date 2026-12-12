@@ -35,11 +35,11 @@ def installer() -> None:
     _api_client.BaseApiClient.request = _faux_request
 
     import config  # noqa: PLC0415
-    import services.coach_unifier as cu  # noqa: PLC0415
+    import services.gemini_client as gc  # noqa: E402,PLC0415
 
     config.GEMINI_API_KEY = "cle-de-test"
-    cu._pause = lambda s: PAUSES.append(round(float(s), 1))
-    cu.INTERVALLE_MIN_RPM_SEC = 0.0
+    gc._pause = lambda s: PAUSES.append(round(float(s), 1))
+    gc.INTERVALLE_MIN_RPM_SEC = 0.0
 
 
 def reinitialiser(scenario: list | None = None) -> None:

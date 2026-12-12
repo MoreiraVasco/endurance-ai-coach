@@ -3,31 +3,20 @@ from datetime import date, timedelta
 from typing import Any
 
 from core.database import JOURS_SEMAINE_ORDRE, _normaliser_objectifs_intermediaires, get_connection
-from core.repositories import get_profil_athlete, get_profil_entrainement_actif
+from core.repo_profils import get_profil_athlete, get_profil_entrainement_actif
 from core.utils import date_du_jour_semaine, lundi_semaine_cible, parse_int_tolerant
-from services.coach_unifier import (
-    DISCIPLINE_SEANCE_OBJECTIF,
-    LIBELLES_DISCIPLINES_FIXES,
-    LIBELLES_REGLES_AGENCEMENT,
+from services.coach_unifier import construire_contexte_unifie_athlete, formater_cadre_profil_unifie
+from services.garde_fous import normaliser_et_valider_seances_semaine
+from services.garde_fous_charge import enveloppe_volume_semaine
+from services.objectifs_intermediaires import DISCIPLINE_SEANCE_OBJECTIF, libelle_objectif_intermediaire
+from services.gemini_client import (
     appeler_gemini_json,
-    construire_contexte_unifie_athlete,
-    enveloppe_volume_semaine,
-    formater_cadre_profil_unifie,
-    libelle_objectif_intermediaire,
-    normaliser_et_valider_seances_semaine,
     schema_entier,
     schema_liste,
     schema_nombre,
     schema_objet,
     schema_texte,
 )
-
-
-def formater_profil_pour_prompt(
-    profil_entrainement: dict, profil_athlete: dict | None = None
-) -> str:
-    """Délègue au formateur unifié partagé avec le Macro-Planner."""
-    return formater_cadre_profil_unifie(profil_entrainement, profil_athlete)
 
 
 COACH_BASE_SYSTEM_PROMPT = """Tu es un entraîneur expert de triathlon, cyclisme, course à pied et physiologiste du sport.
@@ -302,7 +291,7 @@ def nettoyer_et_valider_json(
     if isinstance(texte_brut, dict):
         data = dict(texte_brut)
     else:
-        from services.coach_unifier import extraire_bloc_json
+        from services.gemini_client import extraire_bloc_json
         data = extraire_bloc_json(texte_brut)
 
     data.setdefault("bilan_semaine", "")

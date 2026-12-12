@@ -86,7 +86,7 @@ src = c.execute("SELECT source_donnees FROM activites WHERE activity_id = '99000
 verifier(n >= 2 and src is None, f"enrichissement Garmin : {n} séance(s), origine {src}")
 
 # Une séance COROS enrichie garde son origine si une réécriture ne la précise pas (COALESCE)
-from core.repositories import sauvegarder_activite  # noqa: E402
+from core.repo_activites import sauvegarder_activite  # noqa: E402
 with get_connection() as conn:
     d = collecte_factice(None, "x", {"startTimeLocal": "2026-12-01 07:00:00", "activityType": {"typeKey": "running"}}, {"plafond_z2_bpm": 150})
     sauvegarder_activite(conn, "coros_100_1", {**d, "source_donnees": "coros_fit"})

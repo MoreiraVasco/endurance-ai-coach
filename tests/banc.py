@@ -162,9 +162,9 @@ def bloquer_garmin() -> None:
 
 def bloquer_gemini() -> None:
     """Tout client Gemini échoue (pour les suites qui n'utilisent pas tests/faux_gemini.py)."""
-    import services.coach_unifier as cu  # noqa: PLC0415
+    from google import genai  # noqa: E402,PLC0415
 
-    cu.genai.Client = _Bloque
+    genai.Client = _Bloque
 
 
 def nettoyer() -> None:

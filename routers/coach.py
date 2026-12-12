@@ -7,18 +7,20 @@ from pydantic import BaseModel, Field
 
 from core.database import get_connection
 from core.repositories import (
-    get_activites_ignorees,
     get_analyses_macro_8_semaines,
     get_contexte_macro_planning,
     get_donnees_dashboard,
     get_donnees_semaine_coach,
     get_historique_plans_coach,
+    marquer_seances_realisees,
+    sauvegarder_rapport_coach,
+)
+from core.repo_activites import get_activites_ignorees
+from core.repo_profils import (
     get_marque_montre,
     get_profil_athlete,
     get_profil_entrainement_actif,
     lister_profils_entrainement,
-    marquer_seances_realisees,
-    sauvegarder_rapport_coach,
 )
 from core.utils import date_du_jour_semaine, lundi_semaine_cible
 from services.coach_unifier import synchroniser_plan_hebdo_vers_macro

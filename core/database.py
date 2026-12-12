@@ -2,7 +2,9 @@ import json
 import os
 import sqlite3
 from datetime import date, datetime
+import config
 from config import DB_PATH
+from core.formats_epreuve import ANCIENS_LIBELLES, FORMAT_PAR_DEFAUT, FORMAT_TRI_MI_DISTANCE
 
 
 def get_connection() -> sqlite3.Connection:
@@ -10,6 +12,29 @@ def get_connection() -> sqlite3.Connection:
     if db_dir:
         os.makedirs(db_dir, exist_ok=True)
     return sqlite3.connect(DB_PATH)
+
+
+def adopter_nom_actuel_base() -> None:
+    """
+    Au démarrage du serveur seulement : renomme la base créée sous l'ancien nom par les premières versions en
+    data/endurance.db. Jamais à l'import d'un module : le contrôle d'installation du serveur Linux, ou un script,
+    charge le code pendant que l'ancienne version de l'application tourne encore sur ce fichier. Rien n'est renommé si
+    un journal SQLite est à côté (base mal fermée) : l'ancien nom sert encore jusqu'au démarrage suivant.
+    """
+    global DB_PATH
+    ancienne, nouvelle = config.ANCIENNE_BASE_PAR_DEFAUT, config.BASE_PAR_DEFAUT
+    if DB_PATH != ancienne or os.path.exists(nouvelle):
+        return
+    if any(os.path.exists(ancienne + suffixe) for suffixe in ("-wal", "-shm", "-journal")):
+        print("[Base] Journal SQLite présent : la base garde son ancien nom jusqu'au prochain démarrage.", flush=True)
+        return
+    try:
+        os.rename(ancienne, nouvelle)
+    except OSError as exc:
+        print(f"[Base] Renommage de la base impossible ({exc}) : elle garde son ancien nom.", flush=True)
+        return
+    DB_PATH = config.DB_PATH = nouvelle
+    print(f"[Base] Base renommée : {nouvelle}", flush=True)
 
 
 JOURS_SEMAINE_ORDRE = [
@@ -300,14 +325,14 @@ def init_db() -> None:
                 date_maj TEXT
             )
         """)
-        conn.execute("""
+        conn.execute(f"""
             CREATE TABLE IF NOT EXISTS profils_entrainement (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 est_actif INTEGER NOT NULL DEFAULT 0,
                 nom_profil TEXT NOT NULL,
                 nom_competition TEXT NOT NULL DEFAULT '',
                 date_competition TEXT NOT NULL DEFAULT '',
-                format_epreuve TEXT NOT NULL DEFAULT 'Ironman (3,8 / 180 / 42,2 km)',
+                format_epreuve TEXT NOT NULL DEFAULT '{FORMAT_PAR_DEFAUT}',
                 objectif_principal TEXT NOT NULL DEFAULT '',
                 objectif_chrono TEXT NOT NULL DEFAULT '',
                 nb_natation INTEGER NOT NULL DEFAULT 2,
@@ -325,7 +350,7 @@ def init_db() -> None:
                 sortie_longue_ia_auto INTEGER NOT NULL DEFAULT 0,
                 sortie_longue_ia_auto_velo INTEGER NOT NULL DEFAULT 0,
                 sortie_longue_ia_auto_course INTEGER NOT NULL DEFAULT 0,
-                jours_fixes TEXT NOT NULL DEFAULT '{}',
+                jours_fixes TEXT NOT NULL DEFAULT '{{}}',
                 jours_repos TEXT NOT NULL DEFAULT '[]',
                 regles_agencement TEXT NOT NULL DEFAULT '[]',
                 materiel_disponible TEXT NOT NULL DEFAULT '',
@@ -424,7 +449,7 @@ def init_db() -> None:
                     "Mon profil",
                     "",
                     "",
-                    "Half Ironman / 70.3 (1,9 / 90 / 21,1 km)",
+                    FORMAT_TRI_MI_DISTANCE,
                     "",
                     "",
                     2,
@@ -566,6 +591,12 @@ def init_db() -> None:
         for col, col_def in nouvelles_cols_profils.items():
             if col not in cols_profils_ent:
                 conn.execute(f"ALTER TABLE profils_entrainement ADD COLUMN {col} {col_def}")
+
+        # Anciens libellés des formats standard (nom de marque) remplacés par les libellés neutres
+        conn.executemany(
+            "UPDATE profils_entrainement SET format_epreuve = ? WHERE format_epreuve = ?",
+            [(nouveau, ancien) for ancien, nouveau in ANCIENS_LIBELLES.items()],
+        )
 
         # Migration douce des anciens réglages globaux vers les réglages par discipline
         conn.execute(

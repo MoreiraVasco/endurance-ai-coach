@@ -27,10 +27,10 @@ EXEMPLE = donnees_exemple.creer_base()
 import openpyxl  # noqa: E402
 
 import routers.macro_plan as r_macro  # noqa: E402
-import services.coach_unifier as cu  # noqa: E402
+import services.garde_fous_charge as gfc  # noqa: E402,PLC0415
 import services.gemini_macro_planner as gmp  # noqa: E402
 from core.database import get_connection  # noqa: E402
-from core.repositories import get_profil_entrainement_actif  # noqa: E402
+from core.repo_profils import get_profil_entrainement_actif  # noqa: E402
 from core.utils import lundi_semaine_cible  # noqa: E402
 
 def verifier(nom, condition, detail=""):
@@ -171,7 +171,7 @@ verifier("réimport : 22 semaines, phases et assimilation", len(importees) == 22
          and [i[0] for i in importees if i[2]] == ["S04", "S08", "S12", "S16", "S20", "S21"], str(importees[:3]))
 verifier("réimport : volume total = colonne « Volume total », pas le volume visé",
          [i[3] for i in importees] == [r[5] for r in semaines_xl])
-env = cu.enveloppe_volume_semaine(PROFIL, {"actif": True, "semaine_a_planifier": {
+env = gfc.enveloppe_volume_semaine(PROFIL, {"actif": True, "semaine_a_planifier": {
     "date_debut": lundi(5), "date_fin": (date.fromisoformat(lundi(5)) + timedelta(days=6)).isoformat(), "semaine_code": "S05", "phase": importees[4][1],
     "volume_endurance_initial_min": importees[4][5], "volume_total_min": importees[4][3], "min_muscu": importees[4][4]}},
     date.fromisoformat(lundi(5)))

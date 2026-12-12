@@ -29,7 +29,7 @@ from fastapi import HTTPException  # noqa: E402
 import routers.macro_plan as r_macro  # noqa: E402
 import services.gemini_macro_planner as gmp  # noqa: E402
 from core.database import get_connection  # noqa: E402
-from core.repositories import get_profil_entrainement_actif  # noqa: E402
+from core.repo_profils import get_profil_entrainement_actif  # noqa: E402
 
 SATURE = g.erreur(
     503, "UNAVAILABLE",

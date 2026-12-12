@@ -6,13 +6,14 @@ from fastapi.staticfiles import StaticFiles
 
 from config import HOTES_AUTORISES, NOM_APPLICATION, STATIC_DIR, VERSION
 from core import securite
-from core.database import init_db
+from core.database import adopter_nom_actuel_base, init_db
 from routers import accueil, coach, connexions, macro_plan, mise_a_jour, montre, profile, workouts
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # get_connection() crée au besoin le dossier de la base (chemin absolu défini dans config.py)
+    adopter_nom_actuel_base()
     init_db()
     yield
 

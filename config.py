@@ -45,12 +45,19 @@ JOURS_SYNCHRO = int(os.getenv("JOURS_SYNCHRO", 30))
 
 # Paramètres techniques non sensibles (conservés dans config.py et sur GitHub)
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
-#GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 # Modèle dédié à un coach (facultatif ; vide = GEMINI_MODEL), ex. un modèle plus puissant pour le macro-planning
 GEMINI_MODEL_MACRO = os.getenv("GEMINI_MODEL_MACRO", "")
 GEMINI_MODEL_HEBDO = os.getenv("GEMINI_MODEL_HEBDO", "")
-DB_PATH = chemin_donnees(os.getenv("DB_PATH", "data/ironman.db"))
-EXCEL_PATH = chemin_donnees(os.getenv("EXCEL_PATH", "data/Programme_final_IRONMAN_V3.xlsx"))
+# Base SQLite : data/endurance.db. Une base créée sous l'ancien nom par les premières versions reste utilisée tant
+# qu'elle n'est pas renommée ; seul le serveur la renomme, à son démarrage (core.database.adopter_nom_actuel_base).
+BASE_PAR_DEFAUT = chemin_donnees("data/endurance.db")
+ANCIENNE_BASE_PAR_DEFAUT = chemin_donnees("data/ironman.db")
+if os.getenv("DB_PATH"):
+    DB_PATH = chemin_donnees(os.getenv("DB_PATH"))
+elif os.path.exists(ANCIENNE_BASE_PAR_DEFAUT) and not os.path.exists(BASE_PAR_DEFAUT):
+    DB_PATH = ANCIENNE_BASE_PAR_DEFAUT
+else:
+    DB_PATH = BASE_PAR_DEFAUT
 # Jetons de session Garmin Connect (réutilisés pour éviter une reconnexion à chaque synchro)
 GARMIN_TOKEN_DIR = chemin_donnees(os.getenv("GARMIN_TOKEN_DIR", ".garmin_tokens"))
 # Connexion COROS (jetons OAuth du serveur officiel, propres à ce PC) et adresse de la passerelle COROS

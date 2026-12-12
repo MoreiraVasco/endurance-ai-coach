@@ -1,5 +1,5 @@
 """
-Contrôles de charge du garde-fou commun des coachs (services/coach_unifier.normaliser_et_valider_seances_semaine) :
+Contrôles de charge du garde-fou commun des coachs (services/garde_fous.normaliser_et_valider_seances_semaine, services/garde_fous_charge.py) :
 détection des séances dures, jours intenses consécutifs, nombre de séances intenses par phase, règles d'agencement
 cochées dans le profil, volume d'endurance de la semaine, natation intense hors contrôles, enveloppe (macro figé
 ou profil) et route du coach hebdo.
@@ -20,7 +20,9 @@ import donnees_exemple  # noqa: E402
 EXEMPLE = donnees_exemple.creer_base()
 
 import routers.coach as r_coach  # noqa: E402
-import services.coach_unifier as cu  # noqa: E402
+import core.utils as utils  # noqa: E402,PLC0415
+import services.garde_fous as gf  # noqa: E402,PLC0415
+import services.garde_fous_charge as gfc  # noqa: E402,PLC0415
 import services.prompts as prompts  # noqa: E402
 
 verifier, egal = banc.verifier, banc.egal
@@ -37,8 +39,8 @@ ATHLETE = {
     },
 }
 PROFIL = {
-    "id": 99, "nom_profil": "Test", "nom_competition": "IM Test", "date_competition": "2027-06-20",
-    "format_epreuve": "Ironman", "volume_hebdo_cible_h": 12,
+    "id": 99, "nom_profil": "Test", "nom_competition": "LD Test", "date_competition": "2027-06-20",
+    "format_epreuve": "Triathlon longue distance", "volume_hebdo_cible_h": 12,
     "quotas_ia_auto_natation": True, "quotas_ia_auto_velo": True, "quotas_ia_auto_course": True,
     "quotas_ia_auto_renfo": True, "sortie_longue_ia_auto_velo": True, "sortie_longue_ia_auto_course": True,
     "jours_fixes": {}, "jours_repos": ["Vendredi"], "regles_agencement": [], "objectifs_intermediaires": [],
@@ -56,7 +58,7 @@ def s(jour, disc, duree, intensite="Z2", cible="", consignes="", km=0.0, etapes=
 
 def essai(seances, profil=None, enveloppe=None, jours_exclus=None):
     notes: list[str] = []
-    res = cu.normaliser_et_valider_seances_semaine(
+    res = gf.normaliser_et_valider_seances_semaine(
         seances_brutes=copy.deepcopy(seances), profil_entrainement=profil or PROFIL, profil_athlete=ATHLETE,
         lundi_semaine=LUNDI, completer_jours_repos=False, jours_exclus=jours_exclus, journal=notes,
         enveloppe=enveloppe,
@@ -66,7 +68,7 @@ def essai(seances, profil=None, enveloppe=None, jours_exclus=None):
 
 def endurance(res) -> int:
     return sum(int(x["duree_min"] or 0) for x in res
-               if cu.canoniser_discipline(x["discipline"]) in cu.DISCIPLINES_VOLUME_ENDURANCE)
+               if utils.canoniser_discipline(x["discipline"]) in gfc.DISCIPLINES_VOLUME_ENDURANCE)
 
 
 def seance(res, jour, debut_discipline):
@@ -99,7 +101,7 @@ CAS_DURS = [
     ("Vélo", "Z2 / Tempo Z3", "Tempo Z3 : 182–210 W (76–88% FTP)", False),
     ("Natation", "Technique & Endurance Z2 stricte", "1:51–1:57 /100m | CSS 1:45 /100m", False),
     ("Course à pied", "Seuil contrôlé", "", True),
-    ("Course à pied", "Allure IM", "", False),
+    ("Course à pied", "Allure longue distance", "", False),
     ("Vélo", "Z2", "Z2 sans seuil ni VMA", False),
     ("Course à pied", "Endurance sous le seuil", "", False),
     ("Course à pied", "VMA courte 10x30/30", "", True),
@@ -116,7 +118,7 @@ CAS_DURS = [
 ]
 for disc, inten, cible, attendu in CAS_DURS:
     egal(f"{disc} | {inten} | {cible or '-'} : {'dure' if attendu else 'facile'}",
-         cu._seance_dure({"discipline": disc, "intensite": inten, "cible_cardio_allure": cible}), attendu)
+         gfc._seance_dure({"discipline": disc, "intensite": inten, "cible_cardio_allure": cible}), attendu)
 
 # ---------------------------------------------------------------------------------------------------------------
 banc.titre("I - Séances intenses : jours consécutifs, nombre par phase, courses")
@@ -166,11 +168,11 @@ verifier(facile(seance(res, "Samedi", "Vélo")) and not facile(seance(res, "Lund
          and not facile(seance(res, "Mercredi", "Course")),
          "I3a 3 séances intenses de vélo/course en phase « Base » : la dernière (samedi) devient facile", notes)
 verifier(len(notes) == 1 and "Samedi" in notes[0], "I3a une seule correction, sur le samedi", notes)
-res, notes = essai(TROIS, enveloppe={"phase": "Spécifique IM 1"})
-egal("I3b les mêmes en phase « Spécifique IM 1 » : 3 autorisées", notes, [])
+res, notes = essai(TROIS, enveloppe={"phase": "Spécifique LD 1"})
+egal("I3b les mêmes en phase « Spécifique LD 1 » : 3 autorisées", notes, [])
 res, notes = essai(TROIS)
 verifier(facile(seance(res, "Samedi", "Vélo")),
-         "I3c sans enveloppe : phase du profil (Base Aérobie à 27 semaines de l'IM), samedi facile", notes)
+         "I3c sans enveloppe : phase du profil (Base Aérobie à 27 semaines de la course), samedi facile", notes)
 AVEC_NATATION = [s("Lundi", "Natation", 45, "CSS Z4", "1:45 /100m", km=2.0)] + TROIS[1:]
 res, notes = essai(AVEC_NATATION, enveloppe=BASE)
 egal("I3d la natation intense ne compte pas dans le plafond (2 vélo/course + 1 natation en Base)", notes, [])
@@ -331,7 +333,7 @@ verifier(facile(seance(res, "Samedi", "Course à pied")) and seance(res, "Samedi
 banc.titre("P - Plafond de séances intenses de vélo / course selon le nom de la phase")
 PLAFONDS = {
     "Récupération/reprise": 2, "Reprise technique": 2, "Base": 2, "Assimilation": 2, "Développement": 3,
-    "Seuil/tempo": 3, "Endurance 1": 3, "Endurance 2": 3, "Spécifique IM 1": 3, "Spécifique IM 2 (Pic)": 3,
+    "Seuil/tempo": 3, "Endurance 1": 3, "Endurance 2": 3, "Spécifique LD 1": 3, "Spécifique LD 2 (Pic)": 3,
     "Affûtage 1": 2, "Affûtage 2": 2, "Semaine course": 2, "Base Aérobie": 2, "Développement (Build)": 3,
     "Spécifique Compétition": 3, "Affûtage (Taper)": 2, "Transition / Récupération post-objectif": 2,
     "Entretien / Développement général": 3, "Foncier": 2, "Semaine allégée": 2, "Construction": 3, "Pic": 3,
@@ -345,18 +347,18 @@ banc.titre("E - Enveloppe de la semaine (macro figé à l'import, sinon profil)"
 SEMAINE_MACRO = {"semaine_code": "S10", "date_debut": "2026-12-14", "date_fin": "2026-12-20", "phase": "Seuil/tempo",
                  "volume_total_min": 615, "min_muscu": 60, "volume_endurance_initial_min": 540}
 egal("E1 semaine du macro : volume figé à l'import, déjà réalisé transmis",
-     cu.enveloppe_volume_semaine(PROFIL, {"actif": True, "semaine_a_planifier": SEMAINE_MACRO}, LUNDI, 30),
+     gfc.enveloppe_volume_semaine(PROFIL, {"actif": True, "semaine_a_planifier": SEMAINE_MACRO}, LUNDI, 30),
      {"volume_min": 540, "phase": "Seuil/tempo", "source": "semaine S10 du macro-planning", "signaler_sous": True,
       "deja_realise_min": 30})
 sans_fige = {k: v for k, v in SEMAINE_MACRO.items() if k != "volume_endurance_initial_min"}
 egal("E2 sans volume figé : total moins le renforcement (615 - 60)",
-     cu.enveloppe_volume_semaine(PROFIL, {"actif": True, "semaine_a_planifier": sans_fige}, LUNDI)["volume_min"], 555)
+     gfc.enveloppe_volume_semaine(PROFIL, {"actif": True, "semaine_a_planifier": sans_fige}, LUNDI)["volume_min"], 555)
 PAR_PROFIL = {"volume_min": 720, "phase": "Base Aérobie", "source": "volume cible du profil", "signaler_sous": False,
               "deja_realise_min": 0}
 decalee = dict(SEMAINE_MACRO, date_debut="2026-12-21", date_fin="2026-12-27")
 egal("E3 semaine du macro décalée : volume cible du profil (12 h)",
-     cu.enveloppe_volume_semaine(PROFIL, {"actif": True, "semaine_a_planifier": decalee}, LUNDI), PAR_PROFIL)
-egal("E4 sans macro : volume cible du profil", cu.enveloppe_volume_semaine(PROFIL, {"actif": False}, LUNDI), PAR_PROFIL)
+     gfc.enveloppe_volume_semaine(PROFIL, {"actif": True, "semaine_a_planifier": decalee}, LUNDI), PAR_PROFIL)
+egal("E4 sans macro : volume cible du profil", gfc.enveloppe_volume_semaine(PROFIL, {"actif": False}, LUNDI), PAR_PROFIL)
 
 # ---------------------------------------------------------------------------------------------------------------
 banc.titre("T - Route du coach hebdo (Gemini simulé) sur la base d'exemple")

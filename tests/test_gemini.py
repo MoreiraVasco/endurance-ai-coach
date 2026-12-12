@@ -1,5 +1,5 @@
 """
-Appels à Gemini (services/coach_unifier.py) avec le vrai SDK google-genai, couche HTTP simulée (tests/faux_gemini.py) :
+Appels à Gemini (services/gemini_client.py) avec le vrai SDK google-genai, couche HTTP simulée (tests/faux_gemini.py) :
 schémas de réponse envoyés, relances (503, 429, réseau, JSON invalide), essai sans schéma, bascule du modèle dédié
 vers GEMINI_MODEL, clé Vertex, puis génération complète par les routes des deux coachs. Aucun appel réseau.
 """
@@ -21,7 +21,7 @@ EXEMPLE = donnees_exemple.creer_base()
 
 import routers.coach as r_coach  # noqa: E402
 import routers.macro_plan as r_macro  # noqa: E402
-import services.coach_unifier as cu  # noqa: E402
+import services.gemini_client as gc  # noqa: E402,PLC0415
 import services.gemini_macro_planner as gmp  # noqa: E402
 import services.prompts as prompts  # noqa: E402
 
@@ -46,7 +46,7 @@ def essai(scenario, usage="hebdo", schema=SCH, macro="", hebdo="", cle=None):
         config.GEMINI_API_KEY = cle
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            res = cu.appeler_gemini_json("prompt de test", etiquette="Test", temperature=0.25, schema=schema, usage=usage)
+            res = gc.appeler_gemini_json("prompt de test", etiquette="Test", temperature=0.25, schema=schema, usage=usage)
     except Exception as exc:  # noqa: BLE001
         res = exc
     finally:
@@ -77,7 +77,7 @@ SATURE = g.erreur(503, "UNAVAILABLE", "The model is overloaded. Please try again
 banc.titre("S1 - Schéma de réponse envoyé par le SDK (coach hebdo)")
 g.reinitialiser([g.ok(REPONSE)])
 with contextlib.redirect_stdout(io.StringIO()):
-    cu.appeler_gemini_json("p", etiquette="Test", temperature=0.25, schema=SCH, usage="hebdo")
+    gc.appeler_gemini_json("p", etiquette="Test", temperature=0.25, schema=SCH, usage="hebdo")
 gen = g.config_generation(g.REQUETES[0]["corps"])
 s = g.schema_envoye(g.REQUETES[0])
 egal("generationConfig", sorted(gen), ["responseMimeType", "responseSchema", "temperature"])
@@ -103,7 +103,7 @@ banc.titre("S2 - Schéma d'un bloc macro de 8 semaines")
 g.reinitialiser([g.ok({"plan_title": "t", "macro_strategy": "s", "weeks": []})])
 with contextlib.redirect_stdout(io.StringIO()):
     try:
-        cu.appeler_gemini_json("p", etiquette="Test", schema=gmp.schema_reponse_macro(8), usage="macro")
+        gc.appeler_gemini_json("p", etiquette="Test", schema=gmp.schema_reponse_macro(8), usage="macro")
     except Exception:  # noqa: BLE001 — seul le schéma envoyé compte ici
         pass
 semaines = g.schema_envoye(g.REQUETES[0])["properties"]["weeks"]
@@ -170,10 +170,10 @@ reussi("R22 modèle payant avec clé gratuite (400 FAILED_PRECONDITION) : bascul
 echoue("R23 modèle général en FAILED_PRECONDITION : message sur le modèle", [
     g.erreur(400, "FAILED_PRECONDITION", "User location is not supported for the API use.")], [(GEN, True, False)], [],
     "introuvable ou non autorisé")
-egal("R20 choix du modèle sans modèle dédié", {u: cu.modele_gemini(u) for u in ("macro", "hebdo", None)},
+egal("R20 choix du modèle sans modèle dédié", {u: gc.modele_gemini(u) for u in ("macro", "hebdo", None)},
      {"macro": GEN, "hebdo": GEN, None: GEN})
 config.GEMINI_MODEL_MACRO = MACRO
-egal("R20 choix du modèle avec GEMINI_MODEL_MACRO", {u: cu.modele_gemini(u) for u in ("macro", "hebdo", None)},
+egal("R20 choix du modèle avec GEMINI_MODEL_MACRO", {u: gc.modele_gemini(u) for u in ("macro", "hebdo", None)},
      {"macro": MACRO, "hebdo": GEN, None: GEN})
 config.GEMINI_MODEL_MACRO = ""
 
@@ -202,7 +202,7 @@ with contextlib.redirect_stdout(io.StringIO()):
     plan = r_coach._generer_training_sync(None)
 egal("un seul appel Gemini, modèle général avec schéma", appels(), [(GEN, True, False)])
 prompt = g.texte_prompt(g.REQUETES[0])
-verifier("Essai Ironman" in prompt or "Ironman d'essai" in prompt, "le prompt contient le profil de l'athlète")
+verifier("Essai longue distance" in prompt or "Triathlon d'essai" in prompt, "le prompt contient le profil de l'athlète")
 seances = [s for s in plan["programme_semaine_suivante"] if s["discipline"] != "Repos"]
 verifier(any(s["discipline"] == "Vélo" for s in seances), "la sortie vélo du samedi est gardée",
          [(s["jour"], s["discipline"]) for s in seances])

@@ -7,9 +7,9 @@ vers cette version, le reçoit déjà terminé. Lecture locale uniquement : aucu
 from fastapi import APIRouter, Depends
 
 from core.database import get_connection
-from core.repositories import etapes_profil_renseignees, get_accueil_termine, terminer_accueil
+from core.repo_profils import etapes_profil_renseignees, get_accueil_termine, terminer_accueil
 from routers.connexions import exiger_meme_origine
-from services import coach_unifier, coros_service, garmin_service
+from services import coros_service, garmin_service, gemini_client
 
 router = APIRouter(
     prefix="/api/accueil",
@@ -22,7 +22,7 @@ def _etat_accueil() -> dict:
     with get_connection() as conn:
         termine = get_accueil_termine(conn)
         etapes = etapes_profil_renseignees(conn)
-    cle, _source = coach_unifier.cle_api_gemini()
+    cle, _source = gemini_client.cle_api_gemini()
     montre = garmin_service.session_garmin_presente() or bool(coros_service.etat_connexion().get("connecte"))
     return {
         "afficher": not termine,

@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import app as appli  # noqa: E402
 from core.database import get_connection  # noqa: E402
-from core.repositories import modifier_profil_entrainement  # noqa: E402
+from core.repo_profils import modifier_profil_entrainement  # noqa: E402
 
 
 
@@ -104,7 +104,7 @@ with get_connection() as conn:
     except ValueError as e:
         verifier("dépôt : valeur invalide refusée", "reguliere" in str(e), str(e))
     conn.execute("UPDATE profils_entrainement SET montee_volume = 'bizarre' WHERE id = ?", (pid,))
-from core.repositories import get_profil_entrainement_par_id  # noqa: E402
+from core.repo_profils import get_profil_entrainement_par_id  # noqa: E402
 with get_connection() as conn:
     verifier("valeur inconnue en base lue comme régulière",
              get_profil_entrainement_par_id(conn, pid)["montee_volume"] == "reguliere")

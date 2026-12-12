@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from core import cles_gemini, securite
-from services import coach_unifier
+from services import gemini_client
 
 
 def exiger_meme_origine(request: Request) -> None:
@@ -48,8 +48,8 @@ class NomCleGeminiInput(BaseModel):
 
 def _etat_connexions() -> dict:
     liste = cles_gemini.lister()
-    cle, source = coach_unifier.cle_api_gemini()
-    cle_env = coach_unifier.cle_env_gemini()
+    cle, source = gemini_client.cle_api_gemini()
+    cle_env = gemini_client.cle_env_gemini()
     return {
         "gemini": {
             "configuree": bool(cle),
@@ -90,14 +90,14 @@ async def ajouter_cle_gemini(saisie: AjoutCleGeminiInput):
     utilisée seulement si aucune ne l'était.
     """
     cle = (saisie.cle or "").strip()
-    if not coach_unifier.FORMAT_CLE_GEMINI.fullmatch(cle):
+    if not gemini_client.FORMAT_CLE_GEMINI.fullmatch(cle):
         raise HTTPException(
             status_code=400,
             detail="Clé API Gemini invalide : colle la clé complète copiée depuis Google AI Studio.",
         )
     try:
         cles_gemini.controler_ajout(cle, saisie.nom)  # avant d'interroger Google
-        verifiee, message = await asyncio.to_thread(coach_unifier.verifier_cle_gemini, cle)
+        verifiee, message = await asyncio.to_thread(gemini_client.verifier_cle_gemini, cle)
         if verifiee is False:
             raise ValueError(message)
         entree = await asyncio.to_thread(cles_gemini.ajouter, cle, saisie.nom, verifiee)
@@ -144,7 +144,7 @@ def importer_cle_env():
     Ajoute à la liste la clé GEMINI_API_KEY du fichier .env, sans passer par l'interface (elle n'est pas revérifiée :
     c'est la clé déjà utilisée). Le fichier .env peut ensuite être supprimé.
     """
-    cle = coach_unifier.cle_env_gemini()
+    cle = gemini_client.cle_env_gemini()
     if not cle:
         raise HTTPException(status_code=400, detail="Aucune clé GEMINI_API_KEY dans le fichier .env.")
     try:

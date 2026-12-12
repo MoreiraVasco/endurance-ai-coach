@@ -52,7 +52,7 @@ if sys.platform == "win32":
         entree = _Blob(len(donnees), ctypes.cast(tampon, ctypes.POINTER(ctypes.c_char)))
         sortie = _Blob()
         if proteger:
-            ok = _crypt32.CryptProtectData(ctypes.byref(entree), "ironman_app", None, None, None, _SANS_FENETRE,
+            ok = _crypt32.CryptProtectData(ctypes.byref(entree), "endurance_coach", None, None, None, _SANS_FENETRE,
                                            ctypes.byref(sortie))
         else:
             ok = _crypt32.CryptUnprotectData(ctypes.byref(entree), None, None, None, None, _SANS_FENETRE,

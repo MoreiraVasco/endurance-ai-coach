@@ -8,7 +8,7 @@ import {
   chargerDashboard,
   majCompteARebours
 } from "./main.js";
-import { ouvrirDetailSeance } from "./ui_dashboard.js";
+import { ouvrirDetailSeance } from "./ui_detail_seance.js";
 
 export function ouvrirModalObjectif(profilId = null) {
   const modal = document.getElementById("objectif-modal");
@@ -72,7 +72,7 @@ export function nouveauProfilObjectif() {
     nom_profil: "",
     nom_competition: "",
     date_competition: "",
-    format_epreuve: "Half Ironman / 70.3 (1,9 / 90 / 21,1 km)",
+    format_epreuve: "Triathlon mi-distance (1,9 / 90 / 21,1 km)",
     objectif_principal: "",
     objectif_chrono: "",
     nb_natation: 2,
@@ -415,7 +415,7 @@ export function renderObjectifsIntermediaires() {
   if (!conteneur) return;
   const liste = state.objectifsIntermediairesTemp;
   if (!liste.length) {
-    conteneur.innerHTML = `<p class="text-slate-500 italic">Aucune course intermédiaire. Exemple : un 10 km pendant ta prépa Ironman.</p>`;
+    conteneur.innerHTML = `<p class="text-slate-500 italic">Aucune course intermédiaire. Exemple : un 10 km pendant ta prépa triathlon.</p>`;
     return;
   }
   const champ = "w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100";
@@ -800,7 +800,7 @@ export function renderProfilAthlete(profil) {
       <p class="font-bold text-amber-400">Zones Vélo (${profil.ftp_velo_w} W • ${zones.w_par_kg || 0} W/kg)</p>
       <p class="text-slate-400">Z1 Récup : <span class="text-slate-200">${zVelo.Z1_recuperation || "-"}</span></p>
       <p class="text-slate-400">Z2 Endurance : <span class="text-emerald-300 font-semibold">${zVelo.Z2_endurance || "-"}</span></p>
-      <p class="text-slate-400">Z3 Tempo : <span class="text-slate-200">${zVelo.Z3_tempo_ironman || "-"}</span></p>
+      <p class="text-slate-400">Z3 Tempo : <span class="text-slate-200">${zVelo.Z3_tempo_longue_distance || "-"}</span></p>
       <p class="text-slate-400">Z4 Seuil : <span class="text-amber-300">${zVelo.Z4_seuil || "-"}</span></p>
     </div>
     <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-1">
@@ -814,7 +814,7 @@ export function renderProfilAthlete(profil) {
       <p class="font-bold text-emerald-400">Zones Natation (CSS ${profil.css_natation}/100m)</p>
       <p class="text-slate-400">Z1 Échauff. : <span class="text-slate-200">${zNat.Z1_technique_echauffement || "-"}</span></p>
       <p class="text-slate-400">Z2 Endurance : <span class="text-emerald-300 font-semibold">${zNat.Z2_endurance_aerobie || "-"}</span></p>
-      <p class="text-slate-400">Z3 Allure Cible : <span class="text-slate-200">${zNat.Z3_allure_ironman || "-"}</span></p>
+      <p class="text-slate-400">Z3 Allure Cible : <span class="text-slate-200">${zNat.Z3_allure_longue_distance || "-"}</span></p>
       <p class="text-slate-400">Z4 Seuil CSS : <span class="text-amber-300">${zNat.Z4_seuil_css || "-"}</span></p>
     </div>
     <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-1">

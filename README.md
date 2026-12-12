@@ -1,6 +1,6 @@
 # 🏊‍♂️🚴‍♂️🏃‍♂️ Endurance AI Coach — Coach IA & Suivi Télémétrique
 
-Application de coaching pour préparer un **Ironman**, un **70.3** ou une autre course d'endurance. Elle rassemble :
+Application de coaching pour préparer un **triathlon longue distance** (3,8 / 180 / 42,2 km), un **mi-distance** (1,9 / 90 / 21,1 km) ou une autre course d'endurance. Elle rassemble :
 
 * les séances et la récupération de ta **montre Garmin ou COROS** ;
 * un **macro-planning** de saison, importé ou exporté en Excel ;
@@ -29,6 +29,7 @@ Tes données restent chez toi, dans une base SQLite.
 9. [Sécurité et données personnelles](#-sécurité-et-données-personnelles)
 10. [Tester sans risque](#-tester-sans-risque)
 11. [Limites connues et pistes d'amélioration](#️-limites-connues-et-pistes-damélioration)
+12. [Licence et mentions légales](#️-licence-et-mentions-légales)
 
 ---
 
@@ -113,7 +114,7 @@ La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_i
   * Renvoyer une séance la met à jour au lieu de la doubler, tant qu'elle n'est pas réalisée. Le fichier `.coros_tokens/seances_envoyees.json` garde la trace des envois.
   * COROS ne laisse pas une application supprimer ni déplacer une séance. Si un nouveau plan change la date d'une séance déjà envoyée, supprime l'ancienne dans l'app COROS.
 * **Diagnostic :** COROS répond surtout en texte libre. Si une donnée manque après une synchro, le bouton « Diagnostic » de la fenêtre enregistre les réponses brutes de COROS dans `data/diagnostic_coros.json`, dont le calendrier des 7 prochains jours. Ce fichier ne contient ni mot de passe ni jeton, et sert à adapter la lecture.
-* **Nom des séances envoyées :** il commence par l'objectif du profil actif, par exemple `IM27` pour un Ironman en 2027, ou `70.3 2028` pour un 70.3 en 2028.
+* **Nom des séances envoyées :** il commence par l'objectif du profil actif, par exemple `LD27` pour un triathlon longue distance en 2027, ou `MD28` pour un mi-distance en 2028.
 
 ### FC de repos et zone 2
 
@@ -204,7 +205,7 @@ Chaque correction automatique est affichée sous le bilan du coach.
   * Au plus 2 séances intenses de vélo ou de course à pied (seuil, VMA, Z4-Z5) par semaine dans les phases légères : base, reprise, récupération, assimilation, affûtage, semaine de course.
   * Au plus 3 dans les autres phases : développement, seuil, endurance, spécifique, pic…
   * Jamais deux jours intenses de suite. La séance en trop devient une endurance facile de même durée.
-  * La natation, le tempo (Z3) et l'allure Ironman ne comptent pas comme intenses. Une course compte toujours comme intense.
+  * La natation, le tempo (Z3) et l'allure longue distance ne comptent pas comme intenses. Une course compte toujours comme intense.
 * **Règles d'agencement cochées dans le profil :**
   * une séance intense la veille d'une sortie longue est rendue facile ;
   * les sorties longues vélo et course à pied sont séparées sur les deux jours du week-end ;
@@ -235,7 +236,7 @@ L'application calcule elle-même, sans appel à Gemini, la nature et le volume d
 
 | Période | Règle |
 |---|---|
-| **Semaine de course et affûtage** | Ironman : 3 semaines, à 80 % puis 65 % du pic, puis environ 40 % la semaine de course (hors course, sans renfo). 70.3 ou moins : 2 semaines, à 65 % puis 40 %. |
+| **Semaine de course et affûtage** | Triathlon longue distance : 3 semaines, à 80 % puis 65 % du pic, puis environ 40 % la semaine de course (hors course, sans renfo). Mi-distance ou moins : 2 semaines, à 65 % puis 40 %. Le format est reconnu à ses distances ou à des mots comme « longue distance », « mi-distance », « half » ou « 70.3 ». |
 | **Pic** | 3 semaines au volume du pic juste avant l'affûtage, soit 4 à 5 semaines avant la course. |
 | **Avant le pic** | Cycles de 3 semaines de charge et 1 semaine allégée (-30 % par rapport à la semaine de charge qui précède). Les cycles sont alignés sur la course : les semaines allégées tombent aux mêmes dates, quel que soit le jour de la génération. |
 | **Premier cycle** | Il tient compte des semaines de charge réelles enchaînées juste avant S01. S01 n'est allégée que si l'athlète sort d'au moins 2 semaines de charge. La semaine allégée est avancée en S01 s'il en sort de 3 et que la prochaine est encore à 2 semaines ou plus. |
@@ -258,7 +259,7 @@ L'application calcule elle-même, sans appel à Gemini, la nature et le volume d
 
 ### Objectifs intermédiaires
 
-Un profil peut contenir, en plus de sa compétition principale, des **courses intermédiaires**, par exemple un 10 km pendant la prépa d'un Ironman. Elles se règlent dans **Profil & Objectifs** (bloc 1). Pour chacune, tu indiques :
+Un profil peut contenir, en plus de sa compétition principale, des **courses intermédiaires**, par exemple un 10 km pendant la prépa d'un triathlon longue distance. Elles se règlent dans **Profil & Objectifs** (bloc 1). Pour chacune, tu indiques :
 
 * le nom et la date ;
 * le sport : course à pied, vélo, natation, triathlon ou multisport ;
@@ -297,26 +298,40 @@ Programme Windows : deploiement/windows/lanceur.py démarre le serveur sur 127.0
 endurance-ai-coach/
 ├── app.py                      # Application FastAPI : routes, interface, cache désactivé pour l'interface
 ├── config.py                   # Version, réglages (.env), dossiers du code et des données, dépôt GitHub des mises à jour
-├── Lancer_Ironman.bat          # Lancement rapide en développement sous Windows (http://127.0.0.1:7255)
+├── Lancer_Endurance_Coach.bat  # Lancement rapide en développement sous Windows (http://127.0.0.1:7255)
+├── LICENSE                     # Licence MIT du code
+├── MENTIONS_LEGALES.md         # Licence en français, composants tiers, marques, données, avertissement santé
 ├── requirements.txt            # Dépendances Python, aux versions testées
 ├── core/
 │   ├── database.py             # Connexion SQLite, création et migration des tables, calcul de l'échéance
-│   ├── repositories.py         # Requêtes métier : profils, activités, contexte macro, suivi « Fait »
+│   ├── formats_epreuve.py      # Formats d'épreuve (libellés neutres) et reconnaissance longue / mi-distance
+│   ├── repositories.py         # Requêtes des coachs : analyses, contexte macro, tableau de bord, suivi « Fait »
+│   ├── repo_profils.py         # Profils d'entraînement, profil athlète, montre choisie, guide d'accueil
+│   ├── repo_activites.py       # Séances réalisées, musculation, corbeille, récupération
 │   ├── utils.py                # Règle de la semaine planifiée, disciplines, lecture tolérante des valeurs
 │   ├── secrets_locaux.py       # Secrets saisis sur le site, chiffrés avec le compte Windows
 │   ├── securite.py             # Protection contre les autres sites : nom d'hôte, origine, en-têtes
 │   └── cles_gemini.py          # Clés API Gemini nommées, dont une seule utilisée à la fois
 ├── routers/                    # Routes de l'API (voir le tableau ci-dessous)
 ├── services/
-│   ├── coach_unifier.py        # Contexte athlète unifié, appel Gemini régulé, garde-fous communs
+│   ├── coach_unifier.py        # Contexte athlète unifié et cadre du profil pour les deux coachs
+│   ├── gemini_client.py        # Appels à Gemini : modèle, clé, cadence, relances, bascule, schémas
+│   ├── garde_fous.py           # Garde-fou commun : validation des séances proposées par Gemini
+│   ├── garde_fous_charge.py    # Contrôles de charge : séances dures, volume, enveloppe de la semaine
+│   ├── objectifs_intermediaires.py  # Courses pendant la préparation : estimation, jour J, veille et lendemain
+│   ├── regles_profil.py        # Quotas, jours fixes, règles d'agencement du profil
+│   ├── seances_outils.py       # Durées lisibles, mise à l'échelle des étapes de montre
 │   ├── prompts.py              # Coach Hebdomadaire : prompt et validation du JSON
 │   ├── gemini_macro_planner.py # Coach Macro : génération par blocs de 8 semaines, reprise
 │   ├── structure_saison.py     # Structure de saison (cycles 3+1, montée, pic, affûtage), sans Gemini
 │   ├── telemetry_aggregator.py # Contexte des 28 derniers jours pour le Coach Macro
 │   ├── excel_macro_exporter.py # Export .xlsx du macro-planning IA
-│   ├── excel_service.py        # Import et export des plannings Excel
-│   ├── garmin_service.py       # Garmin Connect : connexion, activités, récupération, envoi des séances
-│   ├── coros_service.py        # COROS : connexion officielle, activités, récupération, diagnostic
+│   ├── excel_service.py        # Import d'un classeur et lecture du planning
+│   ├── excel_trame.py          # Trame Excel tirée du profil, semaine par semaine jusqu'à la course
+│   ├── garmin_service.py       # Garmin Connect : connexion, activités, récupération
+│   ├── garmin_seances.py       # Garmin Connect : envoi des séances du plan au calendrier
+│   ├── coros_service.py        # COROS : connexion officielle, client MCP, quota des fichiers FIT
+│   ├── coros_activites.py      # COROS : activités, fichiers FIT, récupération, diagnostic
 │   ├── coros_seances.py        # COROS : envoi des séances du plan au calendrier (création ou mise à jour)
 │   ├── fit_decoder.py          # Lecture des fichiers FIT (format standard des montres)
 │   ├── activite_fit.py         # Séance de l'application construite depuis un fichier FIT
@@ -324,7 +339,8 @@ endurance-ai-coach/
 │   └── mise_a_jour.py          # Programme Windows : recherche et téléchargement d'une nouvelle version
 ├── static/
 │   ├── index.html              # Page unique de l'application
-│   ├── js/                     # Modules ES : main.js (point d'entrée), api.js (appels au serveur), ui_*.js (écrans)
+│   ├── js/                     # Modules ES : main.js (point d'entrée), api.js (appels au serveur), ui_*.js (écrans),
+│   │                           #   dont ui_dashboard, ui_musculation et ui_detail_seance pour le tableau de bord
 │   ├── css/, img/              # Styles et icône
 │   └── vendor/                 # Tailwind et Chart.js embarqués (aucun CDN : l'application marche hors ligne)
 ├── deploiement/
@@ -337,6 +353,7 @@ endurance-ai-coach/
 │       ├── endurance_coach.spec    # Recette PyInstaller
 │       ├── installateur.iss    # Recette Inno Setup (ne jamais changer son AppId)
 │       ├── fabriquer_installateur.ps1  # Étapes de fabrication et contrôles
+│       ├── licences_tierces.py # Licences de Python et des bibliothèques jointes au programme
 │       └── Notice_installation.md  # Notice à joindre au lien de téléchargement
 ├── tests/                      # Tests automatiques isolés : python tests/lancer_tests.py (voir « Tester sans risque »)
 └── data/                       # Base SQLite et fichiers locaux (ignorés par Git, sauf exemple_planning.xlsx)
@@ -380,7 +397,7 @@ pip install -r requirements.txt
 
 ### 3. Lancement
 
-* **Sous Windows :** double-clique sur `Lancer_Ironman.bat`. Il utilise `.venv` ou `venv` s'il en trouve un, puis ouvre le navigateur.
+* **Sous Windows :** double-clique sur `Lancer_Endurance_Coach.bat`. Il utilise `.venv` ou `venv` s'il en trouve un, puis ouvre le navigateur.
 * **En ligne de commande :**
   ```bash
   uvicorn app:app --host 127.0.0.1 --port 7255 --reload
@@ -404,7 +421,7 @@ Le fichier `.env` à la racine du projet est ignoré par Git. Quand le dossier d
 | `GEMINI_MODEL_MACRO`, `GEMINI_MODEL_HEBDO` | vide | Modèle dédié à un coach (repli sur `GEMINI_MODEL`) |
 | `JOURS_SYNCHRO` | `30` | Nombre de jours d'historique lus à chaque synchro de la montre |
 | `ENDURANCE_DATA_DIR` | dossier du projet | Dossier des données : base, jetons des montres, clés |
-| `DB_PATH` | `data/ironman.db` | Base SQLite (un chemin relatif part du dossier des données) |
+| `DB_PATH` | `data/endurance.db` | Base SQLite (un chemin relatif part du dossier des données). Une base créée par une première version sous `data/ironman.db` est reprise, puis renommée au démarrage suivant du serveur. |
 | `GARMIN_TOKEN_DIR`, `COROS_TOKEN_DIR`, `CONNEXIONS_DIR` | `.garmin_tokens`, `.coros_tokens`, `.connexions` | Jetons des montres et clés Gemini |
 | `GEMINI_API_KEY`, `GARMIN_EMAIL`, `GARMIN_PASSWORD` | vide | Anciens réglages, lus seulement en secours. Une clé saisie sur le site est prioritaire. |
 | `COROS_MCP_GATEWAY` | `https://mcp.coros.com` | Adresse du serveur officiel COROS |
@@ -415,11 +432,11 @@ Le fichier `.env` à la racine du projet est ignoré par Git. Quand le dossier d
 
 | Installation | Dossier des données |
 |---|---|
-| Développement | Dossier du projet : `data/ironman.db`, `.garmin_tokens/`, `.coros_tokens/`, `.connexions/`, `.env` |
+| Développement | Dossier du projet : `data/endurance.db`, `.garmin_tokens/`, `.coros_tokens/`, `.connexions/`, `.env` |
 | Programme Windows | `%LOCALAPPDATA%\Endurance AI Coach`, avec le journal dans `journal\endurance-coach.log` |
 | Serveur Linux | `~/endurance-coach/donnees` |
 
-Pour sauvegarder tes données, copie la base `ironman.db` quand l'application est fermée. Les clés et les sessions des montres ne se transportent pas d'une machine à l'autre : il faut les ressaisir.
+Pour sauvegarder tes données, copie la base `endurance.db` quand l'application est fermée. Les clés et les sessions des montres ne se transportent pas d'une machine à l'autre : il faut les ressaisir.
 
 ---
 
@@ -435,7 +452,7 @@ N'utilise qu'une installation à la fois, le serveur ou le PC. Sinon, tu auras d
   * La version précédente est gardée, et reprise si la nouvelle ne démarre pas.
 * **Copier ta base sur le serveur :** `deploiement\Envoyer_vers_Linux.bat -CopierBase`.
   * ⚠️ Cette commande **remplace** la base du serveur par celle du PC. Ne l'utilise que pour une première installation, ou si la base du PC est la plus récente.
-  * L'ancienne base du serveur est gardée en `avant-copie.ironman.db`.
+  * L'ancienne base du serveur est gardée en `avant-copie.endurance.db`.
   * Les clés Gemini et le compte de la montre sont à ressaisir sur le serveur : Windows chiffre ceux du PC, et ils sont illisibles ailleurs.
 * **Sur le serveur :**
   * dossiers dans `~/endurance-coach` : `app` (code), `donnees` (base, jetons, clés), `venv` et `outils` (Python) ;
@@ -479,7 +496,7 @@ N'utilise qu'une installation à la fois, le serveur ou le PC. Sinon, tu auras d
   * Ses données sont dans `%LOCALAPPDATA%\Endurance AI Coach`. Une mise à jour ou une désinstallation n'y touche pas.
   * Au premier lancement, la base est vierge, et un guide de démarrage propose les réglages : clé du coach IA, montre, objectif et seuils. Une base existante ne l'affiche pas.
 * **Partage :** envoie le lien https://github.com/MoreiraVasco/endurance-ai-coach/releases/latest. Il mène toujours à la dernière version.
-* **Ton installation de développement ne change pas :** `Lancer_Ironman.bat` garde le port 7255 et le dossier du projet. Le programme installé a son propre port et son propre dossier de données.
+* **Ton installation de développement ne change pas :** `Lancer_Endurance_Coach.bat` garde le port 7255 et le dossier du projet. Le programme installé a son propre port et son propre dossier de données.
 
 ---
 
@@ -547,7 +564,7 @@ Il décrit chaque séance de la journée. Le Coach IA s'y compare et explique se
   * **Affichage :** la page ne peut pas être affichée cachée dans un autre site.
 * N'utilise `--host 0.0.0.0` que sur un réseau de confiance. Pour un accès à distance, passe par Tailscale (`tailscale serve`), jamais par `tailscale funnel`, qui l'ouvrirait à tout Internet.
 * **Ce qui ne quitte pas ta machine :** la base, les séances manuelles, les jetons des montres et les clés. Le mot de passe Garmin n'est jamais enregistré, et l'application ne voit jamais le mot de passe COROS.
-* **Ce qui est envoyé à Google (Gemini) :** le contexte d'entraînement nécessaire aux coachs, c'est-à-dire le profil, les séances et la récupération récentes, le planning et l'état de forme. Avec l'offre gratuite, Google peut utiliser ces données pour améliorer ses modèles.
+* **Ce qui est envoyé à Google (Gemini) :** le contexte d'entraînement nécessaire aux coachs, c'est-à-dire le profil, les séances et la récupération récentes, le planning et l'état de forme. Avec l'offre gratuite, Google peut utiliser ces données pour améliorer ses modèles (voir [MENTIONS_LEGALES.md](MENTIONS_LEGALES.md)).
 * **Ce que Git ignore :** `.env`, `.garmin_tokens/`, `.coros_tokens/`, `.connexions/`, la base et les fichiers Excel (sauf l'exemple). Les recettes de fabrication vérifient aussi qu'aucun de ces fichiers n'entre dans l'installateur.
 
 ---
@@ -573,7 +590,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
   * Gemini, par la couche HTTP du vrai SDK google-genai (`faux_gemini.py`) ;
   * COROS, par un faux serveur local qui sert de vrais fichiers FIT (`faux_coros.py`, `fit_minimal.py`) ;
   * Garmin, par un client bloqué ou simulé.
-* **Base d'exemple fabriquée (`donnees_exemple.py`) :** athlète, profil Ironman de 22 semaines et 5 semaines d'historique, avec des dates calculées à partir d'aujourd'hui. Aucune donnée personnelle n'est dans le dépôt.
+* **Base d'exemple fabriquée (`donnees_exemple.py`) :** athlète, profil triathlon longue distance de 22 semaines et 5 semaines d'historique, avec des dates calculées à partir d'aujourd'hui. Aucune donnée personnelle n'est dans le dépôt.
 
 | Suite | Ce qu'elle vérifie |
 |---|---|
@@ -581,6 +598,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 | `test_objectifs_intermediaires` | Courses pendant la préparation : jour J, veille et lendemain selon le niveau, estimations, prompt, route |
 | `test_etat_forme` | État de forme déclaré : normalisation, consignes au coach, sports à éviter, route |
 | `test_structure_saison` | Cycles 3+1, montée, pic, affûtage, objectifs intermédiaires |
+| `test_formats_epreuve` | Formats d'épreuve neutres, reconnaissance longue / mi-distance, anciens libellés migrés, base renommée au démarrage du serveur |
 | `test_macro_saison`, `test_depart_macro`, `test_allongement`, `test_profil_montee` | Macro-planning : repère de départ, semaines complétées, plafonds, montée du profil |
 | `test_reprise_generation`, `test_reprise_macro` | Génération macro interrompue (503, quota du jour, import en échec) puis reprise |
 | `test_gemini` | Schémas envoyés, relances, bascule de modèle, génération hebdo et macro complètes |
@@ -632,8 +650,17 @@ Par ordre de priorité :
    * fermer chaque connexion après usage ;
    * activer le mode WAL et un délai d'attente, pour éviter « database is locked » quand une synchro et un coach écrivent en même temps.
 3. **Journal unique :** remplacer les `print` et `traceback.print_exc()` par le module `logging`, pour retrouver les erreurs dans le journal du programme Windows et dans `journalctl`. Montrer à l'interface un message clair plutôt que le texte brut de l'erreur.
-4. **Découper les gros fichiers** quand on y retouche : `services/coach_unifier.py` (≈ 2 400 lignes, garde-fous à sortir dans leur propre module), `core/repositories.py`, `static/index.html` et ses `onclick`.
+4. **`static/index.html` et ses `onclick` :** la page unique (≈ 1 200 lignes) porte encore toutes les fenêtres et appelle les fonctions par `window`. La découper demanderait de charger des morceaux de page à la volée ; à faire si l'interface grossit encore.
 5. **Petits nettoyages :**
-   * supprimer `EXCEL_PATH` (inutilisé) et les entrées obsolètes du `.gitignore` (`.garth/`, `data/icone_coach_ia.*`) ;
-   * ajouter un fichier `LICENSE` (sans licence, un dépôt public reste « tous droits réservés ») ;
    * vérifier une empreinte SHA-256 du Setup téléchargé par la mise à jour.
+
+---
+
+## ⚖️ Licence et mentions légales
+
+* **Licence :** le code est sous licence MIT (fichier [LICENSE](LICENSE)). Tu peux l'utiliser, le modifier et le redistribuer, à condition de garder la mention de copyright et le texte de la licence. Il est fourni sans garantie.
+* **Composants tiers :** Tailwind CSS et Chart.js (MIT, textes dans [static/vendor/LICENCES.txt](static/vendor/LICENCES.txt)), et les bibliothèques Python de `requirements.txt`, sous licences MIT, BSD, Apache 2.0, PSF ou MPL 2.0. Le programme Windows joint leurs textes dans `LICENCES_TIERCES.txt`, produit à chaque fabrication par `deploiement/windows/licences_tierces.py`.
+* **Marques :** Garmin, COROS, Google et Gemini appartiennent à leurs propriétaires et ne servent qu'à nommer les services auxquels l'application se connecte. Le projet est indépendant et n'est affilié à aucune de ces sociétés, ni à aucun organisateur de courses. Les formats d'épreuve sont décrits par leurs distances.
+* **Santé :** l'application ne remplace ni un médecin ni un entraîneur. Ses plans sont générés automatiquement et peuvent être inadaptés.
+
+Le détail est dans [MENTIONS_LEGALES.md](MENTIONS_LEGALES.md) : traduction française de la licence, services tiers et données envoyées, RGPD, avertissement santé.

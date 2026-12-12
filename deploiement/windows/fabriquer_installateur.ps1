@@ -3,7 +3,8 @@ Fabrique l'installateur Windows d'Endurance AI Coach : dist\EnduranceAICoach-Set
 partager par un lien (GitHub Releases, Google Drive...).
 
   1. Environnement Python de fabrication (construction\venv) : dépendances de l'application, PyInstaller, pywebview
-  2. Programme autonome (PyInstaller) : construction\pyinstaller\dist\EnduranceAICoach
+  2. Programme autonome (PyInstaller) : construction\pyinstaller\dist\EnduranceAICoach, avec LICENSE.txt et
+     LICENCES_TIERCES.txt (licences de Python et des bibliothèques embarquées)
   3. Contrôles : aucune donnée ni aucun secret embarqué, puis essai du programme (--auto-test : données d'essai
      temporaires, sans fenêtre ni réseau)
   4. Installateur (Inno Setup 6)
@@ -57,11 +58,13 @@ Etape "Programme autonome (PyInstaller)"
 Lancer $Py @("-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN", "--distpath", $DistPI,
     "--workpath", $TravailPI, (Join-Path $PSScriptRoot "endurance_coach.spec")) "PyInstaller"
 if (-not (Test-Path $Exe)) { Echec "programme introuvable : $Exe" }
+# Licences à joindre au programme : celle de l'application (MIT) et celles de tout ce qu'il embarque
+Lancer $Py @((Join-Path $PSScriptRoot "licences_tierces.py"), $Programme) "licences des composants tiers"
 Write-Host "  OK"
 
 # --- 3. Contrôles ------------------------------------------------------------------------------------------------
 Etape "Contrôle : ni donnée ni secret embarqués"
-$NomsInterdits = @(".env", "secrets.json", "ironman.db", ".garmin_tokens", ".coros_tokens", ".connexions", "diagnostic_coros.json")
+$NomsInterdits = @(".env", "secrets.json", "endurance.db", ".garmin_tokens", ".coros_tokens", ".connexions", "diagnostic_coros.json")
 $Interdits = @(Get-ChildItem -Path $Programme -Recurse -Force | Where-Object {
     ($NomsInterdits -contains $_.Name) -or (@(".db", ".sqlite3", ".xlsx", ".xlsm") -contains $_.Extension)
 })

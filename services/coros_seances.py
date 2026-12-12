@@ -29,25 +29,24 @@ from datetime import date, timedelta
 from typing import Any
 
 from core.database import get_connection
-from core.repositories import get_profil_entrainement_actif
+from core.repo_profils import get_profil_entrainement_actif
 from core.utils import canoniser_discipline, sans_accents
 from services.coros_service import (
     ClientCoros,
     CorosNonConnecte,
     ErreurCoros,
     ErreurOutilCoros,
-    _cle,
-    _dictionnaires,
     _ecrire_json,
     _lire_json,
     _maintenant_iso,
     texte_resultat,
 )
-from services.garmin_service import (
+from services.coros_activites import _cle, _dictionnaires
+from services.garmin_service import calculer_date_seance
+from services.garmin_seances import (
     _convertir_allure_en_ms,
     _deplier_fractionne_si_resume,
     _parser_nombre_securise,
-    calculer_date_seance,
     prefixe_seances_garmin,
 )
 

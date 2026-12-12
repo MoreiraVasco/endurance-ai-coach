@@ -7,14 +7,19 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from core.database import JOURS_SEMAINE_ORDRE, get_connection
-from core.repositories import get_profil_athlete, get_profil_entrainement_actif, get_profil_entrainement_par_id
-from core.utils import parse_bool_tolerant, parse_duree_min_tolerante, parse_float_tolerant, parse_int_tolerant
-from services.coach_unifier import (
-    DISCIPLINES_VOLUME_ENDURANCE,
-    appeler_gemini_json,
+from core.repo_profils import get_profil_athlete, get_profil_entrainement_actif, get_profil_entrainement_par_id
+from core.utils import (
     canoniser_discipline,
-    formater_cadre_profil_unifie,
-    normaliser_et_valider_seances_semaine,
+    parse_bool_tolerant,
+    parse_duree_min_tolerante,
+    parse_float_tolerant,
+    parse_int_tolerant,
+)
+from services.coach_unifier import formater_cadre_profil_unifie
+from services.garde_fous import normaliser_et_valider_seances_semaine
+from services.garde_fous_charge import DISCIPLINES_VOLUME_ENDURANCE
+from services.gemini_client import (
+    appeler_gemini_json,
     schema_booleen,
     schema_entier,
     schema_liste,

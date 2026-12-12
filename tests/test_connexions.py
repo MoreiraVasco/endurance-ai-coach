@@ -34,7 +34,8 @@ import config  # noqa: E402
 assert config.DB_PATH == BASE and config.GARMIN_TOKEN_DIR == DOSSIER_GARMIN and config.CONNEXIONS_DIR == DOSSIER_SECRETS
 assert not config.GEMINI_API_KEY and not config.GARMIN_EMAIL and not config.GARMIN_PASSWORD, "le .env a été lu"
 
-import services.coach_unifier as cu  # noqa: E402
+from google import genai  # noqa: E402,PLC0415
+import services.gemini_client as gc  # noqa: E402,PLC0415
 import services.garmin_service as gs  # noqa: E402
 from core import secrets_locaux  # noqa: E402
 
@@ -169,9 +170,9 @@ class FauxClientGemini:
         self.models = FauxModeles(api_key or "")
 
 
-cu.genai.Client = FauxClientGemini
-cu.INTERVALLE_MIN_RPM_SEC = 0
-cu._pause = lambda secondes: None
+genai.Client = FauxClientGemini
+gc.INTERVALLE_MIN_RPM_SEC = 0
+gc._pause = lambda secondes: None
 
 import requests  # noqa: E402
 import uvicorn  # noqa: E402
@@ -239,7 +240,7 @@ verifier(code == 400 and "fenêtre ⌚" in data["detail"], f"enrichir sans compt
 code, data, _ = appel("POST", "/api/envoyer-seance-montre", json={"seance": SEANCE})
 verifier(code == 400 and "fenêtre ⌚" in data["detail"], f"envoi d'une séance sans compte : {code} {data}")
 try:
-    cu.appeler_gemini_json("prompt", etiquette="essai")
+    gc.appeler_gemini_json("prompt", etiquette="essai")
     verifier(False, "génération sans clé : une erreur était attendue")
 except RuntimeError as exc:
     verifier("Clé API Gemini manquante" in str(exc) and "Connexions" in str(exc), f"génération sans clé : {exc}")
@@ -312,7 +313,7 @@ verifier(code == 200 and data["cle"]["nom"] == "Clé 2", f"nom par défaut suiva
 
 # Passer d'une clé à l'autre
 CLES_VUES.clear()
-cu.appeler_gemini_json("prompt", etiquette="essai")
+gc.appeler_gemini_json("prompt", etiquette="essai")
 verifier(CLES_VUES == ["AIzaRESEAUcle0123456789abcdefgh"], f"génération avec la clé utilisée ({CLES_VUES})")
 code, data, _ = appel("POST", f"/api/connexions/gemini/cles/{ID_PERSO}/activer", headers={"Origin": "http://site-malveillant.example"})
 verifier(code == 403 and lire_gemini()["active"] == ID_RESEAU, "changement de clé depuis un autre site refusé")
@@ -321,7 +322,7 @@ g = data["gemini"]
 verifier(code == 200 and g["active"] == ID_PERSO and [c["active"] for c in g["cles"]].count(True) == 1 and g["apercu"] == "…WXYZ",
          "passage sur la clé « Perso principale »")
 CLES_VUES.clear()
-cu.appeler_gemini_json("prompt", etiquette="essai")
+gc.appeler_gemini_json("prompt", etiquette="essai")
 verifier(CLES_VUES == [CLE_BONNE], "la génération suivante utilise la nouvelle clé")
 code, data, _ = appel("POST", "/api/connexions/gemini/cles/inconnue/activer")
 verifier(code == 404 and "introuvable" in data["detail"], f"clé inconnue : {code}")
@@ -341,7 +342,7 @@ verifier(code == 403, "renommage depuis un autre site refusé")
 code, data, _ = ajouter_cle("AIzaQUOTAcle0123456789abcdefghijk", "Quota épuisé")
 appel("POST", f"/api/connexions/gemini/cles/{data['cle']['id']}/activer")
 try:
-    cu.appeler_gemini_json("prompt", etiquette="essai")
+    gc.appeler_gemini_json("prompt", etiquette="essai")
     verifier(False, "quota épuisé : une erreur était attendue")
 except RuntimeError as exc:
     verifier("Quota journalier" in str(exc) and "avec la clé « Quota épuisé »" in str(exc), f"quota épuisé : {exc}")
@@ -350,7 +351,7 @@ ID_REVOQUEE = data["cle"]["id"]
 appel("POST", f"/api/connexions/gemini/cles/{ID_REVOQUEE}/activer")
 APPELS_GENERATION.clear()
 try:
-    cu.appeler_gemini_json("prompt", etiquette="essai")
+    gc.appeler_gemini_json("prompt", etiquette="essai")
     verifier(False, "clé révoquée : une erreur était attendue")
 except RuntimeError as exc:
     verifier("Clé API Gemini « Révoquée » refusée par Google" in str(exc) and "choisis une autre clé" in str(exc)
@@ -392,7 +393,7 @@ g = lire_gemini()
 verifier(g["cles"] == [] and g["source"] == "env" and g["configuree"] and g["env"]["importee"] is False,
          "liste vidée : la clé du .env est utilisée en secours")
 CLES_VUES.clear()
-cu.appeler_gemini_json("prompt", etiquette="essai")
+gc.appeler_gemini_json("prompt", etiquette="essai")
 verifier(CLES_VUES == [CLE_ENV], "génération avec la clé du .env")
 code, data, _ = appel("POST", "/api/connexions/gemini/importer-env")
 verifier(code == 200 and data["cle"]["active"] is True and data["gemini"]["source"] == "application",

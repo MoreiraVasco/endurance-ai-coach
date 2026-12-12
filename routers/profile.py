@@ -5,7 +5,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from core.database import get_connection
-from core.repositories import (
+from core.formats_epreuve import FORMAT_PAR_DEFAUT
+from core.repo_profils import (
     activer_profil_entrainement,
     creer_profil_entrainement,
     get_profil_athlete,
@@ -46,7 +47,7 @@ class ProfilEntrainementInput(BaseModel):
     nom_profil: str = Field(..., min_length=1, max_length=120)
     nom_competition: str = Field("", max_length=160)
     date_competition: str = Field("", max_length=20)
-    format_epreuve: str = Field("Ironman (3,8 / 180 / 42,2 km)", max_length=120)
+    format_epreuve: str = Field(FORMAT_PAR_DEFAUT, max_length=120)
     objectif_principal: str = Field("", max_length=250)
     objectif_chrono: str = Field("", max_length=80)
     nb_natation: int = Field(2, ge=0, le=14)

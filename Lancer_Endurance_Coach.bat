@@ -1,5 +1,5 @@
 @echo off
-title Coach Ironman IA
+title Endurance AI Coach
 cd /d "%~dp0"
 
 echo [1/3] Liberation du port 7255 si occupe...

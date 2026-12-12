@@ -14,14 +14,10 @@ from pydantic import BaseModel, Field
 
 import config
 from core.database import get_connection
-from core.repositories import (
-    MARQUES_MONTRE,
-    compter_activites_coros_a_enrichir,
-    get_marque_montre,
-    set_marque_montre,
-)
+from core.repo_activites import compter_activites_coros_a_enrichir
+from core.repo_profils import MARQUES_MONTRE, get_marque_montre, set_marque_montre
 from routers.connexions import exiger_meme_origine
-from services import coros_service, garmin_service
+from services import coros_activites, coros_service, garmin_service
 
 router = APIRouter(
     prefix="/api/montre",
@@ -155,7 +151,7 @@ async def deconnecter_coros():
 async def diagnostic_coros():
     """Enregistre les réponses brutes de COROS dans data/diagnostic_coros.json (sans jeton ni fichier FIT)."""
     try:
-        return await asyncio.to_thread(coros_service.exporter_diagnostic, CHEMIN_DIAGNOSTIC_COROS)
+        return await asyncio.to_thread(coros_activites.exporter_diagnostic, CHEMIN_DIAGNOSTIC_COROS)
     except coros_service.CorosNonConnecte as e:
         raise HTTPException(status_code=400, detail=str(e))
     except coros_service.ErreurCoros as e:

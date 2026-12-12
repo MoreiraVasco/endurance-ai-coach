@@ -39,7 +39,7 @@ from urllib.parse import urlsplit
 
 NOM = "Endurance AI Coach"
 NOM_MUTEX = "EnduranceAICoach"  # même nom que AppMutex dans installateur.iss
-# 7255 reste au lancement depuis le code source (Lancer_Ironman.bat) : les deux peuvent tourner sur le même PC
+# 7255 reste au lancement depuis le code source (Lancer_Endurance_Coach.bat) : les deux peuvent tourner sur le même PC
 PORTS_PREFERES = range(7256, 7300)
 FIGE = getattr(sys, "frozen", False)
 

@@ -70,6 +70,9 @@ import {
   choisirExerciceMuscu,
   dupliquerSeanceMuscu,
   enregistrerMusculation,
+  ouvrirEditionMusculation
+} from "./ui_musculation.js";
+import {
   renderPlanIA,
   filtrerHistorique,
   renderActivites,
@@ -77,16 +80,17 @@ import {
   ouvrirModalCorbeille,
   fermerModalCorbeille,
   restaurerSeance,
+  renderGraphiques
+} from "./ui_dashboard.js";
+import {
   formaterDureeMin,
   ouvrirDetailSeance,
   renderDetailMusculation,
-  ouvrirEditionMusculation,
   renderDetailTelemetryChart,
   renderDetailZonesFC,
   renderDetailLaps,
-  fermerDetailDrawer,
-  renderGraphiques
-} from "./ui_dashboard.js";
+  fermerDetailDrawer
+} from "./ui_detail_seance.js";
 import {
   NOMS_MARQUES,
   afficherFormulaireGarmin,
@@ -397,7 +401,7 @@ export async function lancerAction(url, btn, corps = null) {
   try {
     const data = await api.apiPostAction(url, corps);
 
-    if (url.includes("sync-montre") || url.includes("sync-garmin")) {
+    if (url.includes("sync-montre")) {
       const nomMarque = NOMS_MARQUES[data.marque] || NOMS_MARQUES.garmin;
       const recup = data.recuperation || {};
       const nbJours = recup.jours || 0;
