@@ -1,10 +1,11 @@
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
 # Nom et version de l'application (fenêtre Windows, installateur) : version à augmenter pour chaque nouvel installateur
 NOM_APPLICATION = "Endurance AI Coach"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # Dossier du projet (code et interface), quel que soit le dossier depuis lequel l'application est lancée.
 BASE_DIR = Path(__file__).resolve().parent
@@ -58,3 +59,15 @@ COROS_MCP_GATEWAY = os.getenv("COROS_MCP_GATEWAY", "https://mcp.coros.com")
 # Secrets saisis sur le site (clé API Gemini, e-mail Garmin), chiffrés avec le compte Windows
 CONNEXIONS_DIR = chemin_donnees(os.getenv("CONNEXIONS_DIR", ".connexions"))
 STATIC_DIR = str(BASE_DIR / "static")
+
+# Noms d'hôte acceptés en plus de 127.0.0.1, localhost et des adresses Tailscale (*.ts.net), séparés par des virgules
+# (ex. « monserveur.lan » si l'application est ouverte sous ce nom). « * » désactive ce contrôle (déconseillé).
+HOTES_AUTORISES = [h.strip().lower() for h in os.getenv("ENDURANCE_HOTES_AUTORISES", "").split(",") if h.strip()]
+
+# Avertissement de mise à jour : seul le programme Windows installé (PyInstaller) cherche une version plus récente dans
+# les « Releases » de ce dépôt GitHub, au plus une fois par jour. ENDURANCE_VERIFIER_MAJ=0 ou 1 force le choix.
+DEPOT_GITHUB = "MoreiraVasco/endurance-ai-coach"
+URL_DERNIERE_VERSION = os.getenv(
+    "ENDURANCE_URL_MISE_A_JOUR", f"https://api.github.com/repos/{DEPOT_GITHUB}/releases/latest"
+)
+VERIFIER_MISES_A_JOUR = os.getenv("ENDURANCE_VERIFIER_MAJ", "1" if getattr(sys, "frozen", False) else "0") == "1"

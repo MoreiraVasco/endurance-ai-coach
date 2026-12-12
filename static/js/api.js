@@ -235,3 +235,9 @@ export async function apiTerminerAccueil() {
   const res = await fetch("/api/accueil/terminer", { method: "POST" });
   return parseJsonResponse(res, "Erreur fin du guide de démarrage");
 }
+
+// Nouvelle version du programme Windows installé
+export async function apiLireMiseAJour() {
+  const res = await fetch("/api/mise-a-jour");
+  return parseJsonResponse(res, "Erreur vérification de mise à jour");
+}

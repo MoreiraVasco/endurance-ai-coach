@@ -37,6 +37,6 @@ Tu pourras revenir au guide depuis le bouton ⚙ (Connexions).
 
 * **Tes données restent sur ton ordinateur.** Elles sont rangées dans `%LOCALAPPDATA%\Endurance AI Coach`. Pour préparer tes programmes, l'application envoie à Google Gemini, avec ta clé, ce dont le coach a besoin : séances, récupération et objectif. Ta clé est enregistrée chiffrée avec ton compte Windows. Pour la montre, l'application garde seulement la session de connexion, jamais ton mot de passe.
 * **Limite de la clé gratuite.** La clé gratuite a une limite d'utilisation par jour. Si le coach indique que la limite est atteinte, réessaie le lendemain.
-* **Mise à jour.** Installe la nouvelle version par-dessus l'ancienne : tes données sont gardées.
+* **Mise à jour.** Quand une nouvelle version sort, un bandeau te la propose en haut de l'application. Clique sur **Mettre à jour** : l'application se ferme, s'installe toute seule, puis se rouvre. Tes données sont gardées.
 * **Désinstaller.** Va dans Paramètres > Applications > Endurance AI Coach > Désinstaller. Tes données sont gardées, sauf si tu choisis de les effacer à ce moment-là.
 * **En cas de souci,** envoie le fichier `%LOCALAPPDATA%\Endurance AI Coach\journal\endurance-coach.log` à la personne qui t'a donné l'application. Il ne sert qu'au dépannage : l'application n'y écrit ni ta clé ni ton mot de passe.

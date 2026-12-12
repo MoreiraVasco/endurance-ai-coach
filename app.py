@@ -1,12 +1,13 @@
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from config import NOM_APPLICATION, STATIC_DIR, VERSION
+from config import HOTES_AUTORISES, NOM_APPLICATION, STATIC_DIR, VERSION
+from core import securite
 from core.database import init_db
-from routers import accueil, coach, connexions, macro_plan, montre, profile, workouts
+from routers import accueil, coach, connexions, macro_plan, mise_a_jour, montre, profile, workouts
 
 
 @asynccontextmanager
@@ -31,6 +32,22 @@ async def desactiver_cache_interface(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def securiser_requetes(request: Request, call_next):
+    """
+    Déclaré en dernier, donc exécuté en premier : refuse un nom d'hôte inconnu (DNS rebinding) et toute requête
+    envoyée par un autre site ouvert dans le navigateur, puis ajoute les en-têtes de sécurité (voir core/securite.py).
+    """
+    refus = securite.refus_requete(request.method, request.url.path, request.headers, HOTES_AUTORISES)
+    if refus:
+        response = JSONResponse({"detail": refus[1]}, status_code=refus[0])
+    else:
+        response = await call_next(request)
+    for nom, valeur in securite.EN_TETES_SECURITE.items():
+        response.headers.setdefault(nom, valeur)
+    return response
+
+
 os.makedirs(STATIC_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -41,6 +58,7 @@ app.include_router(macro_plan.router)
 app.include_router(montre.router)
 app.include_router(connexions.router)
 app.include_router(accueil.router)
+app.include_router(mise_a_jour.router)
 
 
 @app.get("/")

@@ -10,12 +10,11 @@ ses 4 derniers caractères.
 Le compte Garmin, lui, se connecte depuis la fenêtre ⌚ Montre (routers/montre.py).
 """
 import asyncio
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from core import cles_gemini
+from core import cles_gemini, securite
 from services import coach_unifier
 
 
@@ -24,13 +23,10 @@ def exiger_meme_origine(request: Request) -> None:
     Refuse une modification envoyée depuis un autre site ouvert dans le navigateur : seules les pages de
     l'application peuvent enregistrer une clé ou connecter un compte.
     """
-    if request.method in ("GET", "HEAD", "OPTIONS"):
-        return
-    origine = request.headers.get("origin")
-    if origine is None:
-        return
-    if urlsplit(origine).netloc.lower() != (request.headers.get("host") or "").lower():
-        raise HTTPException(status_code=403, detail="Requête refusée : elle ne vient pas de l'application.")
+    # Le middleware de app.py applique déjà ce contrôle à toute l'API ; il reste ici en seconde barrière.
+    message = securite.refus_origine(request.method, request.headers)
+    if message:
+        raise HTTPException(status_code=403, detail=message)
 
 
 router = APIRouter(

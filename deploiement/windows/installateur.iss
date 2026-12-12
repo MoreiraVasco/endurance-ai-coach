@@ -65,8 +65,15 @@ Name: "{autodesktop}\{#NomAppli}"; Filename: "{app}\{#ExeAppli}"; Tasks: bureau
 
 [Run]
 Filename: "{app}\{#ExeAppli}"; Description: "Ouvrir {#NomAppli}"; Flags: nowait postinstall skipifsilent
+; Mise à jour lancée depuis l'application (installation silencieuse, /RELANCER=oui) : elle se rouvre une fois installée
+Filename: "{app}\{#ExeAppli}"; Flags: nowait; Check: RelancerApresMiseAJour
 
 [Code]
+function RelancerApresMiseAJour: Boolean;
+begin
+  Result := CompareText(ExpandConstant('{param:RELANCER|non}'), 'oui') = 0;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Donnees: String;

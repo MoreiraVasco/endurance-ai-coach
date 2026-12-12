@@ -5,6 +5,9 @@ Il démarre le serveur de l'application sur cet ordinateur uniquement (127.0.0.1
 l'affiche dans sa propre fenêtre avec WebView2, le moteur d'Edge fourni avec Windows 10 et 11. Sans WebView2,
 l'application s'ouvre dans le navigateur par défaut.
 
+Quand une version plus récente est publiée (GitHub Releases, voir services/mise_a_jour.py), la page propose de
+mettre à jour : l'installateur téléchargé se lance à la fermeture de la fenêtre, puis rouvre l'application.
+
 Les données de chaque utilisateur Windows (base, clés du coach IA, sessions des montres, journal) sont dans
 %LOCALAPPDATA%\\Endurance AI Coach : une mise à jour ou une désinstallation du programme n'y touche pas.
 La variable d'environnement ENDURANCE_DATA_DIR, si elle est définie, choisit un autre dossier.
@@ -24,6 +27,7 @@ import logging
 import logging.handlers
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -44,6 +48,9 @@ if not FIGE:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 journal = logging.getLogger("lanceur")
+
+# Installateur d'une nouvelle version, téléchargé depuis la fenêtre : lancé une fois l'application fermée
+_installateur_a_lancer: Path | None = None
 
 FRANCAIS = {
     "global.quitConfirmation": "Veux-tu vraiment quitter ?",
@@ -240,7 +247,7 @@ def webview2_disponible() -> bool:
 
 
 class PontFenetre:
-    """Fonctions que la page peut appeler (window.pywebview.api) : seulement ouvrir un lien dans le navigateur."""
+    """Fonctions que la page peut appeler (window.pywebview.api) : ouvrir un lien, installer une mise à jour."""
 
     def ouvrir_lien(self, url):
         adresse = str(url or "")
@@ -248,6 +255,54 @@ class PontFenetre:
             journal.warning("Lien refusé : %s", adresse[:80])
             return False
         return bool(webbrowser.open(adresse))
+
+    def installer_mise_a_jour(self):
+        """Télécharge l'installateur de la nouvelle version puis ferme la fenêtre : il se lance juste après."""
+        global _installateur_a_lancer
+        from services import mise_a_jour
+
+        try:
+            chemin = mise_a_jour.telecharger_installateur()
+        except ValueError as e:
+            journal.warning("Mise à jour refusée : %s", e)
+            return {"ok": False, "message": f"Mise à jour impossible : {e}"}
+        except OSError:
+            journal.warning("Téléchargement de la mise à jour impossible", exc_info=True)
+            return {"ok": False, "message": "Téléchargement impossible : vérifie ta connexion internet et réessaie."}
+        _installateur_a_lancer = chemin
+        journal.info("Mise à jour téléchargée : %s", chemin.name)
+        minuteur = threading.Timer(2.5, _fermer_fenetres)  # le temps de lire le message dans la page
+        minuteur.daemon = True
+        minuteur.start()
+        return {"ok": True}
+
+
+def _fermer_fenetres() -> None:
+    import webview
+
+    for fenetre in list(webview.windows):
+        fenetre.destroy()
+
+
+def lancer_installateur(chemin: Path, verrou) -> None:
+    """
+    Lance l'installateur de la nouvelle version, l'application fermée : verrou libéré (sinon l'installateur, sans
+    questions, abandonnerait en croyant l'application ouverte), puis réouverture (/RELANCER=oui, voir installateur.iss).
+    """
+    if verrou:
+        ctypes.windll.kernel32.CloseHandle(wintypes.HANDLE(verrou))
+    # L'application rouverte par l'installateur hérite de cet environnement : sans les variables internes de
+    # PyInstaller, elle démarre comme un lancement normal
+    environnement = {k: v for k, v in os.environ.items() if not k.upper().startswith(("_PYI_", "_MEI"))}
+    environnement["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    try:
+        subprocess.Popen([
+            str(chemin), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELANCER=oui",
+        ], env=environnement)
+        journal.info("Installateur de la mise à jour lancé : %s", chemin.name)
+    except OSError:
+        journal.exception("Installateur de la mise à jour impossible à lancer")
+        message(f"La mise à jour n'a pas pu démarrer.\n\nL'installateur est ici :\n{chemin}", erreur=True)
 
 
 def _activer_menu_clic_droit(window) -> None:
@@ -315,7 +370,7 @@ def auto_test(dossier: Path) -> int:
     resultat: dict = {"modules": {}, "pages": {}}
     for nom in (
         "garminconnect", "google.genai", "openpyxl", "curl_cffi", "requests", "cryptography", "multipart",
-        "clr", "webview", "webview.platforms.winforms",
+        "clr", "webview", "webview.platforms.winforms", "services.mise_a_jour",
     ):
         try:
             importlib.import_module(nom)
@@ -327,7 +382,7 @@ def auto_test(dossier: Path) -> int:
         serveur, fil, port = demarrer_serveur(dossier)
         sans_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         for chemin in (
-            "/", "/api/dashboard", "/api/accueil", "/api/profils", "/static/js/main.js",
+            "/", "/api/dashboard", "/api/accueil", "/api/profils", "/api/mise-a-jour", "/static/js/main.js",
             "/static/vendor/tailwindcss-3.4.17.js", "/static/vendor/chart-4.6.3.umd.min.js", "/static/img/icone.svg",
         ):
             try:
@@ -361,6 +416,7 @@ def auto_test(dossier: Path) -> int:
 
 def main() -> int:
     if len(sys.argv) >= 3 and sys.argv[1] == "--auto-test":
+        os.environ["ENDURANCE_VERIFIER_MAJ"] = "0"  # aucune requête vers GitHub pendant l'essai
         dossier = dossier_donnees(sys.argv[2])
         configurer_journal(dossier)
         return auto_test(dossier)
@@ -375,8 +431,10 @@ def main() -> int:
     fichier_journal = configurer_journal(dossier)
     try:
         import config
+        from services import mise_a_jour
 
         journal.info("Démarrage de %s %s (données : %s)", NOM, config.VERSION, dossier)
+        mise_a_jour.nettoyer_telechargements()
         serveur, fil, port = demarrer_serveur(dossier)
     except Exception:
         journal.exception("Démarrage impossible")
@@ -399,6 +457,8 @@ def main() -> int:
     finally:
         arreter_serveur(serveur, fil)
         journal.info("Arrêt de %s", NOM)
+    if _installateur_a_lancer is not None:
+        lancer_installateur(_installateur_a_lancer, _verrou)
     return 0
 
 

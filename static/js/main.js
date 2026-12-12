@@ -129,6 +129,7 @@ import {
   ouvrirGuideDemarrage,
   terminerGuideDemarrage
 } from "./ui_accueil.js";
+import { installerMiseAJour, masquerMiseAJour, verifierMiseAJour } from "./ui_mise_a_jour.js";
 
 export { api };
 
@@ -586,6 +587,8 @@ Object.assign(window, {
   ouvrirEtapeGuide,
   ouvrirGuideDemarrage,
   terminerGuideDemarrage,
+  installerMiseAJour,
+  masquerMiseAJour,
   activerProfilObjectifSelectionne,
   afficherToast,
   annulerConnexionCoros,
@@ -715,4 +718,6 @@ document.addEventListener("DOMContentLoaded", () => {
   // Premier lancement d'une installation : guide de démarrage. Sinon, sans clé API Gemini, la fenêtre ⚙ Connexions
   // s'ouvre une fois par session
   initialiserAccueil().then((guideOuvert) => (guideOuvert ? chargerConnexions() : initialiserConnexions()));
+  // Programme Windows installé : bandeau si une version plus récente est publiée
+  verifierMiseAJour();
 });
