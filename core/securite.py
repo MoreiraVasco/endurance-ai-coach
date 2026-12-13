@@ -4,7 +4,7 @@ Protection de l'application contre les autres sites ouverts dans le même naviga
 L'application n'a pas de mot de passe : elle n'écoute que sur 127.0.0.1, et le PC ou le téléphone l'ouvrent par
 Tailscale (« tailscale serve », réservé aux appareils du compte). Un site piégé visité sur l'un de ces appareils
 pourrait pourtant faire envoyer des requêtes par le navigateur (supprimer des séances, modifier le profil, consommer
-le quota Gemini). Trois protections, appliquées à toutes les requêtes par le middleware de app.py :
+le quota de l'IA). Trois protections, appliquées à toutes les requêtes par le middleware de app.py :
 
 1. Nom d'hôte : seulement 127.0.0.1, localhost, ::1, une adresse Tailscale (*.ts.net) ou un nom ajouté dans
    ENDURANCE_HOTES_AUTORISES. Bloque le « DNS rebinding » (un site qui fait pointer son propre nom vers 127.0.0.1 :

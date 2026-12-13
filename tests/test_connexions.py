@@ -230,9 +230,9 @@ code, data, _ = appel("GET", "/api/montre")
 verifier(data["garmin"] == {"connecte": False, "compte": None, "connecte_le": None, "identifiants_env": False,
                             "code_en_attente": False, "compte_en_attente": None}, f"état Garmin vide : {data['garmin']}")
 code, data, _ = appel("GET", "/api/connexions")
-verifier(code == 200 and data["gemini"] == {"configuree": False, "source": None, "apercu": None, "active": None, "cles": [],
-                                            "nb_cles_max": 10, "env": {"presente": False, "apercu": None, "importee": False}},
-         f"état Gemini vide : {data}")
+attendu = {"configuree": False, "source": None, "active": None, "secours": None, "cles": [], "nb_cles_max": 10,
+           "env": {"presente": False, "apercu": None, "importee": False}}
+verifier(code == 200 and {k: data["ia"].get(k) for k in attendu} == attendu, f"état Gemini vide : {data}")
 code, data, _ = appel("POST", "/api/sync-montre")
 verifier(code == 400 and data["detail"] == gs.MESSAGE_GARMIN_NON_CONNECTE, f"synchro sans compte : {code} {data}")
 code, data, _ = appel("POST", "/api/enrichir-activites")
@@ -251,16 +251,20 @@ print("\n3. Clés API Gemini (plusieurs clés, une seule utilisée)")
 
 
 def ajouter_cle(cle, nom="", **kw):
-    return appel("POST", "/api/connexions/gemini/cles", json={"cle": cle, "nom": nom}, **kw)
+    return appel("POST", "/api/connexions/ia/cles", json={"cle": cle, "nom": nom}, **kw)
 
 
 def lire_gemini():
-    return appel("GET", "/api/connexions")[1]["gemini"]
+    return appel("GET", "/api/connexions")[1]["ia"]
+
+
+def cle_active(ia):
+    return next(c for c in ia["cles"] if c["active"])
 
 
 def tout_supprimer():
     for c in lire_gemini()["cles"]:
-        appel("DELETE", f"/api/connexions/gemini/cles/{c['id']}")
+        appel("DELETE", f"/api/connexions/ia/cles/{c['id']}")
 
 
 # Reprise de la clé unique enregistrée par la version précédente
@@ -270,10 +274,10 @@ g = lire_gemini()
 verifier(len(g["cles"]) == 1 and g["cles"][0]["nom"] == "Clé 1" and g["cles"][0]["active"] and g["cles"][0]["apercu"] == "…ABCD"
          and g["source"] == "application", f"ancienne clé unique reprise dans la liste : {g['cles']}")
 verifier('"gemini_api_key"' not in contenu_secrets() and ANCIENNE not in contenu_secrets(), "ancien emplacement vidé, clé chiffrée")
-code, data, _ = appel("DELETE", f"/api/connexions/gemini/cles/{g['cles'][0]['id']}")
-verifier(code == 200 and data["gemini"]["cles"] == [] and data["gemini"]["configuree"] is False and data["relais"] is None,
+code, data, _ = appel("DELETE", f"/api/connexions/ia/cles/{g['cles'][0]['id']}")
+verifier(code == 200 and data["ia"]["cles"] == [] and data["ia"]["configuree"] is False and data["relais"] is None,
          "suppression de la seule clé")
-verifier('"gemini_cles"' not in contenu_secrets(), "liste vide : rien ne reste dans le coffre")
+verifier('"connexions_ia"' not in contenu_secrets(), "liste vide : rien ne reste dans le coffre")
 
 # Ajouts
 code, data, _ = ajouter_cle("courte")
@@ -282,10 +286,10 @@ code, data, _ = ajouter_cle("AIza avec espaces 0123456789")
 verifier(code == 400, "caractères interdits refusés")
 code, data, _ = ajouter_cle("AIzaREFUSEEcle0123456789abcdefgh")
 verifier(code == 400 and "Google refuse cette clé" in data["detail"], f"clé refusée par Google : {code} {data}")
-verifier('"gemini_cles"' not in contenu_secrets(), "clé refusée : rien d'enregistré")
+verifier('"connexions_ia"' not in contenu_secrets(), "clé refusée : rien d'enregistré")
 code, data, _ = ajouter_cle("AIzaRESEAUcle0123456789abcdefgh", "Réseau coupé")
 verifier(code == 200 and data["verifiee"] is None and "sans vérification" in data["message"] and data["cle"]["active"]
-         and data["gemini"]["configuree"], f"Google injoignable : clé gardée sans vérification, utilisée car première ({data.get('cle')})")
+         and data["ia"]["configuree"], f"Google injoignable : clé gardée sans vérification, utilisée car première ({data.get('cle')})")
 ID_RESEAU = data["cle"]["id"]
 code, data, _ = ajouter_cle("AQ.Vertex0123456789abcdefghijkl", "Vertex")
 verifier(code == 200 and data["verifiee"] is None and "Vertex AI" in data["message"] and data["cle"]["active"] is False,
@@ -293,7 +297,7 @@ verifier(code == 200 and data["verifiee"] is None and "Vertex AI" in data["messa
 code, data, texte = ajouter_cle(f"  {CLE_BONNE}  ", "  Perso   principale ", headers={"Origin": API})
 c = data.get("cle", {})
 verifier(code == 200 and data["verifiee"] is True and c.get("nom") == "Perso principale" and c.get("apercu") == "…WXYZ"
-         and c.get("active") is False and data["gemini"]["active"] == ID_RESEAU,
+         and c.get("active") is False and data["ia"]["active"] == ID_RESEAU,
          f"clé vérifiée et ajoutée (nom nettoyé), la clé utilisée ne change pas : {c}")
 ID_PERSO = c.get("id")
 verifier(CLE_BONNE not in texte, "la réponse ne contient jamais la clé")
@@ -315,32 +319,32 @@ verifier(code == 200 and data["cle"]["nom"] == "Clé 2", f"nom par défaut suiva
 CLES_VUES.clear()
 gc.appeler_gemini_json("prompt", etiquette="essai")
 verifier(CLES_VUES == ["AIzaRESEAUcle0123456789abcdefgh"], f"génération avec la clé utilisée ({CLES_VUES})")
-code, data, _ = appel("POST", f"/api/connexions/gemini/cles/{ID_PERSO}/activer", headers={"Origin": "http://site-malveillant.example"})
+code, data, _ = appel("POST", f"/api/connexions/ia/cles/{ID_PERSO}/activer", headers={"Origin": "http://site-malveillant.example"})
 verifier(code == 403 and lire_gemini()["active"] == ID_RESEAU, "changement de clé depuis un autre site refusé")
-code, data, _ = appel("POST", f"/api/connexions/gemini/cles/{ID_PERSO}/activer")
-g = data["gemini"]
-verifier(code == 200 and g["active"] == ID_PERSO and [c["active"] for c in g["cles"]].count(True) == 1 and g["apercu"] == "…WXYZ",
+code, data, _ = appel("POST", f"/api/connexions/ia/cles/{ID_PERSO}/activer")
+g = data["ia"]
+verifier(code == 200 and g["active"] == ID_PERSO and [c["active"] for c in g["cles"]].count(True) == 1 and cle_active(g)["apercu"] == "…WXYZ",
          "passage sur la clé « Perso principale »")
 CLES_VUES.clear()
 gc.appeler_gemini_json("prompt", etiquette="essai")
 verifier(CLES_VUES == [CLE_BONNE], "la génération suivante utilise la nouvelle clé")
-code, data, _ = appel("POST", "/api/connexions/gemini/cles/inconnue/activer")
+code, data, _ = appel("POST", "/api/connexions/ia/cles/inconnue/activer")
 verifier(code == 404 and "introuvable" in data["detail"], f"clé inconnue : {code}")
 
 # Renommer
-code, data, _ = appel("PATCH", f"/api/connexions/gemini/cles/{ID_PERSO}", json={"nom": "Compte perso"})
+code, data, _ = appel("PATCH", f"/api/connexions/ia/cles/{ID_PERSO}", json={"nom": "Compte perso"})
 verifier(code == 200 and data["cle"]["nom"] == "Compte perso" and data["cle"]["active"], "renommage")
-code, data, _ = appel("PATCH", f"/api/connexions/gemini/cles/{ID_PERSO}", json={"nom": "vertex"})
+code, data, _ = appel("PATCH", f"/api/connexions/ia/cles/{ID_PERSO}", json={"nom": "vertex"})
 verifier(code == 400 and "s'appelle déjà" in data["detail"], "renommage vers un nom déjà pris refusé")
-code, data, _ = appel("PATCH", f"/api/connexions/gemini/cles/{ID_PERSO}", json={"nom": "   "})
+code, data, _ = appel("PATCH", f"/api/connexions/ia/cles/{ID_PERSO}", json={"nom": "   "})
 verifier(code == 400, "nom vide refusé")
-code, data, _ = appel("PATCH", f"/api/connexions/gemini/cles/{ID_PERSO}", json={"nom": "Compte perso"},
+code, data, _ = appel("PATCH", f"/api/connexions/ia/cles/{ID_PERSO}", json={"nom": "Compte perso"},
                       headers={"Origin": "http://site-malveillant.example"})
 verifier(code == 403, "renommage depuis un autre site refusé")
 
 # Erreurs qui nomment la clé en cause
 code, data, _ = ajouter_cle("AIzaQUOTAcle0123456789abcdefghijk", "Quota épuisé")
-appel("POST", f"/api/connexions/gemini/cles/{data['cle']['id']}/activer")
+appel("POST", f"/api/connexions/ia/cles/{data['cle']['id']}/activer")
 try:
     gc.appeler_gemini_json("prompt", etiquette="essai")
     verifier(False, "quota épuisé : une erreur était attendue")
@@ -348,7 +352,7 @@ except RuntimeError as exc:
     verifier("Quota journalier" in str(exc) and "avec la clé « Quota épuisé »" in str(exc), f"quota épuisé : {exc}")
 code, data, _ = ajouter_cle("AIzaREVOQUEEcle0123456789abcdefg", "Révoquée")
 ID_REVOQUEE = data["cle"]["id"]
-appel("POST", f"/api/connexions/gemini/cles/{ID_REVOQUEE}/activer")
+appel("POST", f"/api/connexions/ia/cles/{ID_REVOQUEE}/activer")
 APPELS_GENERATION.clear()
 try:
     gc.appeler_gemini_json("prompt", etiquette="essai")
@@ -368,14 +372,14 @@ code, data, _ = ajouter_cle("AIzaONZIEMEcle0123456789abcdefghi", "Onzième")
 verifier(code == 400 and "10 clés au maximum" in data["detail"] and len(CLES_VUES) == nb_avant, "11e clé refusée, sans appel à Google")
 
 # Suppressions : la clé utilisée passe le relais à la première restante
-code, data, _ = appel("DELETE", f"/api/connexions/gemini/cles/{ID_REVOQUEE}", headers={"Origin": "http://site-malveillant.example"})
+code, data, _ = appel("DELETE", f"/api/connexions/ia/cles/{ID_REVOQUEE}", headers={"Origin": "http://site-malveillant.example"})
 verifier(code == 403, "suppression depuis un autre site refusée")
-code, data, _ = appel("DELETE", f"/api/connexions/gemini/cles/{ID_REVOQUEE}")
-verifier(code == 200 and data["relais"] and data["relais"]["nom"] == "Réseau coupé" and data["gemini"]["active"] == ID_RESEAU,
+code, data, _ = appel("DELETE", f"/api/connexions/ia/cles/{ID_REVOQUEE}")
+verifier(code == 200 and data["relais"] and data["relais"]["nom"] == "Réseau coupé" and data["ia"]["active"] == ID_RESEAU,
          f"clé utilisée supprimée : « Réseau coupé » prend le relais ({data.get('relais')})")
-code, data, _ = appel("DELETE", f"/api/connexions/gemini/cles/{ID_PERSO}")
-verifier(code == 200 and data["relais"] is None and data["gemini"]["active"] == ID_RESEAU, "autre clé supprimée : la clé utilisée ne change pas")
-code, data, _ = appel("DELETE", f"/api/connexions/gemini/cles/{ID_PERSO}")
+code, data, _ = appel("DELETE", f"/api/connexions/ia/cles/{ID_PERSO}")
+verifier(code == 200 and data["relais"] is None and data["ia"]["active"] == ID_RESEAU, "autre clé supprimée : la clé utilisée ne change pas")
+code, data, _ = appel("DELETE", f"/api/connexions/ia/cles/{ID_PERSO}")
 verifier(code == 404, "clé déjà supprimée : 404")
 
 # Clé du fichier .env
@@ -383,10 +387,10 @@ config.GEMINI_API_KEY = CLE_ENV
 g = lire_gemini()
 verifier(g["source"] == "application" and g["env"] == {"presente": True, "apercu": "…89zz", "importee": False},
          f"clé du .env signalée, les clés de la liste passent avant : {g['env']}")
-code, data, texte = appel("POST", "/api/connexions/gemini/importer-env")
+code, data, texte = appel("POST", "/api/connexions/ia/importer-env")
 verifier(code == 200 and data["cle"]["nom"] == "Clé du fichier .env" and data["cle"]["active"] is False
-         and data["gemini"]["env"]["importee"] is True and CLE_ENV not in texte, f"clé du .env ajoutée à la liste : {data.get('cle')}")
-code, data, _ = appel("POST", "/api/connexions/gemini/importer-env")
+         and data["ia"]["env"]["importee"] is True and CLE_ENV not in texte, f"clé du .env ajoutée à la liste : {data.get('cle')}")
+code, data, _ = appel("POST", "/api/connexions/ia/importer-env")
 verifier(code == 400 and "déjà enregistrée" in data["detail"], "deuxième reprise refusée")
 tout_supprimer()
 g = lire_gemini()
@@ -395,14 +399,14 @@ verifier(g["cles"] == [] and g["source"] == "env" and g["configuree"] and g["env
 CLES_VUES.clear()
 gc.appeler_gemini_json("prompt", etiquette="essai")
 verifier(CLES_VUES == [CLE_ENV], "génération avec la clé du .env")
-code, data, _ = appel("POST", "/api/connexions/gemini/importer-env")
-verifier(code == 200 and data["cle"]["active"] is True and data["gemini"]["source"] == "application",
+code, data, _ = appel("POST", "/api/connexions/ia/importer-env")
+verifier(code == 200 and data["cle"]["active"] is True and data["ia"]["source"] == "application",
          "reprise de la clé du .env sans autre clé : elle devient la clé utilisée")
 tout_supprimer()
 config.GEMINI_API_KEY = ""
 g = lire_gemini()
 verifier(g["configuree"] is False and g["env"]["presente"] is False, "sans .env ni clé du site : non configurée")
-code, data, _ = appel("POST", "/api/connexions/gemini/importer-env")
+code, data, _ = appel("POST", "/api/connexions/ia/importer-env")
 verifier(code == 400 and "Aucune clé" in data["detail"], "reprise sans clé dans le .env refusée")
 ajouter_cle(CLE_BONNE, "Perso")
 

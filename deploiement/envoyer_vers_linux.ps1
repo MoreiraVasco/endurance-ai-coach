@@ -7,8 +7,8 @@ jour avec deploiement/linux/installer.sh. Le plus simple : double-cliquer sur de
     Envoyer_vers_Linux.bat -CopierBase                copie aussi la base de ce PC, qui remplace celle du serveur
 
 Le serveur doit accepter une connexion SSH par clé. Ne partent que les fichiers du projet suivis par Git, ou nouveaux
-et non ignorés : ni .env, ni base, ni jetons des montres, ni clés Gemini. Avec -CopierBase, la base qui était sur le
-serveur est gardée à côté (avant-copie.endurance.db) ; les clés Gemini et la montre sont à ressaisir sur le serveur.
+et non ignorés : ni .env, ni base, ni jetons des montres, ni clés des IA. Avec -CopierBase, la base qui était sur le
+serveur est gardée à côté (avant-copie.endurance.db) ; les clés des IA et la montre sont à ressaisir sur le serveur.
 #>
 param(
     [string]$Cible = "xavier",

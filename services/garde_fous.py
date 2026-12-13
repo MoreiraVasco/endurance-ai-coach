@@ -1,5 +1,5 @@
 """
-Garde-fou commun des deux coachs : normalise et valide les séances proposées par Gemini pour une semaine (jours,
+Garde-fou commun des deux coachs : normalise et valide les séances proposées par l'IA pour une semaine (jours,
 disciplines, quotas, jours fixes et de repos, objectifs intermédiaires, cibles et étapes de montre, contrôles de
 charge). Règles : README, section « Garde-fous communs aux deux coachs ».
 """
@@ -329,7 +329,7 @@ def normaliser_et_valider_seances_semaine(
                     dist_m = int(round((duree * 42) / 100.0) * 100)
                 dist_km = round(dist_m / 1000.0, 2)
             else:
-                # Si Gemini a renvoyé 2200 au lieu de 2.2
+                # Si l'IA a renvoyé 2200 au lieu de 2.2
                 if dist_km > 25:
                     dist_m = int(round(dist_km))
                     dist_km = round(dist_m / 1000.0, 2)

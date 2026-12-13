@@ -85,8 +85,9 @@ export const state = {
   // formulaire Garmin rouvert pour se reconnecter
   montre: { marque: "garmin", etat: null, erreur: null, suivi: null, formulaireGarmin: false },
 
-  // Connexions saisies sur le site (fenêtre ⚙) : clé API Gemini (jamais la clé elle-même, seulement sa fin)
-  connexions: { etat: null, erreur: null },
+  // Connexions saisies sur le site (fenêtre ⚙) : IA du coach (jamais une clé elle-même, seulement sa fin). ajout :
+  // fournisseur choisi et modèles obtenus après vérification ; modification : IA dont on change le modèle
+  connexions: { etat: null, erreur: null, ajout: { fournisseur: "gemini", liste: null }, modification: null },
 
   // Graphiques Chart.js & notifications
   chartInstance: null,

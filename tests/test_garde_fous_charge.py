@@ -383,7 +383,7 @@ def faux_hebdo(prompt, etiquette="", temperature=0.2, **_kw):
     return copy.deepcopy(PLAN)
 
 
-prompts.appeler_gemini_json = faux_hebdo
+prompts.appeler_ia_json = faux_hebdo
 plan = r_coach._generer_training_sync(None)
 programme = plan["programme_semaine_suivante"]
 verifier(facile(seance(programme, "Dimanche", "Course")) and not facile(seance(programme, "Samedi", "Vélo")),

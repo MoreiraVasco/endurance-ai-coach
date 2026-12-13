@@ -19,7 +19,6 @@ from services.coach_unifier import formater_cadre_profil_unifie
 from services.garde_fous import normaliser_et_valider_seances_semaine
 from services.garde_fous_charge import DISCIPLINES_VOLUME_ENDURANCE
 from services.gemini_client import (
-    appeler_gemini_json,
     schema_booleen,
     schema_entier,
     schema_liste,
@@ -27,6 +26,7 @@ from services.gemini_client import (
     schema_objet,
     schema_texte,
 )
+from services.ia_client import appeler_ia_json
 from services.moments_journee import CONSIGNE_MOMENT, MOMENTS_PROPOSES
 from services.structure_saison import (
     HAUSSE_MAX_SEMAINE_CHARGE_PCT,
@@ -75,7 +75,8 @@ class MacroPlanPayload(BaseModel):
     total_weeks: int
     macro_strategy: str
     weeks: list[WeekPlan]
-    semaines_reprises: int = 0  # semaines reprises d'une génération interrompue, sans nouvel appel Gemini
+    semaines_reprises: int = 0  # semaines reprises d'une génération interrompue, sans nouvel appel à l'IA
+    ia: list[str] = Field(default_factory=list)  # IA qui ont répondu, ex. ["Mistral (mistral-large-latest)"]
     # Repère de départ calculé par l'app (dernière semaine de charge réelle) et bilan de S01, affichés dans l'Excel
     reference_depart: dict[str, Any] | None = None
     # Structure de saison calculée par l'app (services/structure_saison.py) : montée, phases et volume visé par semaine
@@ -112,7 +113,7 @@ class CompactMacroPlanPayload(BaseModel):
 
 
 def schema_reponse_macro(nb_semaines: int) -> types.Schema:
-    """Structure imposée à un bloc du macro-plan (sortie structurée Gemini) : exactement `nb_semaines` semaines."""
+    """Structure imposée à un bloc du macro-plan (sortie structurée) : exactement `nb_semaines` semaines."""
     seance = schema_objet({
         "jour": schema_texte(enum=list(JOURS_SEMAINE_ORDRE)),
         "moment": schema_texte(enum=MOMENTS_PROPOSES),
@@ -394,7 +395,7 @@ def _sauver_generation_en_cours(
     reference: dict[str, Any] | None,
 ) -> None:
     """
-    Semaines obtenues jusqu'ici (réponses de Gemini, avant garde-fous), gardées pour une éventuelle reprise avec le
+    Semaines obtenues jusqu'ici (réponses de l'IA, avant garde-fous), gardées pour une éventuelle reprise avec le
     repère de départ de S01 : la reprise le réutilise même si des séances ont été synchronisées entre-temps.
     """
     with get_connection() as conn:
@@ -446,7 +447,7 @@ def _reference_depart(
     premiere_activite: date | None = None,
 ) -> dict[str, Any] | None:
     """
-    Dernière semaine de charge réelle avant S01, calculée sans Gemini. `activites` : lignes (date, sport, durée en
+    Dernière semaine de charge réelle avant S01, calculée sans IA. `activites` : lignes (date, sport, durée en
     min, distance en km). Seules comptent les semaines complètes (lundi-dimanche, terminées avant aujourd'hui) parmi
     les 4 dernières, sans celles d'avant la première activité enregistrée. Une semaine sous 85 % de la plus chargée
     est allégée (assimilation, maladie, coupure) : la référence est la plus récente des autres. La cible de S01 est
@@ -640,19 +641,19 @@ def generate_macro_plan_with_gemini(
     race_date: str | None = None,
 ) -> MacroPlanPayload:
     """
-    Génère le macro-plan par blocs de TAILLE_BLOC_SEMAINES semaines (une seule réponse Gemini ne
+    Génère le macro-plan par blocs de TAILLE_BLOC_SEMAINES semaines (une seule réponse de l'IA ne
     tient pas un plan de 20+ semaines de façon fiable). Un bloc rendu incomplet est complété par
-    un appel supplémentaire ; si Gemini ne rend plus rien, une erreur explicite est levée plutôt
+    un appel supplémentaire ; si l'IA ne rend plus rien, une erreur explicite est levée plutôt
     que d'importer silencieusement un plan tronqué.
     Chaque bloc obtenu est gardé en base (macro_generation_en_cours) : si la génération s'interrompt
-    (Google saturé, quota...), la relance du même plan reprend au premier bloc manquant au lieu de
+    (IA saturée, quota...), la relance du même plan reprend au premier bloc manquant au lieu de
     redemander les semaines déjà obtenues. La route efface cette sauvegarde une fois le plan importé.
     S01 part de la dernière semaine de charge réelle, calculée par l'app (calculer_reference_depart ; une
     reprise garde le repère avec lequel S01 a été demandée). La structure de saison, calculée par l'app depuis ce
     repère (services/structure_saison.py : cycles 3+1, montée choisie dans le profil, pic au volume cible renfo
-    compris, affûtage), est donnée à Gemini semaine par semaine ; elle impose la phase et la semaine allégée de chaque
+    compris, affûtage), est donnée à l'IA semaine par semaine ; elle impose la phase et la semaine allégée de chaque
     semaine, et son volume d'endurance au garde-fou (plafond +10 %, semaine complétée s'il manque plus de 5 %). Sans
-    historique d'entraînement, Gemini fixe la progression comme avant.
+    historique d'entraînement, l'IA fixe la progression comme avant.
     """
     nb_semaines = max(1, int(num_weeks))
 
@@ -728,8 +729,9 @@ def generate_macro_plan_with_gemini(
     semaines_collectees: list[WeekPlan] = []
     compactes: list[CompactWeekPlan] = []
     appels_vides = 0
+    ia_utilisees: list[str] = []
 
-    # Reprise d'une génération interrompue de ce même plan : ses semaines ne sont pas redemandées à Gemini, et le
+    # Reprise d'une génération interrompue de ce même plan : ses semaines ne sont pas redemandées à l'IA, et le
     # repère de départ reste celui avec lequel S01 a été demandée, même si des séances ont été synchronisées depuis
     signature = _signature_generation(profil_ent_complet, start_monday, nb_semaines, race_date)
     interrompue = _charger_generation_interrompue(signature)
@@ -752,9 +754,9 @@ def generate_macro_plan_with_gemini(
             )
         n = len(semaines_collectees)
         suite = (
-            "aucun appel Gemini nécessaire"
+            "aucun appel à l'IA nécessaire"
             if n >= nb_semaines
-            else f"seules S{n + 1:02d}..S{nb_semaines:02d} sont demandées à Gemini"
+            else f"seules S{n + 1:02d}..S{nb_semaines:02d} sont demandées à l'IA"
         )
         print(f"[Macro] Reprise d'une génération interrompue : S01..S{n:02d} déjà obtenues, {suite}.", flush=True)
     semaines_reprises = len(semaines_collectees)
@@ -845,13 +847,15 @@ def generate_macro_plan_with_gemini(
             f"CSS {seuils['css_natation']}/100m). Rédige en français concis."
         )
 
+        ia: dict[str, Any] = {}
         try:
-            raw_json = appeler_gemini_json(
+            raw_json = appeler_ia_json(
                 prompt=prompt,
                 etiquette=etiquette,
                 temperature=0.2,
                 schema=schema_reponse_macro(taille),
                 usage="macro",
+                suivi=ia,
             )
         except RuntimeError as exc:
             if not semaines_collectees:
@@ -861,8 +865,11 @@ def generate_macro_plan_with_gemini(
             raise RuntimeError(
                 f"{exc} Les semaines S01 à S{n:02d} déjà générées ({n}/{nb_semaines}) sont gardées. Relance d'ici le "
                 f"vendredi {vendredi} avec le même profil (réglages inchangés) et le même nombre de semaines : seules "
-                f"les semaines S{n + 1:02d} à S{nb_semaines:02d} seront demandées à Gemini."
+                f"les semaines S{n + 1:02d} à S{nb_semaines:02d} seront demandées à l'IA."
             ) from exc
+        libelle_ia = f"{ia.get('nom')} ({ia['modele']})" if ia.get("modele") else str(ia.get("nom") or "")
+        if libelle_ia and libelle_ia not in ia_utilisees:
+            ia_utilisees.append(libelle_ia)
         bloc_compact = _parser_reponse_compacte(raw_json)
         if not titre_plan:
             titre_plan = bloc_compact.plan_title
@@ -874,7 +881,7 @@ def generate_macro_plan_with_gemini(
             appels_vides += 1
             if appels_vides >= MAX_APPELS_VIDES_CONSECUTIFS:
                 raise RuntimeError(
-                    f"Gemini n'a renvoyé aucune semaine pour S{num_debut:02d}..S{num_fin:02d} "
+                    f"L'IA n'a renvoyé aucune semaine pour S{num_debut:02d}..S{num_fin:02d} "
                     f"({len(semaines_collectees)}/{nb_semaines} semaines obtenues). "
                     "Plan incomplet non importé : relance la génération"
                     + (", les semaines déjà obtenues seront reprises." if semaines_collectees else ".")
@@ -918,6 +925,7 @@ def generate_macro_plan_with_gemini(
         macro_strategy=strategie,
         weeks=semaines_collectees,
         semaines_reprises=semaines_reprises,
+        ia=ia_utilisees,
         reference_depart=reference,
         structure_saison=structure,
     )

@@ -1,7 +1,7 @@
 """
-Appels à Gemini partagés par les deux coachs : choix du modèle et de la clé API, cadence (une requête à la fois,
-espacement minimal), réponse JSON contrainte par un schéma, relances sur saturation ou quota, bascule vers le modèle
-général, messages d'erreur clairs ; aides pour écrire les schémas de réponse.
+Appels à Gemini (services/ia_client.py aiguille les deux coachs vers l'IA choisie) : choix du modèle et de la clé API,
+cadence (une requête à la fois, espacement minimal), réponse JSON contrainte par un schéma, relances sur saturation ou
+quota, bascule vers le modèle général, messages d'erreur clairs ; aides pour écrire les schémas de réponse.
 """
 import json
 import os
@@ -15,7 +15,7 @@ from google import genai
 from google.genai import types
 
 import config
-from core import cles_gemini
+from core import connexions_ia
 
 
 _LOCK_GEMINI = threading.Lock()
@@ -46,6 +46,14 @@ LIBELLES_NATURE_ERREUR = {
 _NOMS_ERREURS_RESEAU = {"ConnectError", "ConnectTimeout", "ReadTimeout", "ReadError", "RemoteProtocolError", "Timeout"}
 
 
+class ErreurIA(RuntimeError):
+    """Échec d'un appel à une IA ; `nature` dit pourquoi (clés de LIBELLES_NATURE_ERREUR et d'ia_client)."""
+
+    def __init__(self, message: str, nature: str = "autre"):
+        super().__init__(message)
+        self.nature = nature
+
+
 class ReponseGeminiInvalide(ValueError):
     """Réponse Gemini vide, tronquée ou qui n'est pas un objet JSON valide."""
 
@@ -66,7 +74,7 @@ def _attendre_fenetre_rpm() -> None:
 
 
 def extraire_bloc_json(texte_brut: str) -> dict[str, Any]:
-    """Extrait proprement un objet JSON valide depuis une réponse texte Gemini."""
+    """Extrait proprement un objet JSON valide depuis la réponse texte d'une IA."""
     propre = (texte_brut or "").strip()
     if propre.startswith("```"):
         propre = re.sub(r"^```(?:json)?\s*", "", propre)
@@ -79,7 +87,7 @@ def extraire_bloc_json(texte_brut: str) -> dict[str, Any]:
 
     data = json.loads(propre)
     if not isinstance(data, dict):
-        raise ValueError("La réponse JSON reçue de Gemini n'est pas un objet valide.")
+        raise ValueError("La réponse JSON reçue de l'IA n'est pas un objet valide.")
     return data
 
 
@@ -173,29 +181,30 @@ def _generer_json_une_fois(
 
 
 def _erreur_gemini_finale(
-    nature: str, modele: str, exc: Exception | None, libelle_cle: str | None = None
-) -> RuntimeError:
+    nature: str, modele: str, exc: Exception | None, libelle_cle: str | None = None, relance_faite: bool = True
+) -> ErreurIA:
     """
     Message affiché dans l'application quand la relance (et le modèle de secours) n'ont pas suffi.
     `libelle_cle` nomme la clé utilisée (« « Perso » », « du fichier .env ») quand elle est en cause.
     """
     detail = _texte_erreur(exc) if exc is not None else ""
     avec_cle = f" avec la clé {libelle_cle}" if libelle_cle else ""
+    relance = ", même après une relance automatique" if relance_faite else ""
     messages = {
         "quota_jour": (
             f"Quota journalier (RPD) Gemini atteint pour '{modele}'{avec_cle}. Réessaie après sa réinitialisation, "
             "à minuit heure du Pacifique (9 h à Paris)."
         ),
         "quota_minute": (
-            f"Limite de requêtes par minute de Gemini atteinte pour '{modele}', même après une relance automatique. "
+            f"Limite de requêtes par minute de Gemini atteinte pour '{modele}'{relance}. "
             "Réessaie dans une minute."
         ),
         "serveur": (
-            f"Modèle '{modele}' temporairement saturé ou injoignable côté Google, même après une relance "
-            "automatique. Réessaie dans quelques minutes."
+            f"Modèle '{modele}' temporairement saturé ou injoignable côté Google{relance}. "
+            "Réessaie dans quelques minutes."
         ),
         "reponse": (
-            f"Réponse de Gemini inexploitable avec '{modele}' ({detail}), même après une relance automatique. "
+            f"Réponse de Gemini inexploitable avec '{modele}' ({detail}){relance}. "
             "Relance la génération."
         ),
         "modele": (
@@ -208,7 +217,7 @@ def _erreur_gemini_finale(
             "de la page)."
         ),
     }
-    return RuntimeError(messages.get(nature) or f"Échec génération Gemini ({modele}) : {exc}")
+    return ErreurIA(messages.get(nature) or f"Échec génération Gemini ({modele}) : {exc}", nature)
 
 
 # Clé copiée depuis Google AI Studio (AIza...) ou Vertex AI (AQ....) : lettres, chiffres, « . », « _ » et « - »
@@ -228,21 +237,15 @@ def cle_env_gemini() -> str:
 
 def cle_gemini_utilisee() -> tuple[str, str | None, str | None]:
     """
-    (clé, origine, libellé) de la clé API Gemini utilisée : la clé choisie parmi celles saisies sur le site
+    (clé, origine, libellé) de la clé API Gemini utilisée : celle de l'IA choisie sur le site, si c'est Gemini
     (origine « application », prioritaire, libellé « « Perso » »), sinon celle du fichier .env ou des variables
     d'environnement (origine « env », libellé « du fichier .env »), sinon ("", None, None).
     """
-    active = cles_gemini.cle_active()
-    if active:
-        return active[0], "application", f"« {active[1]} »"
+    active = next(iter(connexions_ia.chaine()), None)
+    if active and active["fournisseur"] == "gemini":
+        return active["cle"], "application", f"« {active['nom']} »"
     cle = cle_env_gemini()
     return (cle, "env", "du fichier .env") if cle else ("", None, None)
-
-
-def cle_api_gemini() -> tuple[str, str | None]:
-    """Clé API Gemini utilisée et son origine (« application », « env » ou None) : voir cle_gemini_utilisee()."""
-    cle, origine, _libelle = cle_gemini_utilisee()
-    return cle, origine
 
 
 def verifier_cle_gemini(cle: str) -> tuple[bool | None, str]:
@@ -263,15 +266,30 @@ def verifier_cle_gemini(cle: str) -> tuple[bool | None, str]:
         return None, f"Clé enregistrée sans vérification : Google est injoignable pour le moment ({type(exc).__name__})."
 
 
+def lister_modeles_gemini(cle: str) -> list[dict[str, str]]:
+    """Modèles Gemini capables de générer du texte avec cette clé ; liste vide si Google ne répond pas."""
+    try:
+        client = genai.Client(api_key=cle, http_options=types.HttpOptions(timeout=15_000))
+        modeles = [m for m in client.models.list(config={"page_size": 1000})
+                   if "generateContent" in (getattr(m, "supported_actions", None) or [])]
+    except Exception as exc:  # le modèle automatique reste proposé
+        print(f"[Connexions] Liste des modèles Gemini indisponible ({type(exc).__name__}).", flush=True)
+        return []
+    return [{"id": str(m.name).removeprefix("models/"), "libelle": str(m.name).removeprefix("models/")} for m in modeles]
+
+
 def appeler_gemini_json(
     prompt: str,
     etiquette: str = "Coach IA",
     temperature: float = 0.2,
     schema: types.Schema | None = None,
     usage: str | None = None,
+    connexion: dict | None = None,
+    relancer: bool = True,
+    suivi: dict | None = None,
 ) -> dict[str, Any]:
     """
-    Point d'entrée unique et régulé vers Gemini pour le Macro-Planner et le Coach Hebdomadaire.
+    Point d'entrée unique et régulé vers Gemini.
 
     - `schema` : structure imposée à la réponse (sortie structurée). Si l'API refuse le schéma, l'appel est
       refait sans lui ; la réponse reste de toute façon nettoyée par les garde-fous.
@@ -280,15 +298,23 @@ def appeler_gemini_json(
       journalier épuisé.
     - `usage` ('macro' ou 'hebdo') choisit le modèle (`modele_gemini`). Si ce modèle dédié reste indisponible
       (quota, saturation, réponse inexploitable, modèle introuvable), l'appel bascule sur GEMINI_MODEL.
+    - `connexion` : connexion de la fenêtre ⚙ à utiliser (clé, nom et modèle éventuel, qui prime alors sur `usage`) ;
+      sans elle, la clé active ou celle du .env.
+    - `relancer` False : une IA de secours attend, seule une réponse inexploitable est redemandée.
+    - `suivi` reçoit le nom du modèle qui a répondu.
     """
-    # Clé lue à chaque appel : passer sur une autre clé dans la fenêtre ⚙ vaut dès l'appel suivant
-    cle_api, _origine, libelle_cle = cle_gemini_utilisee()
+    if connexion is not None:
+        cle_api, libelle_cle = connexion["cle"], f"« {connexion['nom']} »"
+    else:
+        # Clé lue à chaque appel : passer sur une autre clé dans la fenêtre ⚙ vaut dès l'appel suivant
+        cle_api, _origine, libelle_cle = cle_gemini_utilisee()
     if not cle_api:
-        raise RuntimeError(
-            "Clé API Gemini manquante : ajoute-la dans la fenêtre « Connexions » (bouton ⚙ en haut de la page)."
+        raise ErreurIA(
+            "Clé API Gemini manquante : ajoute-la dans la fenêtre « Connexions » (bouton ⚙ en haut de la page).", "cle"
         )
 
-    modeles = list(dict.fromkeys((modele_gemini(usage), modele_gemini())))
+    choisi = (connexion or {}).get("modele") or modele_gemini(usage)
+    modeles = list(dict.fromkeys((choisi, modele_gemini())))
     vertex = False
     with _LOCK_GEMINI:
         for rang, modele in enumerate(modeles):
@@ -320,7 +346,7 @@ def appeler_gemini_json(
                         print(f"[{etiquette}] Schéma de réponse refusé ({_texte_erreur(exc)}) : nouvel essai sans schéma.", flush=True)
                         schema_actif = None
                         continue
-                    if nature in NATURES_RELANCABLES and not relance_faite:
+                    if nature in NATURES_RELANCABLES and not relance_faite and (relancer or nature == "reponse"):
                         relance_faite = True
                         delai = _delai_relance(nature, exc)
                         libelle = LIBELLES_NATURE_ERREUR[nature]
@@ -336,6 +362,8 @@ def appeler_gemini_json(
                     f"[{datetime.now().strftime('%H:%M:%S')}] Succès ({etiquette}) en {round(time.time() - debut, 1)} s.",
                     flush=True,
                 )
+                if suivi is not None:
+                    suivi["modele"] = modele
                 return resultat
             if nature in NATURES_BASCULE and rang + 1 < len(modeles):
                 print(
@@ -344,11 +372,11 @@ def appeler_gemini_json(
                     flush=True,
                 )
                 continue
-            raise _erreur_gemini_finale(nature, modele, derniere, libelle_cle) from derniere
+            raise _erreur_gemini_finale(nature, modele, derniere, libelle_cle, relance_faite) from derniere
     raise RuntimeError("Aucun modèle Gemini configuré.")  # inatteignable : `modeles` n'est jamais vide
 
 
-# ---------------------------------------------------------------- schémas de réponse (sortie structurée Gemini)
+# ---------------------------------------------------------------- schémas de réponse (communs à toutes les IA)
 def schema_texte(description: str | None = None, enum: list[str] | None = None, nullable: bool = False) -> types.Schema:
     return types.Schema(type=types.Type.STRING, description=description, enum=enum, nullable=nullable or None)
 

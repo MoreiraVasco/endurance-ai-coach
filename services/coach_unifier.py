@@ -3,7 +3,7 @@ Contexte commun aux deux coachs : cadre du profil d'entraînement (quotas, jours
 forme pour les prompts, contexte athlète unifié (seuils, historique, récupération, semaine à planifier, macro-planning)
 et report du plan hebdomadaire validé dans la semaine correspondante du macro-planning.
 
-Les autres briques des coachs sont dans leurs propres modules : gemini_client (appels à Gemini), garde_fous et
+Les autres briques des coachs sont dans leurs propres modules : ia_client (appels à l'IA choisie), garde_fous et
 garde_fous_charge (validation des séances), objectifs_intermediaires, regles_profil, seances_outils.
 """
 import sqlite3

@@ -1,5 +1,5 @@
 """
-Secrets saisis depuis le site (clé API Gemini, e-mail du compte Garmin), enregistrés sur ce PC dans CONNEXIONS_DIR
+Secrets saisis depuis le site (clés des IA du coach, e-mail du compte Garmin), enregistrés sur ce PC dans CONNEXIONS_DIR
 (dossier ignoré par Git).
 
 Sous Windows, chaque valeur est chiffrée avec le compte Windows de l'utilisateur (DPAPI) : copié sur un autre PC ou

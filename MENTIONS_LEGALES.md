@@ -42,8 +42,8 @@ avec la licence MIT : MIT, BSD, Apache 2.0, PSF, et MPL 2.0 pour certifi, embarq
 ## Marques
 
 Garmin et Garmin Connect sont des marques de Garmin Ltd. ou de ses filiales. COROS est une marque de COROS
-Wearables Inc. Google et Gemini sont des marques de Google LLC. Toute autre marque citée appartient à son
-propriétaire.
+Wearables Inc. Google et Gemini sont des marques de Google LLC. OpenAI, ChatGPT, GPT, Anthropic, Claude, Mistral AI,
+OpenRouter, Ollama et toute autre marque citée appartiennent à leurs propriétaires.
 
 Ces noms servent uniquement à désigner les services auxquels l'application se connecte. Endurance AI Coach est un
 projet indépendant : il n'est ni affilié à ces sociétés, ni approuvé, ni sponsorisé par elles, ni par aucun
@@ -52,14 +52,19 @@ distance (3,8 / 180 / 42,2 km) »), sans nom de marque d'organisateur.
 
 ## Services tiers
 
-Chaque utilisateur se connecte avec ses propres comptes et sa propre clé. Il reste soumis aux conditions
+Chaque utilisateur se connecte avec ses propres comptes et ses propres clés. Il reste soumis aux conditions
 d'utilisation de ces services :
 
 * **Garmin Connect** est joint par la bibliothèque communautaire `garminconnect`, qui n'est pas une interface
   officielle de Garmin. Garmin peut la modifier ou la bloquer à tout moment.
 * **COROS** est joint par son serveur officiel, avec l'autorisation donnée par l'utilisateur sur le site de COROS.
-* **Google Gemini** reçoit, à chaque génération, le profil, les séances et les mesures nécessaires au coach :
-  fréquence cardiaque, poids, ressentis. D'après les conditions de Google en vigueur lors de la rédaction, les
+* **L'IA choisie par l'utilisateur** reçoit, à chaque génération, le profil, les séances et les mesures nécessaires au
+  coach : fréquence cardiaque, poids, ressentis. Selon son choix, ces données vont à Google (Gemini), OpenAI,
+  Anthropic, Mistral AI, OpenRouter et au fournisseur du modèle choisi, ou à un autre service dont il saisit
+  l'adresse. Si une IA de secours est réglée, elle les reçoit aussi quand elle prend le relais. Chaque service a ses
+  propres conditions sur la conservation et l'utilisation de ces données : à lire avant de s'en servir.
+* **Une IA locale** ne les envoie qu'à la machine dont l'utilisateur saisit l'adresse.
+* **Google Gemini, offre gratuite :** d'après les conditions de Google en vigueur lors de la rédaction, les
   contenus envoyés avec l'offre gratuite de l'API Gemini peuvent servir à améliorer les produits de Google et être
   lus par des relecteurs humains. À éviter pour des données qu'on ne veut pas partager. L'offre payante ne les
   utilise pas de cette façon.

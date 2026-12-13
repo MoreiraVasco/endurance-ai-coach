@@ -22,7 +22,7 @@ banc.titre("1. Installation neuve : base vierge")
 with TestClient(module_app.app, base_url="http://127.0.0.1") as client:
     accueil = client.get("/api/accueil").json()
     egal("guide affiché, aucune étape faite", accueil,
-         {"afficher": True, "etapes": {"gemini": False, "montre": False, "objectif": False, "seuils": False}})
+         {"afficher": True, "etapes": {"ia": False, "montre": False, "objectif": False, "seuils": False}})
     verifier(client.get("/api/dashboard").status_code == 200, "tableau de bord lisible sur une base vierge")
     profils = client.get("/api/profils").json()
     liste = profils.get("profils", profils) if isinstance(profils, dict) else profils
@@ -38,7 +38,7 @@ with TestClient(module_app.app, base_url="http://127.0.0.1") as client:
     }, headers=ORIGINE)
     egal("enregistrement des seuils", r.status_code, 200)
     etapes = client.get("/api/accueil").json()["etapes"]
-    verifier(etapes["seuils"] and not etapes["gemini"] and not etapes["montre"], "étape « seuils » cochée", etapes)
+    verifier(etapes["seuils"] and not etapes["ia"] and not etapes["montre"], "étape « seuils » cochée", etapes)
 
     fin = client.post("/api/accueil/terminer", headers=ORIGINE).json()
     egal("guide terminé : il ne s'ouvre plus tout seul", fin["afficher"], False)

@@ -4,7 +4,7 @@ Application de coaching pour préparer un **triathlon longue distance** (3,8 / 1
 
 * les séances et la récupération de ta **montre Garmin ou COROS** ;
 * un **macro-planning** de saison, importé ou exporté en Excel ;
-* deux **coachs IA (Google Gemini)**, un pour la saison et un pour la semaine, encadrés par des garde-fous calculés par l'application.
+* deux **coachs IA**, un pour la saison et un pour la semaine, encadrés par des garde-fous calculés par l'application. Tu choisis l'IA : Gemini, GPT, Claude, Mistral, une autre, ou une IA locale.
 
 Chaque semaine d'entraînement s'adapte ainsi à ton état réel. L'application tourne de trois façons :
 
@@ -44,7 +44,7 @@ Ouvre la rubrique **Assets** et télécharge `EnduranceAICoach-Setup-<version>.e
 * L'installation se fait sans droits administrateur. Elle met des icônes sur le Bureau et dans le menu Démarrer.
 * L'installateur n'est pas signé. Windows SmartScreen affiche donc un avertissement : clique sur « Informations complémentaires », puis sur « Exécuter quand même ».
 * Au premier lancement, un guide propose les réglages : clé du coach IA, montre, objectif et seuils.
-* Il te faut une **clé API Gemini**, gratuite sur Google AI Studio, et un compte **Garmin Connect** ou **COROS**.
+* Il te faut une **IA** (la plus simple : une clé API Gemini, gratuite sur Google AI Studio ; voir [IA du coach](#ia-du-coach)) et un compte **Garmin Connect** ou **COROS**.
 * **Mises à jour :** à partir de la version 1.1.0, un bandeau prévient quand une nouvelle version sort. Le bouton « Mettre à jour » s'occupe de tout, et tes données sont gardées.
 
 La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_installation.md](deploiement/windows/Notice_installation.md).
@@ -55,9 +55,10 @@ La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_i
 
 * **Synchronisation de la montre (Garmin ou COROS) :** import automatique des séances (natation, vélo, course à pied, renforcement) et des métriques de récupération : fréquence cardiaque, allure ou puissance, charge, HRV, sommeil. Voir [Montre connectée](#montre-connectée-garmin-ou-coros).
 * **Tableau de bord :** graphiques **Chart.js** de l'**ACWR** (*Acute:Chronic Workload Ratio*), de l'état de fatigue, du découplage et de l'efficacité aérobie (**EF**). Il affiche aussi la FC de repos de référence et le temps en zone 2 de chaque séance.
-* **Coach Macro (Gemini) :** génère le macro-planning de la saison, jusqu'à la course ou sur N semaines. L'application calcule elle-même la structure de la saison, et Gemini remplit les séances. Le plan est exporté en `.xlsx`, puis importé en base. Voir [Coach Macro](#coach-macro).
-* **Coach Hebdomadaire (Gemini) :** construit le programme détaillé de la semaine, aligné sur le macro-planning. Il tient compte de ton [état de forme](#état-de-forme-de-la-semaine) et justifie ses écarts (`justification_ecart_excel`). Chaque séance a sa date réelle et des étapes envoyables à la montre.
-* **Garde-fous :** quotas, jours fixes, repos, plafonds de volume et d'intensité, courses intermédiaires. Ils sont appliqués par l'application après chaque réponse de Gemini, et chaque correction est affichée sous le bilan du coach.
+* **Coach Macro :** génère le macro-planning de la saison, jusqu'à la course ou sur N semaines. L'application calcule elle-même la structure de la saison, et l'IA remplit les séances. Le plan est exporté en `.xlsx`, puis importé en base. Voir [Coach Macro](#coach-macro).
+* **Coach Hebdomadaire :** construit le programme détaillé de la semaine, aligné sur le macro-planning. Il tient compte de ton [état de forme](#état-de-forme-de-la-semaine) et justifie ses écarts (`justification_ecart_excel`). Chaque séance a sa date réelle et des étapes envoyables à la montre.
+* **Garde-fous :** quotas, jours fixes, repos, plafonds de volume et d'intensité, courses intermédiaires. Ils sont appliqués par l'application après chaque réponse de l'IA, et chaque correction est affichée sous le bilan du coach.
+* **IA au choix :** Gemini, GPT, Claude, Mistral, OpenRouter, tout service compatible OpenAI ou une IA locale, avec une IA de secours en cas de panne ou de quota épuisé. Voir [IA du coach](#ia-du-coach).
 * **Envoi des séances à la montre :** chaque séance du plan peut être envoyée au calendrier Garmin ou COROS, avec ses étapes et ses cibles.
 * **Planning Excel :** import d'un planning, suivi de l'avancement et passage automatique des séances réalisées à « Fait ».
 * **Séances manuelles :** le renforcement musculaire se saisit dans l'application. Il reste dans la base locale et n'est envoyé à aucun service.
@@ -72,7 +73,7 @@ La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_i
   * « Sync » importe les séances et la récupération de la montre choisie ;
   * le menu ⌚ propose « Enrichir les séances » et « Montre et compte ».
 * **Générer Training IA** : programme de la semaine, après la fenêtre d'[état de forme](#état-de-forme-de-la-semaine).
-* **⚙** : clés API Gemini du coach IA et compte de la montre (fenêtre « Connexions »).
+* **⚙** : IA du coach et compte de la montre (fenêtre « Connexions »).
 * **Ligne de la saison**, sous les boutons :
   * course visée et compte à rebours ;
   * prochaine course intermédiaire ;
@@ -126,31 +127,65 @@ La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_i
 * **Plafond Z2 automatique :** méthode de Karvonen, FC repos + 68 % de (FC max − FC repos), entre 125 et 175 BPM.
 * Le temps « Z2 et en dessous » et le temps « au-dessus » de chaque séance totalisent toujours sa durée.
 
-### Appels à Gemini
+### IA du coach
 
-* **Clés API :**
-  * Elles se saisissent dans la fenêtre ⚙ « Connexions » de l'en-tête. La clé est gratuite sur Google AI Studio.
-  * Tu peux enregistrer jusqu'à 10 clés nommées. Une seule sert à la fois, et « Utiliser » passe sur une autre dès l'appel suivant.
-  * Chaque clé est vérifiée auprès de Google sans génération : rien n'est décompté du quota.
-  * Elle est ensuite enregistrée sur le PC dans `.connexions/`, chiffrée avec le compte Windows. Copiée sur un autre PC ou lue depuis un autre compte, elle est inutilisable.
+Les deux coachs fonctionnent avec l'IA de ton choix. Elle se règle dans la fenêtre ⚙ « Connexions » de l'en-tête.
+
+| Fournisseur | Ce qu'il faut |
+|---|---|
+| **Google Gemini** | Clé gratuite sur Google AI Studio (nombre de requêtes par jour limité) |
+| **Mistral** | Clé créée sur console.mistral.ai |
+| **OpenAI (GPT)** | Clé et crédit sur platform.openai.com ; l'abonnement ChatGPT ne comprend pas l'API |
+| **Anthropic (Claude)** | Clé et crédit sur platform.claude.com ; l'abonnement Claude ne comprend pas l'API |
+| **OpenRouter** | Une seule clé pour de nombreux modèles, dont certains gratuits |
+| **IA locale** | Adresse de la machine où tourne Ollama, LM Studio, llama.cpp ou vLLM (voir [IA locale](#ia-locale)) |
+| **Autre service** | Adresse (« base URL ») et clé de tout service compatible avec l'API d'OpenAI |
+
+* **Ajouter une IA :** choisis le fournisseur, colle la clé ou l'adresse, clique sur « Vérifier et choisir le modèle », puis sur « Ajouter cette IA ».
+  * La vérification ne demande aucune génération : rien n'est décompté du quota.
+  * Tu peux enregistrer jusqu'à 10 IA nommées. « Utiliser » passe sur une autre dès l'appel suivant.
+  * « Essayer » demande une toute petite réponse réelle, qui compte dans le quota ou la facture.
+  * « Modèle » change le modèle sans ressaisir la clé.
+* **IA de secours :** le bouton « Secours » désigne une deuxième IA. Elle prend le relais si la première est en panne, saturée, à court de quota ou de crédit, ou si sa réponse est inexploitable. Une clé refusée ne déclenche pas le relais : l'application te demande de la corriger.
+* **IA affichée :** le programme de la semaine indique l'IA et le modèle qui l'ont écrit, et si c'était celle de secours.
+* **Clés :**
+  * Elles sont enregistrées dans `.connexions/`, chiffrées avec le compte Windows. Copiées sur un autre PC ou lues depuis un autre compte, elles sont inutilisables.
   * Le serveur ne renvoie jamais une clé à l'interface, seulement ses 4 derniers caractères.
+  * Les clés Gemini enregistrées avec une version précédente sont reprises automatiquement.
   * Une clé `GEMINI_API_KEY` du `.env` s'ajoute à la liste en un clic (« Ajouter à la liste »).
-  * Sans clé, la fenêtre s'ouvre au lieu de lancer la génération. Une erreur de quota ou de clé refusée nomme la clé en cause.
-  * Les quotas gratuits de Google sont comptés par projet : deux clés d'un même projet partagent le même quota.
+  * Sans IA, la fenêtre s'ouvre au lieu de lancer la génération.
 * **Réponse structurée :**
-  * Chaque coach impose à Gemini la structure exacte de sa réponse : champs et types, jours de la semaine, types d'étapes et de cibles, et le nombre exact de semaines de chaque bloc du macro-planning.
-  * Si l'API refuse cette structure, l'appel est refait sans elle. La réponse passe de toute façon par les garde-fous.
-* **Relance automatique :** une seule relance, dans ces trois cas :
-  * Erreur temporaire de Google ou du réseau (500, 502, 503, 504) : l'application attend une minute. Une saturation de Google dure souvent plus de quelques secondes, et chaque essai peut compter dans le quota journalier de l'offre gratuite.
-  * Limite de requêtes par minute (429) : elle attend le délai indiqué par Google, 60 s au plus.
-  * Réponse vide ou JSON invalide.
+  * Chaque coach impose la structure exacte de la réponse : champs et types, jours de la semaine, types d'étapes et de cibles, et nombre de semaines de chaque bloc du macro-planning.
+  * Si le service refuse cette structure, l'appel est refait sans elle. La réponse passe de toute façon par les garde-fous, les mêmes pour toutes les IA.
+* **Relance automatique :** une seule relance, dans ces trois cas. Un seul appel est envoyé à la fois.
+  * Erreur temporaire du service ou du réseau : l'application attend une minute avec Gemini, 15 s avec les autres. Une IA locale injoignable n'est pas relancée.
+  * Limite de requêtes par minute : elle attend le délai indiqué par le service, 60 s au plus.
+  * Réponse vide ou inexploitable.
 
-  Un quota journalier épuisé n'est pas relancé. Un seul appel Gemini à la fois est envoyé.
-* **Modèle par coach :**
-  * `GEMINI_MODEL_MACRO` et `GEMINI_MODEL_HEBDO` (facultatifs, dans le `.env`) choisissent un modèle différent pour le coach macro ou pour le coach hebdomadaire. Un modèle plus puissant peut valoir le coup pour le coach macro : il est appelé rarement, mais il structure toute la saison.
-  * Sans ces réglages, les deux coachs utilisent `GEMINI_MODEL`.
-  * Si le modèle dédié reste indisponible, l'appel bascule sur `GEMINI_MODEL`. C'est le cas en cas de quota épuisé, de saturation, de réponse inexploitable, de modèle introuvable ou de modèle réservé aux comptes payants.
+  Avec une IA de secours, seule une réponse inexploitable est redemandée : dans les autres cas, le secours prend le relais tout de suite. Un quota journalier épuisé n'est jamais relancé.
+* **Claude :** si les filtres de sécurité d'un modèle récent bloquent une demande, Anthropic la confie à un autre modèle Claude. Le modèle affiché est celui qui a répondu.
+* **Gemini, modèle par coach (facultatif) :** ces réglages du `.env` ne servent qu'à une connexion Gemini dont le modèle est laissé sur « Automatique ».
+  * `GEMINI_MODEL_MACRO` et `GEMINI_MODEL_HEBDO` choisissent un modèle différent pour le coach macro ou pour le coach hebdomadaire. Sans eux, les deux coachs utilisent `GEMINI_MODEL`.
+  * Si le modèle choisi reste indisponible, l'appel bascule sur `GEMINI_MODEL`.
   * Exemple (décembre 2026) : `GEMINI_MODEL_MACRO="gemini-4-neon"` est plus puissant que `gemini-4-hydrogen`, mais il n'est pas disponible avec une clé gratuite. Il faut activer la facturation du projet Google AI Studio, ce qui rend payants tous les appels de cette clé.
+
+#### IA locale
+
+L'IA tourne sur ton PC ou sur une autre machine, sans clé ni quota, et tes données ne sont envoyées à aucun service d'IA.
+
+1. Installe [Ollama](https://ollama.com/download) sur la machine, puis télécharge un modèle avec `ollama pull <modèle>`.
+2. Si l'application tourne sur une **autre** machine, Ollama doit accepter les connexions du réseau. Sous Linux, lance `sudo systemctl edit ollama.service`, ajoute les deux lignes ci-dessous, puis `sudo systemctl restart ollama` :
+   ```ini
+   [Service]
+   Environment="OLLAMA_HOST=0.0.0.0"
+   ```
+   Ollama ne demande pas de mot de passe : ne le fais que sur un réseau de confiance, et n'ouvre jamais ce port sur Internet.
+3. Dans ⚙, choisis « IA locale » et saisis l'adresse : `localhost` si c'est la même machine, sinon par exemple `192.168.1.20`. Le port d'Ollama (11434) est ajouté tout seul.
+4. Clique sur « Essayer » : l'application mesure la vitesse et estime la durée minimale d'un programme de la semaine.
+
+* **Modèle :** il doit lire au moins 20 000 tokens environ. L'application prévient si ce n'est pas le cas, et règle elle-même la taille du contexte d'Ollama. Avec un autre serveur (LM Studio, llama.cpp), règle-la dans ce serveur.
+* **Durée :** compte plusieurs dizaines de minutes par programme sur une petite machine comme une Jetson Xavier NX. L'application attend jusqu'à 2 h par réponse. Un macro-planning demande plusieurs réponses.
+* **Qualité :** un petit modèle suit moins bien les consignes qu'un grand modèle en ligne. Les garde-fous corrigent la charge et les jours, pas la pertinence des séances.
 
 ---
 
@@ -179,7 +214,7 @@ En cours de semaine, les jours déjà passés ne sont plus planifiés, et les s�
   * Chaque bloc obtenu est gardé en base.
 * **Reprise après une interruption** (Google saturé, quota journalier…) : relance la génération d'ici le vendredi de la même semaine, avec le même profil (réglages inchangés) et le même nombre de semaines.
   * Elle reprend au premier bloc manquant.
-  * Les semaines déjà générées ne sont pas redemandées à Gemini, même après une synchro de la montre ou une réactivation du profil.
+  * Les semaines déjà générées ne sont pas redemandées à l'IA, même après une synchro de la montre ou une réactivation du profil.
   * Le repère de départ de S01 reste celui de la première tentative.
 
 ### Garde-fous communs aux deux coachs
@@ -234,7 +269,7 @@ Le bouton **Générer Training IA** ouvre la fenêtre « Ton état cette semaine
 
 ### Structure de saison (macro-planning)
 
-L'application calcule elle-même, sans appel à Gemini, la nature et le volume de chaque semaine du macro-planning (`services/structure_saison.py`). Le **volume cible** du profil est un **total renfo compris** : c'est le volume du pic de la préparation. La structure est construite à rebours depuis la course principale :
+L'application calcule elle-même, sans appel à l'IA, la nature et le volume de chaque semaine du macro-planning (`services/structure_saison.py`). Le **volume cible** du profil est un **total renfo compris** : c'est le volume du pic de la préparation. La structure est construite à rebours depuis la course principale :
 
 | Période | Règle |
 |---|---|
@@ -248,12 +283,12 @@ L'application calcule elle-même, sans appel à Gemini, la nature et le volume d
 * **Renfo :**
   * La part de renfo comptée dans chaque total est celle de la dernière semaine de charge réelle.
   * Sans renfo enregistré, c'est 45 min par séance du quota fixe, ou 0 si ce quota est nul.
-* **Ce que reçoit Gemini :**
+* **Ce que reçoit l'IA :**
   * Pour chaque bloc : la phase, le type de chaque semaine et son volume total visé (renfo compris, ±5 %).
   * L'application impose la phase et le marquage « Assimilation » des semaines allégées et d'affûtage.
   * Le garde-fou complète une semaine trop légère et raccourcit une semaine trop chargée (voir *Contrôles de charge*).
 * **Sans date de course :** le cycle de l'athlète se poursuit (une semaine allégée après 3 semaines de charge), et la montée va jusqu'à la dernière semaine de charge du plan.
-* **Sans historique d'entraînement** (aucun repère de départ) : Gemini fixe la progression, avec une semaine allégée (-30 %) toutes les 4 semaines.
+* **Sans historique d'entraînement** (aucun repère de départ) : l'IA fixe la progression, avec une semaine allégée (-30 %) toutes les 4 semaines.
 * **Excel :**
   * L'onglet `Reperes_Objectifs` résume la montée (« Volume hebdo cible ») et le calendrier : semaines allégées, affûtage et course (« Structure de saison (app) »).
   * L'onglet `Macro_Hebdo` ajoute en dernière colonne le « Volume visé app (min) » de chaque semaine. Cette colonne est ignorée au réimport.
@@ -313,12 +348,14 @@ endurance-ai-coach/
 │   ├── utils.py                # Règle de la semaine planifiée, disciplines, lecture tolérante des valeurs
 │   ├── secrets_locaux.py       # Secrets saisis sur le site, chiffrés avec le compte Windows
 │   ├── securite.py             # Protection contre les autres sites : nom d'hôte, origine, en-têtes
-│   └── cles_gemini.py          # Clés API Gemini nommées, dont une seule utilisée à la fois
+│   └── connexions_ia.py        # IA enregistrées (clé, adresse, modèle), IA utilisée et IA de secours
 ├── routers/                    # Routes de l'API (voir le tableau ci-dessous)
 ├── services/
 │   ├── coach_unifier.py        # Contexte athlète unifié et cadre du profil pour les deux coachs
-│   ├── gemini_client.py        # Appels à Gemini : modèle, clé, cadence, relances, bascule, schémas
-│   ├── garde_fous.py           # Garde-fou commun : validation des séances proposées par Gemini
+│   ├── ia_client.py            # Appels à l'IA choisie, quel que soit le fournisseur : relance, IA de secours, essai
+│   ├── fournisseurs_ia.py      # Fournisseurs d'IA : adresses, vérification des clés, liste des modèles
+│   ├── gemini_client.py        # Appels à Gemini : modèle, cadence, relances, bascule ; schémas de réponse communs
+│   ├── garde_fous.py           # Garde-fou commun : validation des séances proposées par l'IA
 │   ├── garde_fous_charge.py    # Contrôles de charge : séances dures, volume, enveloppe de la semaine
 │   ├── objectifs_intermediaires.py  # Courses pendant la préparation : estimation, jour J, veille et lendemain
 │   ├── moments_journee.py      # Matin, midi, soir ou à la suite : jours à plusieurs séances
@@ -326,7 +363,7 @@ endurance-ai-coach/
 │   ├── seances_outils.py       # Durées lisibles, mise à l'échelle des étapes de montre
 │   ├── prompts.py              # Coach Hebdomadaire : prompt et validation du JSON
 │   ├── gemini_macro_planner.py # Coach Macro : génération par blocs de 8 semaines, reprise
-│   ├── structure_saison.py     # Structure de saison (cycles 3+1, montée, pic, affûtage), sans Gemini
+│   ├── structure_saison.py     # Structure de saison (cycles 3+1, montée, pic, affûtage), sans IA
 │   ├── telemetry_aggregator.py # Contexte des 28 derniers jours pour le Coach Macro
 │   ├── excel_macro_exporter.py # Export .xlsx du macro-planning IA
 │   ├── excel_service.py        # Import d'un classeur et lecture du planning
@@ -374,7 +411,7 @@ La documentation interactive de toutes les routes est sur `http://127.0.0.1:7255
 | Séances et montre | `POST /api/sync-montre`, `POST /api/enrichir-activites`, `POST /api/envoyer-seance-montre`, `GET/DELETE /api/activite/{id}`, `POST /api/activite/{id}/restaurer`, `POST/PUT /api/musculation` |
 | Planning Excel | `POST /api/importer-planning-excel`, `GET /api/planning-excel`, `PATCH /api/planning-excel/seance/{id}`, `GET /api/export-planning-excel`, `POST /api/generer-planning-excel-profil` |
 | Compte de la montre | `/api/montre` (choix de la marque, connexion Garmin ou COROS, diagnostic) |
-| Clés Gemini | `/api/connexions` (ajout, choix, renommage, suppression) |
+| IA du coach | `GET /api/connexions`, `/api/connexions/ia/...` (modèles disponibles, ajout, choix, secours, essai, modification, suppression) |
 | Guide de démarrage | `GET /api/accueil`, `POST /api/accueil/terminer` |
 | Mise à jour | `GET /api/mise-a-jour` (programme Windows) |
 
@@ -386,7 +423,7 @@ La documentation interactive de toutes les routes est sur `http://127.0.0.1:7255
 
 * **Python 3.11 ou plus récent** (testé avec Python 3.13)
 * Un compte **Garmin Connect** ou **COROS**
-* Une clé API **Google Gemini** (gratuite sur Google AI Studio)
+* Une IA : clé API d'un fournisseur (celle de **Google Gemini** est gratuite sur Google AI Studio) ou IA locale
 
 ### 2. Installation des dépendances
 
@@ -409,7 +446,7 @@ pip install -r requirements.txt
 
 ### 4. Connexions (depuis le site)
 
-Tu n'as aucun fichier à créer. Au premier lancement, la fenêtre ⚙ « Connexions » s'ouvre pour saisir une clé API Gemini, et tu peux en ajouter d'autres ensuite. Le compte de la montre se connecte dans la fenêtre ⌚ :
+Tu n'as aucun fichier à créer. Au premier lancement, la fenêtre ⚙ « Connexions » s'ouvre pour choisir l'[IA du coach](#ia-du-coach), et tu peux en ajouter d'autres ensuite. Le compte de la montre se connecte dans la fenêtre ⌚ :
 
 * Garmin : e-mail, mot de passe et code de validation ;
 * COROS : page officielle COROS.
@@ -420,12 +457,12 @@ Le fichier `.env` à la racine du projet est ignoré par Git. Quand le dossier d
 
 | Variable | Défaut | Rôle |
 |---|---|---|
-| `GEMINI_MODEL` | `gemini-4-hydrogen` | Modèle Gemini des deux coachs |
-| `GEMINI_MODEL_MACRO`, `GEMINI_MODEL_HEBDO` | vide | Modèle dédié à un coach (repli sur `GEMINI_MODEL`) |
+| `GEMINI_MODEL` | `gemini-4-hydrogen` | Modèle d'une connexion Gemini laissée sur « Automatique » |
+| `GEMINI_MODEL_MACRO`, `GEMINI_MODEL_HEBDO` | vide | Modèle Gemini dédié à un coach (repli sur `GEMINI_MODEL`) |
 | `JOURS_SYNCHRO` | `30` | Nombre de jours d'historique lus à chaque synchro de la montre |
 | `ENDURANCE_DATA_DIR` | dossier du projet | Dossier des données : base, jetons des montres, clés |
 | `DB_PATH` | `data/endurance.db` | Base SQLite (un chemin relatif part du dossier des données). Une base créée par une première version sous `data/ironman.db` est reprise, puis renommée au démarrage suivant du serveur. |
-| `GARMIN_TOKEN_DIR`, `COROS_TOKEN_DIR`, `CONNEXIONS_DIR` | `.garmin_tokens`, `.coros_tokens`, `.connexions` | Jetons des montres et clés Gemini |
+| `GARMIN_TOKEN_DIR`, `COROS_TOKEN_DIR`, `CONNEXIONS_DIR` | `.garmin_tokens`, `.coros_tokens`, `.connexions` | Jetons des montres et clés des IA |
 | `GEMINI_API_KEY`, `GARMIN_EMAIL`, `GARMIN_PASSWORD` | vide | Anciens réglages, lus seulement en secours. Une clé saisie sur le site est prioritaire. |
 | `COROS_MCP_GATEWAY` | `https://mcp.coros.com` | Adresse du serveur officiel COROS |
 | `ENDURANCE_VERIFIER_MAJ` | `1` dans le programme Windows, `0` sinon | Recherche d'une nouvelle version au lancement |
@@ -456,7 +493,7 @@ N'utilise qu'une installation à la fois, le serveur ou le PC. Sinon, tu auras d
 * **Copier ta base sur le serveur :** `deploiement\Envoyer_vers_Linux.bat -CopierBase`.
   * ⚠️ Cette commande **remplace** la base du serveur par celle du PC. Ne l'utilise que pour une première installation, ou si la base du PC est la plus récente.
   * L'ancienne base du serveur est gardée en `avant-copie.endurance.db`.
-  * Les clés Gemini et le compte de la montre sont à ressaisir sur le serveur : Windows chiffre ceux du PC, et ils sont illisibles ailleurs.
+  * Les clés des IA et le compte de la montre sont à ressaisir sur le serveur : Windows chiffre ceux du PC, et ils sont illisibles ailleurs.
 * **Sur le serveur :**
   * dossiers dans `~/endurance-coach` : `app` (code), `donnees` (base, jetons, clés), `venv` et `outils` (Python) ;
   * le service `endurance-coach` écoute sur `127.0.0.1:7255` ;
@@ -560,15 +597,16 @@ Il décrit chaque séance de la journée. Le Coach IA s'y compare et explique se
 
 ## 🔒 Sécurité et données personnelles
 
-* **Pas de compte ni de mot de passe dans l'application.** Elle agit sur ton compte Garmin ou COROS et enregistre ta clé Gemini. C'est pour cela qu'elle n'écoute que sur ta machine (`127.0.0.1`).
+* **Pas de compte ni de mot de passe dans l'application.** Elle agit sur ton compte Garmin ou COROS et enregistre les clés de tes IA. C'est pour cela qu'elle n'écoute que sur ta machine (`127.0.0.1`).
 * **Protection contre les autres sites ouverts dans le navigateur** (`core/securite.py`, appliquée à toutes les requêtes) :
   * **Nom d'hôte :** l'application ne répond qu'à `127.0.0.1`, `localhost` et aux adresses Tailscale (`*.ts.net`). Cela bloque le « DNS rebinding », où un site fait pointer son propre nom vers ta machine. Pour l'ouvrir sous un autre nom (`monserveur.lan`, adresse IP du réseau local), ajoute ce nom à `ENDURANCE_HOTES_AUTORISES`.
-  * **Modifications :** toute requête qui modifie des données doit venir d'une page de l'application. Un site piégé ne peut donc ni supprimer tes séances, ni changer ton profil, ni consommer ton quota Gemini. Les programmes sans navigateur, comme `curl` ou le lanceur Windows, restent acceptés.
+  * **Modifications :** toute requête qui modifie des données doit venir d'une page de l'application. Un site piégé ne peut donc ni supprimer tes séances, ni changer ton profil, ni consommer le quota de ton IA. Les programmes sans navigateur, comme `curl` ou le lanceur Windows, restent acceptés.
   * **Lecture :** un autre site ne peut pas interroger l'API.
   * **Affichage :** la page ne peut pas être affichée cachée dans un autre site.
 * N'utilise `--host 0.0.0.0` que sur un réseau de confiance. Pour un accès à distance, passe par Tailscale (`tailscale serve`), jamais par `tailscale funnel`, qui l'ouvrirait à tout Internet.
 * **Ce qui ne quitte pas ta machine :** la base, les séances manuelles, les jetons des montres et les clés. Le mot de passe Garmin n'est jamais enregistré, et l'application ne voit jamais le mot de passe COROS.
-* **Ce qui est envoyé à Google (Gemini) :** le contexte d'entraînement nécessaire aux coachs, c'est-à-dire le profil, les séances et la récupération récentes, le planning et l'état de forme. Avec l'offre gratuite, Google peut utiliser ces données pour améliorer ses modèles (voir [MENTIONS_LEGALES.md](MENTIONS_LEGALES.md)).
+* **Ce qui est envoyé au fournisseur de l'IA utilisée** (et à celui de l'IA de secours quand elle prend le relais) **:** le contexte d'entraînement nécessaire aux coachs, c'est-à-dire le profil, les séances et la récupération récentes, le planning et l'état de forme. Avec l'offre gratuite de Gemini, Google peut utiliser ces données pour améliorer ses modèles (voir [MENTIONS_LEGALES.md](MENTIONS_LEGALES.md)). Avec une IA locale, elles ne vont que sur la machine qui la fait tourner.
+* **Adresse d'une IA :** hors du réseau privé et de Tailscale, une adresse sans `https` est refusée, pour que la clé et les données ne circulent pas en clair.
 * **Ce que Git ignore :** `.env`, `.garmin_tokens/`, `.coros_tokens/`, `.connexions/`, la base et les fichiers Excel (sauf l'exemple). Les recettes de fabrication vérifient aussi qu'aucun de ces fichiers n'entre dans l'installateur.
 
 ---
@@ -592,6 +630,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 * **Réseau bloqué :** seules les connexions locales (`127.0.0.1`) passent.
 * **Services simulés :**
   * Gemini, par la couche HTTP du vrai SDK google-genai (`faux_gemini.py`) ;
+  * les autres IA (OpenAI, Mistral, OpenRouter, Claude, Ollama), par un faux serveur local (`faux_ia.py`) ;
   * COROS, par un faux serveur local qui sert de vrais fichiers FIT (`faux_coros.py`, `fit_minimal.py`) ;
   * Garmin, par un client bloqué ou simulé.
 * **Base d'exemple fabriquée (`donnees_exemple.py`) :** athlète, profil triathlon longue distance de 22 semaines et 5 semaines d'historique, avec des dates calculées à partir d'aujourd'hui. Aucune donnée personnelle n'est dans le dépôt.
@@ -609,7 +648,8 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 | `test_gemini` | Schémas envoyés, relances, bascule de modèle, génération hebdo et macro complètes |
 | `test_fc_zones` | FC de repos et FC max, plafond Z2, temps en zones, synchro de récupération, TRIMP, préfixe Garmin |
 | `test_coros_bout_en_bout`, `test_envoi_coros` | COROS : connexion, import FIT, envoi des séances du plan (faux serveur) |
-| `test_connexions`, `test_garmin_inchange` | Fenêtres de connexion, clés Gemini, choix de la montre, Garmin inchangé |
+| `test_ia_fournisseurs` | Autres IA : adresses, vérification des clés, format envoyé à chaque fournisseur, erreurs, relance, IA de secours, IA locale |
+| `test_connexions`, `test_garmin_inchange` | Fenêtres de connexion, IA enregistrées, choix de la montre, Garmin inchangé |
 | `test_securite` | Nom d'hôte, origine des modifications sur chacune des routes, lecture de l'API depuis un autre site, en-têtes de sécurité |
 | `test_mise_a_jour`, `test_accueil` | Recherche de mise à jour (fausse API GitHub), page d'accueil, base neuve ou ancienne base migrée |
 
@@ -641,7 +681,8 @@ Le dossier du projet contient tes vraies données : la base, les jetons Garmin e
 
 * **Garmin** passe par la bibliothèque non officielle `garminconnect`. Un changement côté Garmin peut casser la connexion jusqu'à une mise à jour de la bibliothèque.
 * **COROS :** 50 fichiers FIT par 24 h, envoi limité à la course à pied, au vélo et au trail, et pas de suppression des séances envoyées.
-* **Gemini gratuit :** le nombre de requêtes par jour est limité, et Google est parfois saturé (erreurs 503). La reprise du macro-planning et la relance automatique limitent la casse.
+* **Gemini gratuit :** le nombre de requêtes par jour est limité, et Google est parfois saturé (erreurs 503). La reprise du macro-planning, la relance automatique et une [IA de secours](#ia-du-coach) limitent la casse.
+* **Autres IA :** elles sont testées avec un faux serveur, pas avec les vrais services. Utilise « Essayer » après avoir ajouté une IA.
 * **Installateur non signé :** SmartScreen affiche un avertissement au premier lancement.
 * **Une seule base à la fois :** pas de synchronisation entre le PC et le serveur Linux.
 * **Pas de compte utilisateur :** une installation sert un seul athlète.
@@ -665,7 +706,7 @@ Par ordre de priorité :
 
 * **Licence :** le code est sous licence MIT (fichier [LICENSE](LICENSE)). Tu peux l'utiliser, le modifier et le redistribuer, à condition de garder la mention de copyright et le texte de la licence. Il est fourni sans garantie.
 * **Composants tiers :** Tailwind CSS et Chart.js (MIT, textes dans [static/vendor/LICENCES.txt](static/vendor/LICENCES.txt)), et les bibliothèques Python de `requirements.txt`, sous licences MIT, BSD, Apache 2.0, PSF ou MPL 2.0. Le programme Windows joint leurs textes dans `LICENCES_TIERCES.txt`, produit à chaque fabrication par `deploiement/windows/licences_tierces.py`.
-* **Marques :** Garmin, COROS, Google et Gemini appartiennent à leurs propriétaires et ne servent qu'à nommer les services auxquels l'application se connecte. Le projet est indépendant et n'est affilié à aucune de ces sociétés, ni à aucun organisateur de courses. Les formats d'épreuve sont décrits par leurs distances.
+* **Marques :** Garmin, COROS, Google, Gemini, OpenAI, GPT, Anthropic, Claude, Mistral, OpenRouter et Ollama appartiennent à leurs propriétaires et ne servent qu'à nommer les services auxquels l'application se connecte. Le projet est indépendant et n'est affilié à aucune de ces sociétés, ni à aucun organisateur de courses. Les formats d'épreuve sont décrits par leurs distances.
 * **Santé :** l'application ne remplace ni un médecin ni un entraîneur. Ses plans sont générés automatiquement et peuvent être inadaptés.
 
 Le détail est dans [MENTIONS_LEGALES.md](MENTIONS_LEGALES.md) : traduction française de la licence, services tiers et données envoyées, RGPD, avertissement santé.

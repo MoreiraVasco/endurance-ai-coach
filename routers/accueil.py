@@ -1,15 +1,15 @@
 """
-Guide de démarrage d'une nouvelle installation : clé du coach IA (Gemini), montre, objectif et seuils.
+Guide de démarrage d'une nouvelle installation : coach IA (clé ou IA locale), montre, objectif et seuils.
 
 Il s'ouvre au premier lancement (base neuve) tant que l'athlète ne l'a pas terminé ; une base existante, mise à jour
-vers cette version, le reçoit déjà terminé. Lecture locale uniquement : aucun appel à Google, Garmin ou COROS.
+vers cette version, le reçoit déjà terminé. Lecture locale uniquement : aucun appel à une IA, à Garmin ou à COROS.
 """
 from fastapi import APIRouter, Depends
 
 from core.database import get_connection
 from core.repo_profils import etapes_profil_renseignees, get_accueil_termine, terminer_accueil
 from routers.connexions import exiger_meme_origine
-from services import coros_service, garmin_service, gemini_client
+from services import coros_service, garmin_service, ia_client
 
 router = APIRouter(
     prefix="/api/accueil",
@@ -22,11 +22,10 @@ def _etat_accueil() -> dict:
     with get_connection() as conn:
         termine = get_accueil_termine(conn)
         etapes = etapes_profil_renseignees(conn)
-    cle, _source = gemini_client.cle_api_gemini()
     montre = garmin_service.session_garmin_presente() or bool(coros_service.etat_connexion().get("connecte"))
     return {
         "afficher": not termine,
-        "etapes": {"gemini": bool(cle), "montre": montre, **etapes},
+        "etapes": {"ia": ia_client.ia_configuree(), "montre": montre, **etapes},
     }
 
 

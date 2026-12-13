@@ -112,19 +112,27 @@ import {
   validerCodeGarmin
 } from "./ui_montre.js";
 import {
-  ajouterCleGemini,
+  ajouterIA,
+  annulerModeleIA,
   basculerAffichageCle,
+  changerModeleIA,
   chargerConnexions,
-  exigerCleGemini,
+  choisirFournisseurIA,
+  choisirSecoursIA,
+  enregistrerModeleIA,
+  essayerIA,
+  exigerIA,
   fermerModalConnexions,
+  filtrerModelesIA,
   gererMontreDepuisConnexions,
   importerCleEnv,
   initialiserConnexions,
+  oublierModelesIA,
   ouvrirFenetreSelonErreur,
   ouvrirModalConnexions,
-  renommerCleGemini,
-  supprimerCleGemini,
-  utiliserCleGemini
+  renommerIA,
+  supprimerIA,
+  utiliserIA
 } from "./ui_connexions.js";
 import { initialiserMenusEntete } from "./ui_entete.js";
 import {
@@ -336,8 +344,8 @@ const EXEMPLES_ETAT_FORME = {
 const DUREE_RAPPEL_ETAT_MS = 14 * 24 * 3600 * 1000;
 
 export async function ouvrirModalEtatForme() {
-  // Sans clé API Gemini, la fenêtre ⚙ Connexions s'ouvre à la place
-  if (!(await exigerCleGemini())) return;
+  // Sans IA connectée, la fenêtre ⚙ Connexions s'ouvre à la place
+  if (!(await exigerIA())) return;
   const dateRapport = state.dateDernierRapport ? new Date(state.dateDernierRapport.replace(" ", "T")) : null;
   const recent = state.dernierEtatForme && dateRapport && Date.now() - dateRapport.getTime() < DUREE_RAPPEL_ETAT_MS;
   const etat = recent ? state.dernierEtatForme : { etat: "rien", precisions: "", disciplines_a_eviter: [] };
@@ -441,7 +449,7 @@ export async function lancerAction(url, btn, corps = null) {
     await chargerDashboard();
   } catch (e) {
     afficherToast("Erreur : " + e.message, "error", true);
-    // Clé Gemini ou compte de la montre à connecter : la fenêtre concernée s'ouvre
+    // IA ou compte de la montre à connecter : la fenêtre concernée s'ouvre
     ouvrirFenetreSelonErreur(e.message);
   } finally {
     btn.disabled = false;
@@ -610,15 +618,23 @@ Object.assign(window, {
   masquerFormulaireGarmin,
   validerCodeGarmin,
   enrichirSeances,
-  ajouterCleGemini,
+  ajouterIA,
+  annulerModeleIA,
+  changerModeleIA,
+  choisirFournisseurIA,
+  choisirSecoursIA,
+  enregistrerModeleIA,
+  essayerIA,
+  filtrerModelesIA,
+  oublierModelesIA,
   basculerAffichageCle,
   fermerModalConnexions,
   gererMontreDepuisConnexions,
   importerCleEnv,
   ouvrirModalConnexions,
-  renommerCleGemini,
-  supprimerCleGemini,
-  utiliserCleGemini,
+  renommerIA,
+  supprimerIA,
+  utiliserIA,
   ajouterExerciceMuscu,
   ajouterObjectifIntermediaire,
   ajouterSerieMuscu,
@@ -721,7 +737,7 @@ document.addEventListener("DOMContentLoaded", () => {
   chargerDashboard();
   // État des connexions de la montre (reprend le suivi d'une connexion COROS en cours)
   chargerEtatMontre();
-  // Premier lancement d'une installation : guide de démarrage. Sinon, sans clé API Gemini, la fenêtre ⚙ Connexions
+  // Premier lancement d'une installation : guide de démarrage. Sinon, sans IA connectée, la fenêtre ⚙ Connexions
   // s'ouvre une fois par session
   initialiserAccueil().then((guideOuvert) => (guideOuvert ? chargerConnexions() : initialiserConnexions()));
   // Programme Windows installé : bandeau si une version plus récente est publiée

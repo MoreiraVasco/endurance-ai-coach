@@ -45,6 +45,11 @@ export function renderPlanIA(rapport) {
     return;
   }
 
+  if (obj.ia?.nom) {
+    const modele = obj.ia.modele ? ` (${obj.ia.modele})` : "";
+    const relais = obj.ia.secours_de ? `, en secours de ${obj.ia.secours_de}` : "";
+    dateEl.innerText += ` avec ${obj.ia.nom}${modele}${relais}`;
+  }
   bilanEl.innerText = obj.bilan_semaine || "";
   const etatDeclare = obj.etat_forme_declare || null;
   state.dernierEtatForme = etatDeclare;

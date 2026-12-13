@@ -444,7 +444,7 @@ def init_db() -> None:
                 lignes_json TEXT NOT NULL
             )
         """)
-        # Génération du macro-planning IA interrompue (Google saturé, quota...) : semaines déjà obtenues de Gemini,
+        # Génération du macro-planning IA interrompue (service saturé, quota...) : semaines déjà obtenues de l'IA,
         # reprises à la relance du même plan au lieu d'être redemandées
         conn.execute("""
             CREATE TABLE IF NOT EXISTS macro_generation_en_cours (
@@ -605,7 +605,7 @@ def init_db() -> None:
         # Marque de la montre synchronisée (garmin ou coros)
         if "marque_montre" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN marque_montre TEXT DEFAULT 'garmin'")
-        # Guide de démarrage (clé Gemini, montre, objectif, seuils) : une base existante le reçoit terminé (athlète
+        # Guide de démarrage (IA du coach, montre, objectif, seuils) : une base existante le reçoit terminé (athlète
         # déjà installé) ; seule une base neuve l'affiche, au premier lancement
         if "accueil_termine" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN accueil_termine INTEGER DEFAULT 1")

@@ -11,13 +11,13 @@ from services.garde_fous_charge import enveloppe_volume_semaine
 from services.moments_journee import CONSIGNE_MOMENT, MOMENTS_PROPOSES
 from services.objectifs_intermediaires import DISCIPLINE_SEANCE_OBJECTIF, libelle_objectif_intermediaire
 from services.gemini_client import (
-    appeler_gemini_json,
     schema_entier,
     schema_liste,
     schema_nombre,
     schema_objet,
     schema_texte,
 )
+from services.ia_client import appeler_ia_json
 
 
 COACH_BASE_SYSTEM_PROMPT = """Tu es un entraîneur expert de triathlon, cyclisme, course à pied et physiologiste du sport.
@@ -104,7 +104,7 @@ FORMAT DE SORTIE STRICT (JSON UNIQUEMENT, SANS MARKDOWN) :
 }
 """.replace("__CONSIGNE_MOMENT__", CONSIGNE_MOMENT.format(champ="consignes"))
 
-# Structure imposée à la réponse du coach hebdomadaire (sortie structurée Gemini), identique au format ci-dessus
+# Structure imposée à la réponse du coach hebdomadaire (sortie structurée), identique au format ci-dessus
 _TYPES_ETAPE_GARMIN = ["echauffement", "corps", "recuperation", "repos", "retour_calme"]
 _CHAMPS_ETAPE_GARMIN = {
     "type_etape": schema_texte(enum=_TYPES_ETAPE_GARMIN),
@@ -429,7 +429,7 @@ def generer_plan_ia(
     etat_forme: dict[str, Any] | None = None,
 ) -> str:
     """
-    Interroge Gemini avec le contexte unifié partagé avec le Coach Macro.
+    Interroge l'IA choisie avec le contexte unifié partagé avec le Coach Macro.
     `etat_forme` = {"etat": rien|bien|fatigue|malade|blessure, "precisions": str, "disciplines_a_eviter": [...]}.
     """
     etat = normaliser_etat_forme(etat_forme)
@@ -468,14 +468,16 @@ def generer_plan_ia(
         f"{json.dumps(contexte_unifie, ensure_ascii=False, separators=(',', ':'))}"
     )
 
-    raw_json = appeler_gemini_json(
+    ia: dict[str, Any] = {}
+    raw_json = appeler_ia_json(
         prompt=prompt,
         etiquette="Coach Hebdomadaire",
         temperature=0.25,
         schema=SCHEMA_REPONSE_HEBDO,
         usage="hebdo",
+        suivi=ia,
     )
-    return nettoyer_et_valider_json(
+    plan_json = nettoyer_et_valider_json(
         raw_json,
         profil_entrainement=profil_entrainement,
         profil_athlete=profil_athlete,
@@ -494,3 +496,4 @@ def generer_plan_ia(
             parse_int_tolerant(semaine.get("minutes_endurance_deja_realisees"), 0),
         ),
     )
+    return json.dumps({**json.loads(plan_json), "ia": ia}, ensure_ascii=False)  # IA qui a répondu, affichée avec le plan

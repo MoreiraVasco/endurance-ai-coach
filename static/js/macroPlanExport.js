@@ -2,11 +2,11 @@ import { state } from "./state.js";
 import { parseJsonResponse } from "./api.js";
 import { afficherToast, changerOnglet, chargerDashboard } from "./main.js";
 import { fermerModalObjectif } from "./ui_profile.js";
-import { exigerCleGemini, ouvrirFenetreSelonErreur } from "./ui_connexions.js";
+import { exigerIA, ouvrirFenetreSelonErreur } from "./ui_connexions.js";
 
 export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, profileId = null } = {}) {
-  // Sans clé API Gemini, la fenêtre ⚙ Connexions s'ouvre à la place
-  if (!(await exigerCleGemini())) return;
+  // Sans IA connectée, la fenêtre ⚙ Connexions s'ouvre à la place
+  if (!(await exigerIA())) return;
 
   const selectSem =
     btn?.parentElement?.querySelector("select") ||
@@ -38,7 +38,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
   const idProfilAvant = state.profilEntrainementActif?.id ?? null;
   afficherToast(
     `Génération du macro-planning IA (${libelleHorizon}) à partir du profil et des 28 derniers jours d'entraînement : ` +
-      "le plan est construit par blocs de 8 semaines (1 à 2 min par bloc). Si Google sature, " +
+      "le plan est construit par blocs de 8 semaines (1 à 2 min par bloc, bien plus avec une IA locale). Si l'IA sature, " +
       "les semaines déjà générées sont gardées et reprises à la relance...",
     "info",
     true
@@ -63,6 +63,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
     const filename = match ? match[1] : `Macro_Planning_IA_${nbSemaines || "auto"}sem.xlsx`;
 
     const reprises = Number(response.headers.get("X-Macro-Semaines-Reprises") || 0);
+    const iaUtilisee = decodeURIComponent(response.headers.get("X-Macro-IA") || "");
     const blob = await response.blob();
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -83,8 +84,8 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
     const profilChange =
       idProfil !== null && idProfilAvant !== null && profilActif && Number(profilActif.id) !== Number(idProfilAvant);
     afficherToast(
-      `Macro-planning IA (${libelleHorizon}) généré et téléchargé !` +
-        (reprises ? ` ${reprises} semaines reprises de la génération interrompue (non redemandées à Gemini).` : "") +
+      `Macro-planning IA (${libelleHorizon}) généré${iaUtilisee ? ` avec ${iaUtilisee}` : ""} et téléchargé !` +
+        (reprises ? ` ${reprises} semaines reprises de la génération interrompue (non redemandées à l'IA).` : "") +
         (profilChange ? ` Le profil « ${profilActif.nom_profil} » est maintenant le profil actif.` : ""),
       "success"
     );

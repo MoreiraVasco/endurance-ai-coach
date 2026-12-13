@@ -1,4 +1,4 @@
-// Guide de démarrage d'une nouvelle installation : clé du coach IA (Gemini), montre, objectif et seuils.
+// Guide de démarrage d'une nouvelle installation : IA du coach, montre, objectif et seuils.
 // Il s'ouvre au premier lancement tant que l'athlète ne l'a pas terminé. Chaque étape ouvre sa fenêtre de réglage ;
 // le guide revient, étapes cochées, quand cette fenêtre se ferme. Il reste accessible depuis la fenêtre ⚙ Connexions.
 import * as api from "./api.js";
@@ -12,9 +12,9 @@ const svg = (chemins, classe = "h-4 w-4") =>
 
 const ETAPES = [
   {
-    id: "gemini",
-    titre: "Clé du coach IA",
-    texte: "Gratuite : crée-la sur Google AI Studio, puis colle-la ici.",
+    id: "ia",
+    titre: "L'IA du coach",
+    texte: "Gemini (clé gratuite), GPT, Claude, Mistral, ou une IA locale.",
     couleur: "border-violet-500/25 bg-violet-500/10 text-violet-300",
     icone: svg('<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>'),
     ouvrir: () => ouvrirModalConnexions()

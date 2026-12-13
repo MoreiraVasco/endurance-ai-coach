@@ -34,7 +34,7 @@ def chemin_donnees(valeur: str) -> str:
 
 
 
-# Facultatifs depuis que la clé Gemini et le compte Garmin se renseignent sur le site (bouton ⚙ et fenêtre ⌚) :
+# Facultatifs depuis que l'IA du coach et le compte Garmin se renseignent sur le site (bouton ⚙ et fenêtre ⌚) :
 # ces valeurs du .env ne servent plus que de secours (la clé saisie sur le site est prioritaire).
 GARMIN_EMAIL = os.getenv("GARMIN_EMAIL")
 GARMIN_PASSWORD = os.getenv("GARMIN_PASSWORD")
@@ -44,6 +44,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 JOURS_SYNCHRO = int(os.getenv("JOURS_SYNCHRO", 30))
 
 # Paramètres techniques non sensibles (conservés dans config.py et sur GitHub)
+# Modèle Gemini utilisé quand la connexion de la fenêtre ⚙ n'en choisit pas (les autres IA ont toujours le leur)
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
 # Modèle dédié à un coach (facultatif ; vide = GEMINI_MODEL), ex. un modèle plus puissant pour le macro-planning
 GEMINI_MODEL_MACRO = os.getenv("GEMINI_MODEL_MACRO", "")
@@ -63,7 +64,7 @@ GARMIN_TOKEN_DIR = chemin_donnees(os.getenv("GARMIN_TOKEN_DIR", ".garmin_tokens"
 # Connexion COROS (jetons OAuth du serveur officiel, propres à ce PC) et adresse de la passerelle COROS
 COROS_TOKEN_DIR = chemin_donnees(os.getenv("COROS_TOKEN_DIR", ".coros_tokens"))
 COROS_MCP_GATEWAY = os.getenv("COROS_MCP_GATEWAY", "https://mcp.coros.com")
-# Secrets saisis sur le site (clé API Gemini, e-mail Garmin), chiffrés avec le compte Windows
+# Secrets saisis sur le site (clés des IA du coach, e-mail Garmin), chiffrés avec le compte Windows
 CONNEXIONS_DIR = chemin_donnees(os.getenv("CONNEXIONS_DIR", ".connexions"))
 STATIC_DIR = str(BASE_DIR / "static")
 

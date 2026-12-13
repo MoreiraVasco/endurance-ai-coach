@@ -4,6 +4,8 @@ uvicorn==0.54.0
 # Envoi de fichiers (import d'un planning Excel) : sans lui, FastAPI refuse de démarrer
 python-multipart==0.0.34
 google-genai==3.6.1
+# 2.0.0 : les versions suivantes ont des noms de fichiers trop longs pour une installation Windows ordinaire
+anthropic==2.0.0
 garminconnect==0.3.20
 openpyxl==3.1.5
 python-dotenv==1.2.4

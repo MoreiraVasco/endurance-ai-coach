@@ -13,7 +13,7 @@ from core.database import MOMENTS_JOURNEE
 from core.utils import canoniser_discipline, sans_accents
 
 A_LA_SUITE = "à la suite"
-MOMENTS_PROPOSES = [*MOMENTS_JOURNEE, "a_la_suite", "libre"]  # valeurs demandées à Gemini
+MOMENTS_PROPOSES = [*MOMENTS_JOURNEE, "a_la_suite", "libre"]  # valeurs demandées à l'IA
 CONSIGNE_MOMENT = (
     "`moment` : pour chaque jour qui compte plusieurs séances, dis quand faire CHACUNE d'elles : `matin`, `midi`, `soir`, "
     "ou `a_la_suite` si elle s'enchaîne directement après la séance précédente de la liste (ex. vélo puis course à pied, "

@@ -2,6 +2,7 @@ import asyncio
 import re
 import traceback
 from datetime import date, datetime
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -74,6 +75,8 @@ def _generer_macro_plan_sync(weeks: int, profile_id: int | None) -> tuple[bytes,
     effacer_generation_en_cours()
     if macro_plan.semaines_reprises and isinstance(resume_planning, dict):
         resume_planning["semaines_reprises"] = macro_plan.semaines_reprises
+    if macro_plan.ia and isinstance(resume_planning, dict):
+        resume_planning["ia"] = macro_plan.ia
     return xlsx_bytes, filename, resume_planning
 
 
@@ -93,7 +96,7 @@ async def export_macro_planning_excel(
         traceback.print_exc()
         raise HTTPException(
             status_code=500,
-            detail=f"Échec de la génération Gemini du macro-planning : {exc}",
+            detail=f"Échec de la génération du macro-planning : {exc}",
         ) from exc
 
     entetes = {"Content-Disposition": f'attachment; filename="{filename}"'}
@@ -101,6 +104,9 @@ async def export_macro_planning_excel(
     reprises = resume.get("semaines_reprises") if isinstance(resume, dict) else None
     if reprises:
         entetes["X-Macro-Semaines-Reprises"] = str(int(reprises))
+    ia = resume.get("ia") if isinstance(resume, dict) else None
+    if ia:
+        entetes["X-Macro-IA"] = quote(", puis ".join(ia))  # un en-tête HTTP n'accepte pas les accents
     return StreamingResponse(
         iter([xlsx_bytes]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

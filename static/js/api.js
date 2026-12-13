@@ -174,39 +174,67 @@ export async function apiDeconnecterGarmin() {
   return parseJsonResponse(res, "Erreur déconnexion Garmin");
 }
 
-// Clés API Gemini saisies sur le site (fenêtre ⚙) : une seule est utilisée à la fois. Le serveur ne renvoie
-// jamais une clé, seulement sa fin.
+// IA du coach saisies sur le site (fenêtre ⚙) : une seule est utilisée à la fois. Le serveur ne renvoie jamais une
+// clé, seulement sa fin.
+const CHEMIN_IA = "/api/connexions/ia";
+const cheminIA = (idCle, suite = "") => `${CHEMIN_IA}/cles/${encodeURIComponent(idCle)}${suite}`;
+
 export async function apiGetConnexions() {
   const res = await fetch("/api/connexions");
   return parseJsonResponse(res, "Erreur lecture des connexions");
 }
 
-export async function apiAjouterCleGemini(cle, nom) {
-  const res = await posterJson("/api/connexions/gemini/cles", { cle, nom });
-  return parseJsonResponse(res, "Erreur ajout de la clé");
+// Vérifie une clé ou une adresse et liste ses modèles, sans rien enregistrer
+export async function apiListerModelesIA(saisie) {
+  const res = await posterJson(`${CHEMIN_IA}/modeles`, saisie);
+  return parseJsonResponse(res, "Erreur vérification de l'IA");
 }
 
-export async function apiActiverCleGemini(idCle) {
-  const res = await fetch(`/api/connexions/gemini/cles/${encodeURIComponent(idCle)}/activer`, { method: "POST" });
-  return parseJsonResponse(res, "Erreur changement de clé");
+export async function apiModelesIAEnregistree(idCle) {
+  const res = await fetch(cheminIA(idCle, "/modeles"));
+  return parseJsonResponse(res, "Erreur lecture des modèles");
 }
 
-export async function apiRenommerCleGemini(idCle, nom) {
-  const res = await fetch(`/api/connexions/gemini/cles/${encodeURIComponent(idCle)}`, {
+export async function apiAjouterIA(saisie) {
+  const res = await posterJson(`${CHEMIN_IA}/cles`, saisie);
+  return parseJsonResponse(res, "Erreur ajout de l'IA");
+}
+
+export async function apiActiverIA(idCle) {
+  const res = await fetch(cheminIA(idCle, "/activer"), { method: "POST" });
+  return parseJsonResponse(res, "Erreur changement d'IA");
+}
+
+// idCle null : plus d'IA de secours
+export async function apiDefinirSecoursIA(idCle) {
+  const res = idCle
+    ? await fetch(cheminIA(idCle, "/secours"), { method: "POST" })
+    : await fetch(`${CHEMIN_IA}/secours`, { method: "DELETE" });
+  return parseJsonResponse(res, "Erreur choix de l'IA de secours");
+}
+
+export async function apiEssayerIA(idCle) {
+  const res = await fetch(cheminIA(idCle, "/essayer"), { method: "POST" });
+  return parseJsonResponse(res, "Erreur essai de l'IA");
+}
+
+// modifications : { nom } ou { modele }
+export async function apiModifierIA(idCle, modifications) {
+  const res = await fetch(cheminIA(idCle), {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nom })
+    body: JSON.stringify(modifications)
   });
-  return parseJsonResponse(res, "Erreur renommage de la clé");
+  return parseJsonResponse(res, "Erreur modification de l'IA");
 }
 
-export async function apiSupprimerCleGemini(idCle) {
-  const res = await fetch(`/api/connexions/gemini/cles/${encodeURIComponent(idCle)}`, { method: "DELETE" });
-  return parseJsonResponse(res, "Erreur suppression de la clé");
+export async function apiSupprimerIA(idCle) {
+  const res = await fetch(cheminIA(idCle), { method: "DELETE" });
+  return parseJsonResponse(res, "Erreur suppression de l'IA");
 }
 
 export async function apiImporterCleEnv() {
-  const res = await fetch("/api/connexions/gemini/importer-env", { method: "POST" });
+  const res = await fetch(`${CHEMIN_IA}/importer-env`, { method: "POST" });
   return parseJsonResponse(res, "Erreur reprise de la clé du fichier .env");
 }
 

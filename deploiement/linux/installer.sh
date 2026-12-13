@@ -4,7 +4,7 @@
 # Lancé à la main sans app.new, il répare l'installation du code déjà en place (Python, dépendances, service).
 #
 #   ~/endurance-coach/app       code de l'application (remplacé à chaque mise à jour ; app.old = version précédente)
-#   ~/endurance-coach/donnees   base, jetons des montres, clés Gemini : jamais touché par une mise à jour
+#   ~/endurance-coach/donnees   base, jetons des montres, clés des IA : jamais touché par une mise à jour
 #   ~/endurance-coach/venv      Python 3.13 et dépendances de l'application
 #   ~/endurance-coach/outils    uv et Python, téléchargés une seule fois (le Python du système n'est pas modifié)
 #

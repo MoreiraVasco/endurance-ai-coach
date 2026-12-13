@@ -369,7 +369,7 @@ def auto_test(dossier: Path) -> int:
     """Vérifie le programme fabriqué, sans fenêtre ni réseau ; résultat dans DOSSIER/auto-test.json."""
     resultat: dict = {"modules": {}, "pages": {}}
     for nom in (
-        "garminconnect", "google.genai", "openpyxl", "curl_cffi", "requests", "cryptography", "multipart",
+        "garminconnect", "google.genai", "anthropic", "openpyxl", "curl_cffi", "requests", "cryptography", "multipart",
         "clr", "webview", "webview.platforms.winforms", "services.mise_a_jour",
     ):
         try:
