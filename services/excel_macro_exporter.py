@@ -499,9 +499,9 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
             ws_rep.append([
                 f"S{b['semaine_debut']:02d} à S{b['semaine_fin']:02d}",
                 b["libelle"],
-                " + ".join(TYPES_SEANCES[t]["nom"] for t in b["types"])
+                " + ".join(TYPES_SEANCES[t]["nom"] for t in [*b["types"], *([b["secondaire"]] if b.get("secondaire") else [])])
                 + "".join(f" ; {SPORTS[s].lower()} : {TYPES_SEANCES[t]['nom'].lower()}" for s, t in b["entretien"].items()),
-                b["justification"],
+                f"{b['justification']} {b.get('apport') or ''}".strip(),
             ])
             for c in range(1, 5):
                 cell = ws_rep.cell(row=ws_rep.max_row, column=c)

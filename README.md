@@ -297,7 +297,7 @@ L'application calcule elle-même, sans appel à l'IA, la nature et le volume de 
 
 ### Thèmes des blocs
 
-Chaque bloc du macro-planning (3 semaines de charge et 1 allégée en général) a **une seule priorité** : un sport et une qualité, par exemple « Course à pied — Seuil ». Les séances intenses changent donc au fil de la saison, mais chaque bloc reste cohérent.
+Chaque bloc du macro-planning (3 semaines de charge et 1 allégée en général) a **une priorité** : un sport et une qualité, par exemple « Course à pied — Seuil ». En triathlon, une séance clé d'un deuxième sport s'y ajoute, pour que le vélo et la course à pied progressent toute la saison. Les séances intenses changent donc au fil de la saison, mais chaque bloc reste cohérent.
 
 * **Forces et faiblesses** (`services/profil_performance.py`, sans IA) :
   * Elles sont lues dans les séances des 12 dernières semaines : tours, fréquence cardiaque, puissance.
@@ -307,9 +307,12 @@ Chaque bloc du macro-planning (3 semaines de charge et 1 allégée en général)
 * **Choix du thème** (`services/strategie_blocs.py`) : l'IA reçoit ces données, les phases de la saison et les courses, et choisit la priorité de chaque bloc en la justifiant. L'application vérifie chaque choix et le remplace s'il ne tient pas :
   * qualité adaptée à la phase (pas de VMA ni de PMA au pic ou à l'affûtage) ;
   * pas de priorité sur un point fort tant qu'une autre qualité est à travailler ;
-  * une ou deux séances clés, de la famille du thème.
+  * une ou deux séances clés, de la famille du thème ;
+  * équilibre des sports en triathlon : deux blocs de suite au plus sur le même sport, le vélo prioritaire au moins aussi souvent que la course à pied, la natation dans un bloc sur quatre au plus.
   * Si l'IA ne répond pas, l'application choisit les thèmes elle-même.
-* **Séances** (`services/bibliotheque_seances.py`) : une trentaine de séances types de 4 niveaux, écrites avec tes seuils et leurs étapes de montre. Une séance clé monte d'un niveau à chaque semaine de charge où elle revient. Les autres sports gardent une séance d'entretien, et un test de 20 min peut remplacer la séance clé d'une semaine allégée.
+* **Objectif principal :** il est rappelé à l'IA, qui doit dire ce que chaque bloc lui apporte. Au pic et à l'affûtage, tous les sports passent à l'allure de course. Les thèmes ne changent pas le volume prévu par sport.
+* **Deuxième séance clé :** chaque semaine de charge à partir de 7 h d'endurance, une semaine sur deux en dessous. Elle n'est pas posée à côté de l'autre séance intense si un autre jour est possible, et les plafonds des garde-fous restent les mêmes.
+* **Séances** (`services/bibliotheque_seances.py`) : une trentaine de séances types de 4 niveaux, écrites avec tes seuils et leurs étapes de montre. Une séance clé monte d'un niveau à chaque semaine de charge où elle revient. Le reste est de l'entretien (en natation, il peut comprendre des séries au seuil), et un test de 20 min peut remplacer la séance clé d'une semaine allégée.
 * **Hors thème :** les autres séances intenses ou soutenues de vélo et de course à pied deviennent de l'endurance facile, et leur contenu le dit.
 * **Coach hebdomadaire :** il reprend les séances clés de la semaine, avec tes seuils du moment. Une fatigue, une maladie ou une blessure déclarée suspend le thème. Si le coach allège la semaine, la séance clé n'est pas ajoutée de force.
 * **Affichage :** les thèmes sont dans la vue « Vue Macro Hebdo » du planning et dans l'onglet `Reperes_Objectifs` de l'Excel. Un Excel importé à la main n'a pas de thème : le coach hebdomadaire suit alors le classeur.
@@ -665,7 +668,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 | `test_moments_journee` | Matin, midi ou soir des jours fixes, jours à plusieurs séances (moments, séances à la suite) : migration, API, garde-fous, prompt, Excel, synchro vers le macro-planning |
 | `test_etat_forme` | État de forme déclaré : normalisation, consignes au coach, sports à éviter, route |
 | `test_structure_saison` | Cycles 3+1, montée, pic, affûtage, objectifs intermédiaires |
-| `test_themes_blocs` | Bibliothèque de séances, forces et faiblesses, thèmes des blocs (choix de l'IA, corrections, progression, reprise), coach hebdomadaire, Excel |
+| `test_themes_blocs` | Bibliothèque de séances, forces et faiblesses, thèmes des blocs (choix de l'IA, corrections, équilibre des sports, progression, reprise), coach hebdomadaire, Excel |
 | `test_formats_epreuve` | Formats d'épreuve neutres, reconnaissance longue / mi-distance, anciens libellés migrés, base renommée au démarrage du serveur |
 | `test_macro_saison`, `test_depart_macro`, `test_allongement`, `test_profil_montee` | Macro-planning : repère de départ, semaines complétées, plafonds, montée du profil |
 | `test_reprise_generation`, `test_reprise_macro` | Génération macro interrompue (503, quota du jour, import en échec) puis reprise |

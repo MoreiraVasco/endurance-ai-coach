@@ -147,6 +147,8 @@ export async function chargerThemesBlocs() {
             <span class="text-slate-400">${codes(b)} • ${escapeHtml(b.phase)}${b.en_cours ? " • en cours" : ""}</span>
           </div>
           <p class="text-slate-200">${escapeHtml(b.justification)}</p>
+          ${b.apport ? `<p class="text-slate-300">Pour l'objectif : ${escapeHtml(b.apport)}</p>` : ""}
+          ${b.secondaire ? `<p class="text-slate-300">Deuxième séance clé : ${escapeHtml(b.secondaire)}</p>` : ""}
           ${b.fil_conducteur ? `<p class="text-slate-400">${escapeHtml(b.fil_conducteur)}</p>` : ""}
           <ul class="space-y-1 text-slate-400">${b.semaines.map(ligneSemaine).join("")}</ul>
           ${b.entretien.length ? `<p class="text-slate-400">En entretien : ${escapeHtml(b.entretien.join(", "))}.</p>` : ""}

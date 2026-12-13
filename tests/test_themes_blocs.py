@@ -120,9 +120,9 @@ egal("retour à la mesure de la montre", niveaux(r_profil.lire_forces_faiblesses
 
 
 # ------------------------------------------------------------------------------------------------ thèmes
-def proposition(bloc, sport, qualite, cles, entretien=(), test=False, texte="Parce que tes données le disent."):
+def proposition(bloc, sport, qualite, cles, entretien=(), test=False, texte="Parce que tes données le disent.", secondaire=""):
     return {"bloc": bloc, "sport_prioritaire": sport, "qualite": qualite, "seances_cles": list(cles), "entretien": list(entretien),
-            "test_fin_bloc": test, "fil_conducteur": "Un cran de plus chaque semaine.", "justification": texte}
+            "seance_secondaire": secondaire, "apport_objectif": "Tenir le marathon.", "test_fin_bloc": test, "fil_conducteur": "Un cran de plus chaque semaine.", "justification": texte}
 
 
 def generer(scenario=None, themes=None):
@@ -158,7 +158,7 @@ def niveaux_cles(plan):
     for b in plan["blocs"]:
         for s in b["semaines"]:
             for x in s["seances"]:
-                if x["role"] == "cle" and not x["rappel"]:
+                if x["role"] in ("cle", "secondaire") and not x["rappel"]:
                     suivi[(b["bloc"], x["type"])].append(x["niveau"])
     return suivi
 
@@ -178,7 +178,8 @@ statut, _ = generer(themes=[g.erreur(400, "INVALID_ARGUMENT", "non")])
 egal("demande de thèmes refusée par l'IA : plan généré quand même", (statut, strategie()["source"]), (200, "application"))
 
 banc.titre("T4 - Thèmes de l'IA : gardés s'ils sont cohérents, corrigés sinon")
-COHERENT = proposition(1, "course", "seuil", ["course_seuil_1000", "course_seuil_long"], ["velo_force"], texte="Ton seuil est loin de tes 400 m.")
+COHERENT = proposition(1, "course", "seuil", ["course_seuil_1000", "course_seuil_long"], ["velo_force"], texte="Ton seuil est loin de tes 400 m.",
+                       secondaire="velo_pma_courte")
 reponse = {"vision": "Le seuil d'abord.", "blocs": [
     COHERENT,
     proposition(2, "course", "vma", ["course_vma_courte"]),                         # déjà un point fort
@@ -207,9 +208,55 @@ charge = [{"semaine": i + 1, "lundi": (LUNDI + timedelta(weeks=i)).isoformat(), 
            "phase": "Développement (Build)"} for i in range(12)]
 blocs = decouper_blocs(charge)
 repete = construire_strategie(blocs, {**PROFIL, "objectifs_intermediaires": [], "date_competition": ""}, evaluation, {"blocs": [
-    proposition(k, "course", "endurance", ["course_longue_progressive"]) for k in (1, 2)]})
-suites = [v for (b, t), v in niveaux_cles(repete).items() if t == "course_longue_progressive"]
+    proposition(k, "velo", "endurance", ["velo_longue_tempo"]) for k in (1, 2)]})
+suites = [v for (b, t), v in niveaux_cles(repete).items() if t == "velo_longue_tempo"]
 verifier(len(suites) >= 2 and all(len(set(v)) == len(v) for v in suites), "thème repris au bloc suivant : toujours pas deux semaines identiques", suites)
+
+banc.titre("T5b - Équilibre des sports et objectif principal")
+
+
+def choisir(*propositions, profil=PROFIL, nb=24, minutes=600):
+    semaines = [{"semaine": i + 1, "lundi": (LUNDI + timedelta(weeks=i)).isoformat(), "type": "allegee" if i % 4 == 3 else "charge",
+                 "phase": "Développement (Build)", "endurance_min": minutes} for i in range(nb)]
+    profil = {**profil, "objectifs_intermediaires": [], "date_competition": ""}
+    return construire_strategie(decouper_blocs(semaines), profil, evaluation, {"blocs": list(propositions)} if propositions else None)["blocs"]
+
+
+def equilibre(blocs):
+    sports = [b["sport"] for b in blocs]
+    trois = any(len(set(sports[i:i + 3])) == 1 for i in range(len(sports) - 2))
+    return sports.count("velo") >= sports.count("course") and not trois
+
+
+TYPES_COURSE = {"seuil": ["course_seuil_1000"], "endurance": ["course_tempo"], "force": ["course_cotes_longues"]}
+tout_course = [proposition(k, "course", q, TYPES_COURSE[q]) for k, q in enumerate(["seuil", "endurance", "force"] * 2, 1)]
+blocs = choisir(*tout_course)
+verifier(equilibre(blocs), "une IA qui met la course partout est rééquilibrée", [b["libelle"] for b in blocs])
+verifier(any("vélo" in c or "blocs de suite" in c for b in blocs for c in b["corrections"]), "et la raison est dite")
+verifier(equilibre(choisir()), "équilibre aussi quand l'application choisit")
+desequilibres = [nb for nb in range(8, 53, 4) if not equilibre(choisir(nb=nb)) or not equilibre(choisir(*[
+    proposition(k, "course", q, TYPES_COURSE[q]) for k, q in enumerate(["seuil", "endurance", "force"] * 5, 1)], nb=nb))]
+egal("équilibre tenu pour toutes les longueurs de plan, de 8 à 52 semaines", desequilibres, [])
+tout_natation = choisir(*[proposition(k, "natation", "endurance", ["natation_endurance"]) for k in range(1, 7)])
+egal("natation prioritaire dans un bloc sur quatre au plus", sum(b["sport"] == "natation" for b in tout_natation), 1)
+course_seule = choisir(*tout_course, profil={**PROFIL, "format_epreuve": "Marathon"})
+egal("préparation d'un marathon : la course reste la priorité partout", {b["sport"] for b in course_seule}, {"course"})
+verifier(not any(b["secondaire"] for b in course_seule), "et pas de deuxième sport imposé")
+
+for b in blocs:
+    if not b["secondaire"] or TYPES_SEANCES[b["secondaire"]]["sport"] == b["sport"]:
+        verifier(False, "chaque bloc a une séance clé d'un deuxième sport", b["libelle"])
+secondaires = lambda bs: [sum(x["role"] == "secondaire" for x in s["seances"]) for s in bs[0]["semaines"]]  # noqa: E731
+egal("deuxième séance clé : chaque semaine de charge, pas en semaine allégée", secondaires(choisir()), [1, 1, 1, 0])
+egal("petit volume : une semaine sur deux", secondaires(choisir(minutes=240)), [1, 0, 1, 0])
+garde, refuse = choisir(proposition(1, "course", "seuil", ["course_seuil_1000"], secondaire="velo_pma_longue"),
+                        proposition(2, "velo", "seuil", ["velo_seuil"], secondaire="velo_pma_longue"), nb=8)
+egal("deuxième séance clé de l'IA gardée", (garde["secondaire"], garde["apport"]), ("velo_pma_longue", "Tenir le marathon."))
+verifier(TYPES_SEANCES[refuse["secondaire"]]["sport"] != "velo" and refuse["corrections"], "refusée si c'est le même sport", refuse["corrections"])
+generer()
+prompt = g.texte_prompt(g.REQUETES_THEMES[0])
+verifier("OBJECTIF PRINCIPAL" in prompt and "Triathlon d'essai" in prompt and "la moitié de l'épreuve" in prompt, "objectif principal rappelé à l'IA")
+verifier("PAS que tout va bien" in prompt and "ÉQUILIBRE DES SPORTS" in prompt, "« non mesuré » expliqué, équilibre demandé")
 
 banc.titre("T6 - Le macro-planning suit les thèmes")
 
@@ -245,6 +292,10 @@ hors = {s: [l["contenu"][:60] for l in ls if not l["contenu"].startswith(("[Séa
 egal("aucune séance intense en dehors du thème", {s: v for s, v in hors.items() if v}, {})
 contenus = [next((l["contenu"] for l in par_semaine[f"S{s:02d}"] if l["contenu"].startswith("[Séance clé")), "") for s in (1, 2)]
 verifier(all(contenus) and contenus[0] != contenus[1], "séance clé différente en S01 et S02", contenus)
+for code in ("S01", "S02"):
+    cles = [(l["discipline"], l["date_seance"]) for l in par_semaine[code] if l["contenu"].startswith("[Séance clé")]
+    jours = sorted(date.fromisoformat(j) for _, j in cles)
+    verifier(len({d for d, _ in cles}) == 2 and (jours[1] - jours[0]).days >= 2, f"{code} : une séance clé en course et une à vélo, pas deux jours de suite", cles)
 verifier(any("Hors thème" in l["contenu"] for l in lignes), "séance hors thème devenue facile, et dite")
 veille = {l["date_seance"] for l in lignes if "Objectif" in l["discipline"]}
 verifier(not any(l["contenu"].startswith("[Séance clé") and (date.fromisoformat(l["date_seance"]) + timedelta(days=1)).isoformat() in veille
@@ -293,7 +344,8 @@ def hebdo(seances, theme=THEME, **options):
 typee = [seance("Mardi", "Course à pied", 65, "Z4", "ce que l'IA veut", cle_s1), *MONOTONE[2:]]
 rendu = hebdo(typee)
 cles = [s for s in rendu["programme_semaine_suivante"] if s["consignes"].startswith("[Séance clé")]
-verifier(len(cles) == 1 and cles[0]["jour"] == "Mardi" and cles[0]["etapes_garmin"], "séance clé écrite par la bibliothèque, au jour choisi par l'IA", cles)
+egal("séances clés écrites par la bibliothèque, au jour choisi par l'IA : course, et vélo en deuxième",
+     [(s["jour"], s["discipline"], bool(s["etapes_garmin"])) for s in cles], [("Mardi", "Course à pied", True), ("Jeudi", "Vélo", True)])
 verifier(not any(k.startswith("_") for s in rendu["programme_semaine_suivante"] for k in s), "aucun champ interne ne reste")
 faciles = [MONOTONE[0], MONOTONE[4], MONOTONE[5], MONOTONE[6]]
 rendu = hebdo(faciles)
