@@ -894,7 +894,7 @@ def generate_macro_plan_with_gemini(
             else ""
         )
         prompt = (
-            "Tu es un entraîneur expert en triathlon longue distance. "
+            "Tu es un entraîneur expert en sports d'endurance. "
             "Réponds UNIQUEMENT en JSON valide (sans texte autour ni balises markdown) en respectant exactement cette structure :\n"
             f"{schema_exemple}\n\n"
             f"{cadre_unifie}\n\n"
