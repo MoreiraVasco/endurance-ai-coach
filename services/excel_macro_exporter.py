@@ -488,6 +488,27 @@ def build_macro_plan_xlsx(plan: MacroPlanPayload, context: dict[str, Any]) -> By
             cell.border = thin_border
             cell.alignment = Alignment(vertical="center", wrap_text=True)
 
+    if plan.strategie_blocs:
+        from services.bibliotheque_seances import SPORTS, TYPES_SEANCES  # noqa: PLC0415
+
+        ws_rep.append([])
+        ws_rep.append(["Thèmes des blocs", "Priorité", "Séances clés et entretien", "Pourquoi"])
+        for c in range(1, 5):
+            ws_rep.cell(row=ws_rep.max_row, column=c).font = bold_font
+        for b in plan.strategie_blocs["blocs"]:
+            ws_rep.append([
+                f"S{b['semaine_debut']:02d} à S{b['semaine_fin']:02d}",
+                b["libelle"],
+                " + ".join(TYPES_SEANCES[t]["nom"] for t in b["types"])
+                + "".join(f" ; {SPORTS[s].lower()} : {TYPES_SEANCES[t]['nom'].lower()}" for s, t in b["entretien"].items()),
+                b["justification"],
+            ])
+            for c in range(1, 5):
+                cell = ws_rep.cell(row=ws_rep.max_row, column=c)
+                cell.font = regular_font
+                cell.border = thin_border
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+
     if (plan.macro_strategy or "").strip():
         ws_rep.append([])
         ws_rep.append(["Stratégie du macro-cycle (IA)"])

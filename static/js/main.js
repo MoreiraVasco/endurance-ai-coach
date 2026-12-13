@@ -32,6 +32,7 @@ import {
   enregistrerProfilAthlete,
   recalculerZ2AutoSite
 } from "./ui_profile.js";
+import { chargerThemesBlocs, enregistrerForcesFaiblesses, proposerSeuilEstime } from "./ui_coaching.js";
 import {
   styleBadgeDiscipline,
   changerSousOngletExcel,
@@ -556,6 +557,7 @@ export async function chargerDashboard() {
       macroSub.innerText = "Importer ou générer trame";
     }
     renderPageProgrammeExcel(state.planningExcelActuel);
+    chargerThemesBlocs();
 
     renderPlanIA(data.rapport);
 
@@ -650,6 +652,7 @@ Object.assign(window, {
   correspondDisciplineExcel,
   definirSerieMuscu,
   dupliquerSeanceMuscu,
+  enregistrerForcesFaiblesses,
   enregistrerMusculation,
   enregistrerNoteSeanceExcel,
   enregistrerProfilAthlete,
@@ -690,6 +693,7 @@ Object.assign(window, {
   ouvrirModalProfil,
   ouvrirSemaineDansQuotidien,
   peuplerSelecteurProfilsObjectif,
+  proposerSeuilEstime,
   recalculerZ2AutoSite,
   reinitialiserFiltresExcel,
   remplirFormulaireObjectif,

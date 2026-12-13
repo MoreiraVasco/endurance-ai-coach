@@ -8,11 +8,12 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from core.database import get_connection
-from core.repo_profils import activer_profil_entrainement
+from core.repo_profils import activer_profil_entrainement, get_profil_athlete
 from core.utils import lundi_semaine_cible
 from services.excel_macro_exporter import build_macro_plan_xlsx
 from services.excel_service import importer_fichier_excel
 from services.gemini_macro_planner import effacer_generation_en_cours, generate_macro_plan_with_gemini
+from services.strategie_blocs import enregistrer_strategie, lire_strategie, strategie_affichee
 from services.telemetry_aggregator import build_28d_context
 
 router = APIRouter(prefix="/api/macro-plan", tags=["Macro Planning IA"])
@@ -71,6 +72,7 @@ def _generer_macro_plan_sync(weeks: int, profile_id: int | None) -> tuple[bytes,
             activer_profil_entrainement(conn, int(profil_actif["id"]))
 
     resume_planning = importer_fichier_excel(xlsx_bytes, filename)
+    enregistrer_strategie(macro_plan.strategie_blocs)
     # Plan complet importé : la génération n'a plus rien à reprendre
     effacer_generation_en_cours()
     if macro_plan.semaines_reprises and isinstance(resume_planning, dict):
@@ -78,6 +80,13 @@ def _generer_macro_plan_sync(weeks: int, profile_id: int | None) -> tuple[bytes,
     if macro_plan.ia and isinstance(resume_planning, dict):
         resume_planning["ia"] = macro_plan.ia
     return xlsx_bytes, filename, resume_planning
+
+
+@router.get("/blocs")
+def lire_blocs():
+    """Thème de chaque bloc du macro-planning actif et séances clés de ses semaines."""
+    with get_connection() as conn:
+        return strategie_affichee(lire_strategie(conn), get_profil_athlete(conn), date.today())
 
 
 @router.post("/export-xlsx")

@@ -197,6 +197,9 @@ def normaliser_et_valider_seances_semaine(
             "justification_ecart_excel": str(raw.get("justification_ecart_excel") or "").strip(),
             "etapes_garmin": raw.get("etapes_garmin") if isinstance(raw.get("etapes_garmin"), list) else [],
             "_moment_propose": (raw.get("moment"), jour, precedente),
+            # Séance de la bibliothèque (services/strategie_blocs.py) : sait se réécrire pour une autre durée
+            "_rendre": raw.get("_rendre"),
+            "_duree_mini": raw.get("_duree_mini") or 0,
         })
 
     # 2. Quotas fixes des 4 disciplines (0 = aucune séance) : on garde d'abord les séances posées
@@ -351,8 +354,11 @@ def normaliser_et_valider_seances_semaine(
                 if dist_km > 0:
                     dist_km = round(dist_km * ratio, 1)
                 volume_brut = ""
+                if s["_rendre"] and duree >= s["_duree_mini"]:
+                    consignes, etapes = s["_rendre"](duree)
+                else:
+                    etapes = _mettre_a_l_echelle_etapes(etapes, ratio)
                 consignes = f"[Plafond profil] {note} {consignes}".strip()
-                etapes = _mettre_a_l_echelle_etapes(etapes, ratio)
                 notes.append(f"{s['jour']} — {note}")
             if dist_km <= 0:
                 dist_km = round((duree / 60.0) * 27.5, 1)
@@ -373,8 +379,11 @@ def normaliser_et_valider_seances_semaine(
                 note = f"Sortie course ramenée de {dist_km:g} km à {nouvelle_dist:g} km (plafond du profil)."
                 dist_km = nouvelle_dist
                 duree = max(1, int(round(duree * ratio)))
+                if s["_rendre"] and duree >= s["_duree_mini"]:
+                    consignes, etapes = s["_rendre"](duree)
+                else:
+                    etapes = _mettre_a_l_echelle_etapes(etapes, ratio)
                 consignes = f"[Plafond profil] {note} {consignes}".strip()
-                etapes = _mettre_a_l_echelle_etapes(etapes, ratio)
                 notes.append(f"{s['jour']} — {note}")
             dist_cible = f"{dist_km:g} km"
             volume_txt = f"{dist_km:g} km ({_formater_duree_humaine(duree)})"
@@ -415,6 +424,8 @@ def normaliser_et_valider_seances_semaine(
             "justification_ecart_excel": s["justification_ecart_excel"],
             "etapes_garmin": etapes,
             "_moment_propose": s["_moment_propose"],
+            "_rendre": s["_rendre"],
+            "_duree_mini": s["_duree_mini"],
         })
 
     # 5b. Objectifs intermédiaires : veille et lendemain encadrés selon le niveau, course posée le jour J
@@ -575,6 +586,8 @@ def normaliser_et_valider_seances_semaine(
     moments = moments_jours_fixes(profil_entrainement)
     par_jour: dict[str, list[dict[str, Any]]] = {j: [] for j in JOURS_SEMAINE_ORDRE}
     for s in resultat_final:
+        s.pop("_rendre", None)
+        s.pop("_duree_mini", None)
         par_jour[s["jour"]].append(s)
     par_jour = {j: poser_moments_journee(seances_jour, j, moments) for j, seances_jour in par_jour.items()}
 

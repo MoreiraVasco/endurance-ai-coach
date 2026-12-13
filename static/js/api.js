@@ -269,3 +269,23 @@ export async function apiLireMiseAJour() {
   const res = await fetch("/api/mise-a-jour");
   return parseJsonResponse(res, "Erreur vérification de mise à jour");
 }
+
+// Forces et faiblesses de l'athlète, thèmes des blocs du macro-planning
+export async function apiForcesFaiblesses() {
+  const res = await fetch("/api/forces-faiblesses");
+  return parseJsonResponse(res, "Erreur chargement des forces et faiblesses");
+}
+
+export async function apiEnregistrerForcesFaiblesses(avis) {
+  const res = await fetch("/api/forces-faiblesses", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ avis })
+  });
+  return parseJsonResponse(res, "Erreur enregistrement des forces et faiblesses");
+}
+
+export async function apiThemesBlocs() {
+  const res = await fetch("/api/macro-plan/blocs");
+  return parseJsonResponse(res, "Erreur chargement des thèmes des blocs");
+}

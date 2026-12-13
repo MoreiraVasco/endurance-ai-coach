@@ -209,13 +209,14 @@ En cours de semaine, les jours déjà passés ne sont plus planifiés, et les s�
   * Les sorties longues vélo et course sont au moins égales aux dernières faites.
   * L'onglet `Reperes_Objectifs` de l'Excel montre ce repère et ce que S01 en a fait.
 * **Suite de la saison :** montée, semaines allégées, pic et affûtage sont calculés par l'application. Voir [Structure de saison](#structure-de-saison-macro-planning).
+* **Séances clés :** une courte demande préalable à l'IA fixe le thème de chaque bloc d'après tes forces et faiblesses. Voir [Thèmes des blocs](#thèmes-des-blocs).
 * **Génération par blocs de 8 semaines :**
   * Un bloc incomplet est redemandé, et un plan qui reste incomplet n'est jamais importé.
   * Chaque bloc obtenu est gardé en base.
 * **Reprise après une interruption** (Google saturé, quota journalier…) : relance la génération d'ici le vendredi de la même semaine, avec le même profil (réglages inchangés) et le même nombre de semaines.
   * Elle reprend au premier bloc manquant.
   * Les semaines déjà générées ne sont pas redemandées à l'IA, même après une synchro de la montre ou une réactivation du profil.
-  * Le repère de départ de S01 reste celui de la première tentative.
+  * Le repère de départ de S01 et les thèmes des blocs restent ceux de la première tentative.
 
 ### Garde-fous communs aux deux coachs
 
@@ -294,6 +295,25 @@ L'application calcule elle-même, sans appel à l'IA, la nature et le volume de 
   * L'onglet `Macro_Hebdo` ajoute en dernière colonne le « Volume visé app (min) » de chaque semaine. Cette colonne est ignorée au réimport.
 * **Coach hebdomadaire :** il suit la semaine importée du macro-planning, avec son volume figé à l'import.
 
+### Thèmes des blocs
+
+Chaque bloc du macro-planning (3 semaines de charge et 1 allégée en général) a **une seule priorité** : un sport et une qualité, par exemple « Course à pied — Seuil ». Les séances intenses changent donc au fil de la saison, mais chaque bloc reste cohérent.
+
+* **Forces et faiblesses** (`services/profil_performance.py`, sans IA) :
+  * Elles sont lues dans les séances des 12 dernières semaines : tours, fréquence cardiaque, puissance.
+  * L'athlète est comparé à lui-même, par exemple ses 400 m à son allure seuil. Ce que la montre ne permet pas de juger est « non mesuré », jamais deviné.
+  * Dans la fenêtre des seuils, tu peux corriger chaque qualité : ton avis passe avant la montre.
+  * Un seuil estimé différent du seuil enregistré, ou un chrono visé trop ambitieux, est signalé. Tes réglages ne sont jamais changés à ta place.
+* **Choix du thème** (`services/strategie_blocs.py`) : l'IA reçoit ces données, les phases de la saison et les courses, et choisit la priorité de chaque bloc en la justifiant. L'application vérifie chaque choix et le remplace s'il ne tient pas :
+  * qualité adaptée à la phase (pas de VMA ni de PMA au pic ou à l'affûtage) ;
+  * pas de priorité sur un point fort tant qu'une autre qualité est à travailler ;
+  * une ou deux séances clés, de la famille du thème.
+  * Si l'IA ne répond pas, l'application choisit les thèmes elle-même.
+* **Séances** (`services/bibliotheque_seances.py`) : une trentaine de séances types de 4 niveaux, écrites avec tes seuils et leurs étapes de montre. Une séance clé monte d'un niveau à chaque semaine de charge où elle revient. Les autres sports gardent une séance d'entretien, et un test de 20 min peut remplacer la séance clé d'une semaine allégée.
+* **Hors thème :** les autres séances intenses ou soutenues de vélo et de course à pied deviennent de l'endurance facile, et leur contenu le dit.
+* **Coach hebdomadaire :** il reprend les séances clés de la semaine, avec tes seuils du moment. Une fatigue, une maladie ou une blessure déclarée suspend le thème. Si le coach allège la semaine, la séance clé n'est pas ajoutée de force.
+* **Affichage :** les thèmes sont dans la vue « Vue Macro Hebdo » du planning et dans l'onglet `Reperes_Objectifs` de l'Excel. Un Excel importé à la main n'a pas de thème : le coach hebdomadaire suit alors le classeur.
+
 ### Objectifs intermédiaires
 
 Un profil peut contenir, en plus de sa compétition principale, des **courses intermédiaires**, par exemple un 10 km pendant la prépa d'un triathlon longue distance. Elles se règlent dans **Profil & Objectifs** (bloc 1). Pour chacune, tu indiques :
@@ -363,6 +383,9 @@ endurance-ai-coach/
 │   ├── seances_outils.py       # Durées lisibles, mise à l'échelle des étapes de montre
 │   ├── prompts.py              # Coach Hebdomadaire : prompt et validation du JSON
 │   ├── gemini_macro_planner.py # Coach Macro : génération par blocs de 8 semaines, reprise
+│   ├── bibliotheque_seances.py # Séances types par sport et qualité, 4 niveaux chacune
+│   ├── profil_performance.py   # Forces et faiblesses lues dans les séances de la montre, avis de l'athlète
+│   ├── strategie_blocs.py      # Thème de chaque bloc : choix de l'IA, vérification, séances clés
 │   ├── structure_saison.py     # Structure de saison (cycles 3+1, montée, pic, affûtage), sans IA
 │   ├── telemetry_aggregator.py # Contexte des 28 derniers jours pour le Coach Macro
 │   ├── excel_macro_exporter.py # Export .xlsx du macro-planning IA
@@ -406,8 +429,8 @@ La documentation interactive de toutes les routes est sur `http://127.0.0.1:7255
 | Domaine | Routes principales |
 |---|---|
 | Tableau de bord et coach hebdo | `GET /api/dashboard`, `POST /api/generer-training` |
-| Coach macro | `POST /api/macro-plan/export-xlsx?weeks=N` (0 = jusqu'à la course) : renvoie le `.xlsx` et l'importe |
-| Profils et seuils | `GET/POST /api/profils`, `PUT/DELETE /api/profils/{id}`, `POST /api/profils/{id}/activer`, `GET/PUT /api/profil`, `POST /api/profil/recalculer-z2-auto` |
+| Coach macro | `POST /api/macro-plan/export-xlsx?weeks=N` (0 = jusqu'à la course) : renvoie le `.xlsx` et l'importe. `GET /api/macro-plan/blocs` : thèmes des blocs |
+| Profils et seuils | `GET/POST /api/profils`, `PUT/DELETE /api/profils/{id}`, `POST /api/profils/{id}/activer`, `GET/PUT /api/profil`, `POST /api/profil/recalculer-z2-auto`, `GET/PUT /api/forces-faiblesses` |
 | Séances et montre | `POST /api/sync-montre`, `POST /api/enrichir-activites`, `POST /api/envoyer-seance-montre`, `GET/DELETE /api/activite/{id}`, `POST /api/activite/{id}/restaurer`, `POST/PUT /api/musculation` |
 | Planning Excel | `POST /api/importer-planning-excel`, `GET /api/planning-excel`, `PATCH /api/planning-excel/seance/{id}`, `GET /api/export-planning-excel`, `POST /api/generer-planning-excel-profil` |
 | Compte de la montre | `/api/montre` (choix de la marque, connexion Garmin ou COROS, diagnostic) |
@@ -642,6 +665,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 | `test_moments_journee` | Matin, midi ou soir des jours fixes, jours à plusieurs séances (moments, séances à la suite) : migration, API, garde-fous, prompt, Excel, synchro vers le macro-planning |
 | `test_etat_forme` | État de forme déclaré : normalisation, consignes au coach, sports à éviter, route |
 | `test_structure_saison` | Cycles 3+1, montée, pic, affûtage, objectifs intermédiaires |
+| `test_themes_blocs` | Bibliothèque de séances, forces et faiblesses, thèmes des blocs (choix de l'IA, corrections, progression, reprise), coach hebdomadaire, Excel |
 | `test_formats_epreuve` | Formats d'épreuve neutres, reconnaissance longue / mi-distance, anciens libellés migrés, base renommée au démarrage du serveur |
 | `test_macro_saison`, `test_depart_macro`, `test_allongement`, `test_profil_montee` | Macro-planning : repère de départ, semaines complétées, plafonds, montée du profil |
 | `test_reprise_generation`, `test_reprise_macro` | Génération macro interrompue (503, quota du jour, import en échec) puis reprise |

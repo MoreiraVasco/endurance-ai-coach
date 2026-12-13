@@ -14,15 +14,23 @@ import json
 
 REQUETES: list[dict] = []
 SCENARIO: list = []
+# Demandes des thèmes des blocs (services/strategie_blocs.py), à part : sans réponse prévue dans THEMES, la réponse est vide
+# et l'application choisit les thèmes elle-même. Les suites qui comptent les demandes de semaines n'en tiennent pas compte.
+REQUETES_THEMES: list[dict] = []
+THEMES: list = []
 PAUSES: list[float] = []
 
 
 def _faux_request(self, http_method, path, request_dict, http_options=None):
-    REQUETES.append({
+    requete = {
         "path": path,
         "corps": json.loads(json.dumps(request_dict, default=str)),
         "vertex": bool(self.vertexai),
-    })
+    }
+    if "blocs" in ((schema_envoye(requete) or {}).get("properties") or {}):
+        REQUETES_THEMES.append(requete)
+        return (THEMES.pop(0) if THEMES else ok({"vision": "", "blocs": [{"bloc": 1}]}))(request_dict)
+    REQUETES.append(requete)
     if not SCENARIO:
         raise AssertionError("appel Gemini non prévu par le scénario")
     return SCENARIO.pop(0)(request_dict)
@@ -44,6 +52,8 @@ def installer() -> None:
 
 def reinitialiser(scenario: list | None = None) -> None:
     REQUETES.clear()
+    REQUETES_THEMES.clear()
+    THEMES.clear()
     PAUSES.clear()
     SCENARIO[:] = scenario or []
 

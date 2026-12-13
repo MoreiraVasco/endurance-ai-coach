@@ -157,6 +157,8 @@ def importer_fichier_excel(contenu_bytes: bytes, nom_fichier: str) -> dict:
         conn.execute("DELETE FROM planning_macro_feuilles")
         conn.execute("DELETE FROM planning_macro_seances")
         conn.execute("DELETE FROM planning_macro_hebdo")
+        # Thèmes des blocs du plan remplacé ; le Coach Macro enregistre ceux du nouveau plan après l'import
+        conn.execute("DELETE FROM strategie_blocs")
 
         feuilles_data = []
         seances_extraites = []

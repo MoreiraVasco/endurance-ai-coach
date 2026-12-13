@@ -138,7 +138,7 @@ def get_contexte_macro_planning(conn: sqlite3.Connection, reference_date: str | 
     """
     Croise l'enveloppe macroscopique Excel avec le réalisé Garmin et l'ACWR.
     Transmet le squelette chiffré (jour, discipline, durée, distance, intensité) pour comparaison
-    tout en masquant le détail des exercices afin d'éviter le recopiage brut.
+    tout en masquant le détail des exercices afin d'éviter le recopiage brut, sauf celui des séances clés du bloc.
     """
     if not reference_date:
         reference_date = datetime.now().strftime("%Y-%m-%d")
@@ -293,6 +293,8 @@ def get_contexte_macro_planning(conn: sqlite3.Connection, reference_date: str | 
                     "intensite_prevue": r["intensite"],
                     "statut": r["statut_excel"] or "À faire",
                     "moment": r["moment"] or "",
+                    # Séance clé du thème du bloc : son contenu fait partie du plan, il doit rester le même
+                    **({"contenu_prevu": r["contenu"]} if any(m in (r["contenu"] or "") for m in ("[Séance clé", "[Test")) else {}),
                 })
 
         directives = []
@@ -314,7 +316,7 @@ def get_contexte_macro_planning(conn: sqlite3.Connection, reference_date: str | 
                 directives.append(
                     f"Cibler l'enveloppe de {semaine_cible['semaine_code']} ({semaine_cible['phase']}) : "
                     f"Natation ~{semaine_cible['min_natation']} min, Vélo ~{semaine_cible['min_velo']} min, "
-                    f"CAP ~{semaine_cible['min_cap']} min{muscu_txt}. Construire des séances originales et justifier chaque maintien ou écart par rapport à seances_reference_excel."
+                    f"CAP ~{semaine_cible['min_cap']} min{muscu_txt}. Suivre le thème du bloc quand il est donné, détailler chaque séance et justifier chaque maintien ou écart par rapport à seances_reference_excel."
                 )
 
         return {

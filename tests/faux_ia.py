@@ -18,6 +18,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 GENERATIONS: list[dict] = []
 LECTURES: list[str] = []
 SCENARIO: list = []
+# Demandes des thèmes des blocs, à part comme dans faux_gemini : réponse vide sauf réponse prévue dans THEMES
+GENERATIONS_THEMES: list[dict] = []
+THEMES: list = []
 CONTEXTE_OLLAMA = {"petit:1b": 8192}
 
 MODELES = {
@@ -112,13 +115,17 @@ class _Reponses(BaseHTTPRequestHandler):
         if self.path == "/api/show":
             taille = CONTEXTE_OLLAMA.get(corps.get("model"), 40960)
             return self._envoyer(200, {"model_info": {"general.architecture": "x", "x.context_length": taille}})
-        GENERATIONS.append({"chemin": self.path, "cle": self._cle(), "corps": corps,
-                            "beta": self.headers.get("anthropic-beta")})
+        themes = "sport_prioritaire" in json.dumps(corps)
+        (GENERATIONS_THEMES if themes else GENERATIONS).append({
+            "chemin": self.path, "cle": self._cle(), "corps": corps, "beta": self.headers.get("anthropic-beta")})
         if self._refusee():
             return None
-        if not SCENARIO:
+        if themes:
+            r = THEMES.pop(0) if THEMES else ok({"vision": "", "blocs": [{"bloc": 1}]})
+        elif not SCENARIO:
             return self._envoyer(500, {"error": {"message": "génération non prévue par le scénario"}})
-        r = SCENARIO.pop(0)
+        else:
+            r = SCENARIO.pop(0)
         if callable(r):
             r = r(corps)
         if "code" in r:
@@ -167,5 +174,7 @@ def demarrer() -> str:
 
 def reinitialiser(scenario: list | None = None) -> None:
     GENERATIONS.clear()
+    GENERATIONS_THEMES.clear()
+    THEMES.clear()
     LECTURES.clear()
     SCENARIO[:] = scenario or []

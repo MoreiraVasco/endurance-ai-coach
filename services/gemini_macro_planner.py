@@ -27,7 +27,18 @@ from services.gemini_client import (
     schema_texte,
 )
 from services.ia_client import appeler_ia_json
+from services.regles_profil import normaliser_jour_fr
 from services.moments_journee import CONSIGNE_MOMENT, MOMENTS_PROPOSES
+from services.profil_performance import evaluer_athlete
+from services.strategie_blocs import (
+    appliquer_theme,
+    choisir_strategie,
+    jours_de_course,
+    semaine_strategie,
+    semaines_sans_structure,
+    texte_themes,
+    types_de_periode,
+)
 from services.structure_saison import (
     HAUSSE_MAX_SEMAINE_CHARGE_PCT,
     calculer_structure_saison,
@@ -81,6 +92,8 @@ class MacroPlanPayload(BaseModel):
     reference_depart: dict[str, Any] | None = None
     # Structure de saison calculée par l'app (services/structure_saison.py) : montée, phases et volume visé par semaine
     structure_saison: dict[str, Any] | None = None
+    # Thème de chaque bloc et séances clés de chaque semaine (services/strategie_blocs.py)
+    strategie_blocs: dict[str, Any] | None = None
 
 
 class CompactSession(BaseModel):
@@ -94,6 +107,7 @@ class CompactSession(BaseModel):
     contenu: str = ""
     nutrition: str = ""
     moment: str = ""
+    type_seance: str = ""  # séance de la bibliothèque demandée par le thème du bloc
 
 
 class CompactWeekPlan(BaseModel):
@@ -112,8 +126,11 @@ class CompactMacroPlanPayload(BaseModel):
     weeks: list[CompactWeekPlan] = Field(default_factory=list)
 
 
-def schema_reponse_macro(nb_semaines: int) -> types.Schema:
-    """Structure imposée à un bloc du macro-plan (sortie structurée) : exactement `nb_semaines` semaines."""
+def schema_reponse_macro(nb_semaines: int, types_seances: list[str] | None = None) -> types.Schema:
+    """
+    Structure imposée à un bloc du macro-plan (sortie structurée) : exactement `nb_semaines` semaines. `types_seances` :
+    séances de la bibliothèque attendues dans ces semaines, que l'IA désigne dans `type_seance`.
+    """
     seance = schema_objet({
         "jour": schema_texte(enum=list(JOURS_SEMAINE_ORDRE)),
         "moment": schema_texte(enum=MOMENTS_PROPOSES),
@@ -125,6 +142,7 @@ def schema_reponse_macro(nb_semaines: int) -> types.Schema:
         "cible_cardio_allure": schema_texte(),
         "contenu": schema_texte(),
         "nutrition": schema_texte(),
+        **({"type_seance": schema_texte(enum=[*types_seances, "libre"])} if types_seances else {}),
     })
     semaine = schema_objet({
         "phase": schema_texte(),
@@ -149,9 +167,18 @@ def _hydrater_semaine(
     profil_entrainement: dict[str, Any],
     profil_athlete: dict[str, Any],
     structure: dict[str, Any] | None = None,
+    strategie: dict[str, Any] | None = None,
 ) -> WeekPlan:
     lundi_sem = lundi_base + timedelta(days=7 * idx_global)
     seances_brutes = [s.model_dump() for s in cw.seances]
+    theme = semaine_strategie(strategie, lundi_sem.isoformat())
+    if theme:
+        # Séance clé écrite par la bibliothèque, séances intenses hors thème ramenées en entretien
+        for s in seances_brutes:
+            s["jour"] = normaliser_jour_fr(s["jour"])
+        appliquer_theme(
+            seances_brutes, *theme, profil_entrainement, profil_athlete, jours_de_course(profil_entrainement, lundi_sem)
+        )
     semaines_app = (structure or {}).get("semaines") or []
     semaine_app = semaines_app[idx_global] if idx_global < len(semaines_app) else None
     if semaine_app:
@@ -292,6 +319,7 @@ def _parser_reponse_compacte(raw: dict[str, Any]) -> CompactMacroPlanPayload:
                     contenu=str(s.get("contenu") or s.get("consignes") or ""),
                     nutrition=str(s.get("nutrition") or s.get("nutrition_consigne") or ""),
                     moment=str(s.get("moment") or ""),
+                    type_seance=str(s.get("type_seance") or ""),
                 )
             )
         weeks_clean.append(
@@ -362,14 +390,15 @@ def _signature_generation(
 
 def _charger_generation_interrompue(
     signature: str,
-) -> tuple[str, str, list[CompactWeekPlan], dict[str, Any] | None] | None:
+) -> tuple[str, str, list[CompactWeekPlan], dict[str, Any] | None, dict[str, Any] | None] | None:
     """
-    Titre, stratégie, semaines déjà obtenues d'une génération interrompue de ce même plan et repère de départ avec
-    lequel S01 a été demandée (None : S01 demandée sans repère), sinon None.
+    Titre, stratégie, semaines déjà obtenues d'une génération interrompue de ce même plan, repère de départ avec
+    lequel S01 a été demandée (None : S01 demandée sans repère) et thèmes de ses blocs (None : génération commencée par
+    une version sans thèmes), sinon None.
     """
     with get_connection() as conn:
         ligne = conn.execute(
-            "SELECT signature, titre, strategie, semaines_json, reference_depart_json "
+            "SELECT signature, titre, strategie, semaines_json, reference_depart_json, strategie_blocs_json "
             "FROM macro_generation_en_cours WHERE id = 1"
         ).fetchone()
     if not ligne or ligne[0] != signature:
@@ -384,7 +413,13 @@ def _charger_generation_interrompue(
         reference = None
     if not isinstance(reference, dict):
         reference = None
-    return (ligne[1] or "", ligne[2] or "", semaines, reference) if semaines else None
+    try:
+        themes = json.loads(ligne[5]) if ligne[5] else None
+    except (TypeError, ValueError):
+        themes = None
+    if not isinstance(themes, dict):
+        themes = None
+    return (ligne[1] or "", ligne[2] or "", semaines, reference, themes) if semaines else None
 
 
 def _sauver_generation_en_cours(
@@ -393,16 +428,18 @@ def _sauver_generation_en_cours(
     strategie: str,
     semaines: list[CompactWeekPlan],
     reference: dict[str, Any] | None,
+    themes: dict[str, Any] | None = None,
 ) -> None:
     """
     Semaines obtenues jusqu'ici (réponses de l'IA, avant garde-fous), gardées pour une éventuelle reprise avec le
-    repère de départ de S01 : la reprise le réutilise même si des séances ont été synchronisées entre-temps.
+    repère de départ de S01 et les thèmes des blocs : la reprise les réutilise même si des séances ont été
+    synchronisées entre-temps.
     """
     with get_connection() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO macro_generation_en_cours "
-            "(id, signature, date_maj, titre, strategie, semaines_json, reference_depart_json) "
-            "VALUES (1, ?, ?, ?, ?, ?, ?)",
+            "(id, signature, date_maj, titre, strategie, semaines_json, reference_depart_json, strategie_blocs_json) "
+            "VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
             (
                 signature,
                 datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -410,6 +447,7 @@ def _sauver_generation_en_cours(
                 strategie,
                 json.dumps([w.model_dump() for w in semaines], ensure_ascii=False),
                 json.dumps(reference, ensure_ascii=False) if reference else None,
+                json.dumps(themes, ensure_ascii=False) if themes else None,
             ),
         )
 
@@ -418,6 +456,10 @@ def effacer_generation_en_cours() -> None:
     """Plan complet importé : plus rien à reprendre."""
     with get_connection() as conn:
         conn.execute("DELETE FROM macro_generation_en_cours")
+
+
+def _libelle_ia(suivi: dict[str, Any]) -> str:
+    return f"{suivi.get('nom')} ({suivi['modele']})" if suivi.get("modele") else str(suivi.get("nom") or "")
 
 
 def _resume_semaines_precedentes(semaines: list[WeekPlan], nb: int = 4) -> str:
@@ -654,6 +696,8 @@ def generate_macro_plan_with_gemini(
     compris, affûtage), est donnée à l'IA semaine par semaine ; elle impose la phase et la semaine allégée de chaque
     semaine, et son volume d'endurance au garde-fou (plafond +10 %, semaine complétée s'il manque plus de 5 %). Sans
     historique d'entraînement, l'IA fixe la progression comme avant.
+    Avant les semaines, une demande courte fixe le thème de chaque bloc d'après les forces et faiblesses de l'athlète
+    (services/strategie_blocs.py) ; les séances clés de chaque semaine en découlent et sont écrites par l'application.
     """
     nb_semaines = max(1, int(num_weeks))
 
@@ -736,7 +780,7 @@ def generate_macro_plan_with_gemini(
     signature = _signature_generation(profil_ent_complet, start_monday, nb_semaines, race_date)
     interrompue = _charger_generation_interrompue(signature)
     if interrompue:
-        titre_plan, strategie, deja_obtenues, reference = interrompue
+        titre_plan, strategie, deja_obtenues, reference, themes = interrompue
     else:
         # Départ du plan : dernière semaine de charge réelle, calculée par l'app (la moyenne 28 j compte les semaines
         # allégées et le début de la semaine en cours, et ignore les séances pas encore synchronisées)
@@ -744,12 +788,22 @@ def generate_macro_plan_with_gemini(
         reference = calculer_reference_depart(lundi_base, profil_ent_complet)
     # Structure de saison calculée depuis le repère : identique à la reprise (même repère, mêmes réglages du profil)
     structure = calculer_structure_saison(lundi_base, nb_semaines, reference, profil_ent_complet, race_date)
+    if not interrompue:
+        with get_connection() as conn:
+            evaluation = evaluer_athlete(conn, profil_ent_complet)
+        ia_themes: dict[str, Any] = {}
+        themes = choisir_strategie(
+            (structure or {}).get("semaines") or semaines_sans_structure(lundi_base, nb_semaines, race_date),
+            profil_ent_complet, evaluation, cadre_unifie, seuils, ia_themes,
+        )
+        if ia_themes.get("nom"):
+            ia_utilisees.append(_libelle_ia(ia_themes))
     if interrompue:
         for cw in deja_obtenues[:nb_semaines]:
             compactes.append(cw)
             semaines_collectees.append(
                 _hydrater_semaine(
-                    cw, len(semaines_collectees), lundi_base, profil_ent_complet, profil_athlete_complet, structure
+                    cw, len(semaines_collectees), lundi_base, profil_ent_complet, profil_athlete_complet, structure, themes
                 )
             )
         n = len(semaines_collectees)
@@ -826,6 +880,17 @@ def generate_macro_plan_with_gemini(
                 "(-30 %) toutes les 4 semaines du plan complet (S04, S08, S12...).\n"
             )
 
+        lundis = [(lundi_base + timedelta(days=7 * (idx_debut + i))).isoformat() for i in range(taille)]
+        types_bloc = types_de_periode(themes, lundis) if themes else []
+        regle_themes = (
+            "\n6. THÈMES DES BLOCS, déjà décidés d'après les forces et faiblesses de l'athlète. Chaque semaine contient les "
+            "séances ci-dessous : mets leur identifiant dans `type_seance`, place-les au meilleur jour et donne-leur au moins la "
+            "durée indiquée (l'application écrit leur contenu exact). Toutes les autres séances ont `type_seance` = `libre` et "
+            "restent en endurance ou en technique : AUCUNE autre séance intense de vélo ou de course à pied.\n"
+            f"{texte_themes(themes, lundis, profil_athlete_complet)}"
+            if types_bloc
+            else ""
+        )
         prompt = (
             "Tu es un entraîneur expert en triathlon longue distance. "
             "Réponds UNIQUEMENT en JSON valide (sans texte autour ni balises markdown) en respectant exactement cette structure :\n"
@@ -845,6 +910,7 @@ def generate_macro_plan_with_gemini(
             "Course à pied obligatoirement en km dans `volume` et `distance_km` ; Vélo en durée + km. `duree_min` est un entier en minutes.\n"
             f"5. Z2 strictement <= {z2_cap} bpm (FTP {seuils['ftp_velo_w']} W, Seuil CAP {seuils['allure_seuil_cap']}/km, "
             f"CSS {seuils['css_natation']}/100m). Rédige en français concis."
+            f"{regle_themes}"
         )
 
         ia: dict[str, Any] = {}
@@ -853,7 +919,7 @@ def generate_macro_plan_with_gemini(
                 prompt=prompt,
                 etiquette=etiquette,
                 temperature=0.2,
-                schema=schema_reponse_macro(taille),
+                schema=schema_reponse_macro(taille, types_bloc),
                 usage="macro",
                 suivi=ia,
             )
@@ -867,7 +933,7 @@ def generate_macro_plan_with_gemini(
                 f"vendredi {vendredi} avec le même profil (réglages inchangés) et le même nombre de semaines : seules "
                 f"les semaines S{n + 1:02d} à S{nb_semaines:02d} seront demandées à l'IA."
             ) from exc
-        libelle_ia = f"{ia.get('nom')} ({ia['modele']})" if ia.get("modele") else str(ia.get("nom") or "")
+        libelle_ia = _libelle_ia(ia)
         if libelle_ia and libelle_ia not in ia_utilisees:
             ia_utilisees.append(libelle_ia)
         bloc_compact = _parser_reponse_compacte(raw_json)
@@ -905,10 +971,11 @@ def generate_macro_plan_with_gemini(
                     profil_entrainement=profil_ent_complet,
                     profil_athlete=profil_athlete_complet,
                     structure=structure,
+                    strategie=themes,
                 )
             )
             compactes.append(cw)
-        _sauver_generation_en_cours(signature, titre_plan, strategie, compactes, reference)
+        _sauver_generation_en_cours(signature, titre_plan, strategie, compactes, reference, themes)
 
     if reference and semaines_collectees:
         vise = structure["semaines"][0]["endurance_min"] if structure else reference["cible_s01_endurance_min"]
@@ -928,4 +995,5 @@ def generate_macro_plan_with_gemini(
         ia=ia_utilisees,
         reference_depart=reference,
         structure_saison=structure,
+        strategie_blocs=themes,
     )

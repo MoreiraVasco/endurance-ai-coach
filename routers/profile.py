@@ -20,6 +20,7 @@ from services.metrics_service import (
     calculer_z2_automatique,
     recalculer_temps_z2_activites,
 )
+from services.profil_performance import enregistrer_avis_athlete, evaluer_athlete
 
 router = APIRouter(prefix="/api", tags=["Profils & Seuils"])
 
@@ -31,6 +32,11 @@ class ProfilAthleteInput(BaseModel):
     css_natation: str = Field(..., min_length=3, max_length=10)
     plafond_z2_bpm: int = Field(..., ge=100, le=200)
     z2_auto: bool = False
+
+
+class ForcesFaiblessesInput(BaseModel):
+    """Avis de l'athlète par qualité ({"course.vma": "fort"}) ; une qualité absente suit la mesure de la montre."""
+    avis: dict[str, Literal["fort", "moyen", "faible"]] = Field(default_factory=dict, max_length=40)
 
 
 class ObjectifIntermediaireInput(BaseModel):
@@ -200,6 +206,19 @@ def mettre_a_jour_profil(payload: ProfilAthleteInput):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/forces-faiblesses")
+def lire_forces_faiblesses():
+    with get_connection() as conn:
+        return evaluer_athlete(conn, get_profil_entrainement_actif(conn))
+
+
+@router.put("/forces-faiblesses")
+def enregistrer_forces_faiblesses(payload: ForcesFaiblessesInput):
+    with get_connection() as conn:
+        enregistrer_avis_athlete(conn, payload.avis)
+        return evaluer_athlete(conn, get_profil_entrainement_actif(conn))
 
 
 @router.post("/profil/recalculer-z2-auto")

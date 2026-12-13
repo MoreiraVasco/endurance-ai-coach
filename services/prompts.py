@@ -9,6 +9,16 @@ from services.coach_unifier import construire_contexte_unifie_athlete, formater_
 from services.garde_fous import normaliser_et_valider_seances_semaine
 from services.garde_fous_charge import enveloppe_volume_semaine
 from services.moments_journee import CONSIGNE_MOMENT, MOMENTS_PROPOSES
+from services.profil_performance import evaluer_athlete, formater_evaluation
+from services.strategie_blocs import (
+    appliquer_theme,
+    jours_de_course,
+    lire_strategie,
+    semaine_strategie,
+    sports_du_plan,
+    texte_themes,
+)
+from services.regles_profil import normaliser_jour_fr
 from services.objectifs_intermediaires import DISCIPLINE_SEANCE_OBJECTIF, libelle_objectif_intermediaire
 from services.gemini_client import (
     schema_entier,
@@ -63,6 +73,7 @@ FORMAT DE SORTIE STRICT (JSON UNIQUEMENT, SANS MARKDOWN) :
       "cible_cardio_allure": "1:50–1:55 /100m",
       "consignes": "Échauffement 400 m souple. 6 x 50 m éducatifs rattrapé/respiration 3 temps (r=20s). Corps : 3 x 400 m pull-buoy + plaquettes allure constante (r=30s). Retour au calme 300 m dos/crawl.",
       "nutrition": "Eau + électrolytes (500 ml) pendant la séance.",
+      "type_seance": "libre",
       "justification_ecart_excel": "Volume de 2 200 m maintenu : récupération HRV stable et aucune surcharge musculaire.",
       "etapes_garmin": [
         {
@@ -132,6 +143,7 @@ SCHEMA_REPONSE_HEBDO = schema_objet({
             "cible_cardio_allure": schema_texte(),
             "consignes": schema_texte(),
             "nutrition": schema_texte(),
+            "type_seance": schema_texte("Identifiant d'une séance du THÈME DU BLOC, sinon « libre »"),
             "justification_ecart_excel": schema_texte(),
             "etapes_garmin": schema_liste(
                 schema_objet(
@@ -281,6 +293,7 @@ def nettoyer_et_valider_json(
     etat_forme: dict[str, Any] | None = None,
     seances_habituelles: dict[str, float] | None = None,
     enveloppe: dict[str, Any] | None = None,
+    theme: tuple[dict[str, Any], dict[str, Any]] | None = None,
 ) -> str:
     """
     Normalise et valide la réponse JSON avec les mêmes règles déterministes que le Macro-Planner.
@@ -291,6 +304,8 @@ def nettoyer_et_valider_json(
     pour estimer les séances remplaçables quand le quota de la discipline à éviter est en IA auto).
     `enveloppe` (cf. enveloppe_volume_semaine) : volume d'endurance prévu et phase de la semaine, pour les contrôles
     de charge du garde-fou (séances intenses, volume).
+    `theme` (bloc, semaine de services/strategie_blocs.py) : séances clés écrites par la bibliothèque et séances intenses
+    hors thème ramenées en entretien, avant les garde-fous.
     """
     if isinstance(texte_brut, dict):
         data = dict(texte_brut)
@@ -314,6 +329,19 @@ def nettoyer_et_valider_json(
 
     lundi = lundi_semaine or lundi_semaine_cible()
     journal: list[str] = []
+    if theme:
+        restantes = [s for s in programme if isinstance(s, dict)]
+        for s in restantes:
+            s["jour"] = normaliser_jour_fr(str(s.get("jour") or "Lundi"))
+            s.setdefault("consignes", s.get("contenu") or "")
+        passes = {normaliser_jour_fr(j) for j in jours_exclus or []}
+        notes = appliquer_theme(
+            [s for s in restantes if s["jour"] not in passes], *theme, profil_entrainement, profil_athlete,
+            jours_de_course(profil_entrainement, lundi), imposer=False,
+        )
+        # Semaine entamée : la séance clé absente du programme a pu être faite les jours passés
+        journal += [n for n in notes if not (passes and "non programmée" in n)]
+        programme = restantes
     seances_normalisees = normaliser_et_valider_seances_semaine(
         seances_brutes=programme,
         profil_entrainement=profil_entrainement,
@@ -394,6 +422,18 @@ def _bloc_objectifs_semaine(profil_entrainement: dict[str, Any], semaine: dict[s
     )
 
 
+def _bloc_theme(theme: tuple[dict, dict], strategie: dict[str, Any], profil_athlete: dict[str, Any]) -> str:
+    """Thème du bloc en cours et séances clés de la semaine, décidés avec le macro-planning."""
+    return (
+        "THÈME DU BLOC (décidé pour toute la saison, à suivre) :\n"
+        f"{texte_themes(strategie, [theme[1]['lundi']], profil_athlete)}\n"
+        "   Programme ces séances et mets leur identifiant dans `type_seance` (l'application écrit leur contenu exact et leurs "
+        "étapes de montre) ; les autres séances ont `type_seance` = `libre` et ne sont pas intenses en vélo ni en course à pied. "
+        "Si la récupération impose d'alléger, remplace la séance clé par une séance facile en `libre` et explique-le dans "
+        "`ajustements_cles`. Une séance clé déjà faite cette semaine ne se refait pas. La variété vient du thème du bloc : n'ajoute pas d'exercice nouveau juste pour changer."
+    )
+
+
 def _bloc_semaine_a_planifier(semaine: dict[str, Any], date_du_jour: str) -> str:
     """Consigne explicite sur les dates exactes de la semaine à planifier (évite tout décalage d'une semaine)."""
     jours_passes = semaine.get("jours_deja_ecoules") or []
@@ -440,6 +480,8 @@ def generer_plan_ia(
             conn=conn,
             profile_id=profil_entrainement.get("id"),
         )
+        evaluation = evaluer_athlete(conn, profil_entrainement)
+        strategie = lire_strategie(conn)
 
     # Injecter les paramètres éventuellement passés explicitement
     contexte_unifie["seances_7_derniers_jours"] = donnees_semaine
@@ -456,6 +498,15 @@ def generer_plan_ia(
     lundi_cible = date.fromisoformat(semaine["lundi"])
     jours_exclus = list(semaine.get("jours_deja_ecoules") or [])
 
+    # Fatigue, maladie ou blessure déclarée : le thème du bloc attend, la récupération passe avant
+    suspendu = bool(etat) and (etat["etat"] in ("fatigue", "malade", "blessure") or bool(etat["disciplines_a_eviter"]))
+    theme = None if suspendu else semaine_strategie(strategie, semaine["lundi"])
+    sports = sports_du_plan(profil_entrainement)
+    bloc_forces = (
+        "FORCES ET FAIBLESSES DE L'ATHLÈTE (12 dernières semaines de montre, ou avis de l'athlète) :\n"
+        f"{formater_evaluation(evaluation, sports)}\n\n" if sports else ""
+    )
+
     bloc_etat = _bloc_etat_forme(etat)
     bloc_objectifs = _bloc_objectifs_semaine(profil_entrainement, semaine)
     prompt = (
@@ -463,6 +514,8 @@ def generer_plan_ia(
         f"{cadre_dynamique_prompt}\n\n"
         f"{_bloc_semaine_a_planifier(semaine, contexte_unifie['date_du_jour'])}\n\n"
         + (f"{bloc_objectifs}\n\n" if bloc_objectifs else "")
+        + bloc_forces
+        + (f"{_bloc_theme(theme, strategie, profil_athlete)}\n\n" if theme else "")
         + (f"{bloc_etat}\n\n" if bloc_etat else "")
         + "DONNÉES TÉLÉMÉTRIQUES UNIFIÉES ET CONTEXTE DE L'ATHLÈTE :\n"
         f"{json.dumps(contexte_unifie, ensure_ascii=False, separators=(',', ':'))}"
@@ -495,5 +548,6 @@ def generer_plan_ia(
             lundi_cible,
             parse_int_tolerant(semaine.get("minutes_endurance_deja_realisees"), 0),
         ),
+        theme=theme,
     )
     return json.dumps({**json.loads(plan_json), "ia": ia}, ensure_ascii=False)  # IA qui a répondu, affichée avec le plan

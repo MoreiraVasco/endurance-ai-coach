@@ -86,7 +86,10 @@ def _raccourcir_seance(s: dict[str, Any], duree: int) -> None:
     else:
         s["distance_km"] = round(km, 2)
         s["volume"] = _formater_duree_humaine(duree)
-    s["etapes_garmin"] = _mettre_a_l_echelle_etapes(s.get("etapes_garmin") or [], ratio)
+    if callable(s.get("_rendre")):  # séance de la bibliothèque : réécrite à sa nouvelle durée
+        s["consignes"], s["etapes_garmin"] = s["_rendre"](duree)
+    else:
+        s["etapes_garmin"] = _mettre_a_l_echelle_etapes(s.get("etapes_garmin") or [], ratio)
 
 
 def _rendre_seance_facile(s: dict[str, Any], etiquette: str, cible: str) -> None:
@@ -330,7 +333,9 @@ def _controler_charge_semaine(
             if a_retirer <= 0:
                 break
             duree = int(s["duree_min"])
-            coupe = min(a_retirer, int(min(duree - DUREE_MIN_SEANCE_RACCOURCIE, duree * PART_MAX_RACCOURCIE)) // 5 * 5)
+            # Séance de la bibliothèque : jamais sous la durée de son contenu, seule sa partie facile diminue
+            plancher = max(DUREE_MIN_SEANCE_RACCOURCIE, int(s.get("_duree_mini") or 0))
+            coupe = min(a_retirer, int(min(duree - plancher, duree * PART_MAX_RACCOURCIE)) // 5 * 5)
             if coupe <= 0:
                 continue
             avant, apres = _formater_duree_humaine(duree), _formater_duree_humaine(duree - coupe)

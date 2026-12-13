@@ -577,6 +577,18 @@ def init_db() -> None:
         if "reference_depart_json" not in cols_generation:
             # Repère de départ avec lequel S01 a été demandée, réutilisé tel quel par une reprise
             conn.execute("ALTER TABLE macro_generation_en_cours ADD COLUMN reference_depart_json TEXT")
+        if "strategie_blocs_json" not in cols_generation:
+            # Thèmes des blocs choisis pour cette génération, gardés tels quels par une reprise
+            conn.execute("ALTER TABLE macro_generation_en_cours ADD COLUMN strategie_blocs_json TEXT")
+
+        # Thème de chaque bloc du macro-planning importé (services/strategie_blocs.py) ; vide pour un Excel importé
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS strategie_blocs (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                date_maj TEXT,
+                contenu_json TEXT NOT NULL
+            )
+        """)
 
         # Historique des semaines planifiées remplacées par un nouvel import (suivi du cycle 3:1)
         conn.execute("""
@@ -609,6 +621,9 @@ def init_db() -> None:
         # déjà installé) ; seule une base neuve l'affiche, au premier lancement
         if "accueil_termine" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN accueil_termine INTEGER DEFAULT 1")
+        # Avis de l'athlète sur ses forces et faiblesses : {"course.vma": "fort"} (services/profil_performance.py)
+        if "forces_faiblesses" not in cols_profil:
+            conn.execute("ALTER TABLE profil_athlete ADD COLUMN forces_faiblesses TEXT NOT NULL DEFAULT '{}'")
         if base_neuve:
             conn.execute("UPDATE profil_athlete SET accueil_termine = 0 WHERE id = 1")
 

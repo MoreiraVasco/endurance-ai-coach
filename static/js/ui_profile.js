@@ -8,6 +8,7 @@ import {
   chargerDashboard,
   majCompteARebours
 } from "./main.js";
+import { chargerForcesFaiblesses } from "./ui_coaching.js";
 import { ouvrirDetailSeance } from "./ui_detail_seance.js";
 
 export function ouvrirModalObjectif(profilId = null) {
@@ -785,6 +786,7 @@ export async function genererTrameDepuisProfil(btn) {
 
 export function ouvrirModalProfil() {
   document.getElementById("profil-modal").classList.remove("hidden");
+  chargerForcesFaiblesses();
 }
 
 export function fermerModalProfil() {
