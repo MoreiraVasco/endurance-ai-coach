@@ -394,7 +394,7 @@ def _charger_generation_interrompue(
     """
     Titre, stratégie, semaines déjà obtenues d'une génération interrompue de ce même plan, repère de départ avec
     lequel S01 a été demandée (None : S01 demandée sans repère) et thèmes de ses blocs (None : génération commencée par
-    une version sans thèmes), sinon None.
+    une version sans thèmes, ils sont alors choisis à la reprise), sinon None.
     """
     with get_connection() as conn:
         ligne = conn.execute(
@@ -782,13 +782,15 @@ def generate_macro_plan_with_gemini(
     if interrompue:
         titre_plan, strategie, deja_obtenues, reference, themes = interrompue
     else:
+        themes = None
         # Départ du plan : dernière semaine de charge réelle, calculée par l'app (la moyenne 28 j compte les semaines
         # allégées et le début de la semaine en cours, et ignore les séances pas encore synchronisées)
         deja_obtenues = []
         reference = calculer_reference_depart(lundi_base, profil_ent_complet)
     # Structure de saison calculée depuis le repère : identique à la reprise (même repère, mêmes réglages du profil)
     structure = calculer_structure_saison(lundi_base, nb_semaines, reference, profil_ent_complet, race_date)
-    if not interrompue:
+    if not themes:
+        # Aussi pour une génération commencée par une version sans thèmes : les semaines déjà obtenues les suivront
         with get_connection() as conn:
             evaluation = evaluer_athlete(conn, profil_ent_complet)
         ia_themes: dict[str, Any] = {}

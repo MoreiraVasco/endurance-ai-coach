@@ -270,6 +270,14 @@ repris = strategie()
 egal("reprise sans nouvelle demande de thèmes", (statut, len(g.REQUETES_THEMES)), (200, 0))
 egal("mêmes thèmes qu'avant l'interruption", [b["libelle"] for b in repris["blocs"]], [b["libelle"] for b in plan["blocs"]])
 
+statut, _ = generer([bloc_monotone, SATURE, SATURE], [g.ok(reponse)])
+with sqlite3.connect(config.DB_PATH) as c:
+    c.execute("UPDATE macro_generation_en_cours SET strategie_blocs_json = NULL")
+statut, _ = generer([bloc_monotone] * 2, [g.ok(reponse)])
+s1 = [l["contenu"] for l in seances_plan() if l["semaine_code"] == "S01"]
+egal("génération commencée par une version sans thèmes : thèmes choisis à la reprise", (statut, len(g.REQUETES_THEMES), strategie()["source"]), (200, 1, "ia"))
+verifier(any(x.startswith("[Séance clé") for x in s1), "ses semaines déjà obtenues suivent les thèmes", s1)
+
 # ------------------------------------------------------------------------------------------------ coach hebdomadaire
 banc.titre("T9 - Coach hebdomadaire")
 THEME = semaine_strategie(repris, LUNDI.isoformat())
