@@ -12,7 +12,7 @@ from core.repositories import archiver_semaines_macro, marquer_seances_realisees
 from core.repo_profils import get_profil_entrainement_actif
 from core.utils import lundi_semaine_cible
 from services.moments_journee import completer_moments_journee, normaliser_moment_seance
-from services.regles_profil import moments_jours_fixes
+from services.regles_profil import extraire_flags_profil, moments_jours_fixes, texte_quota
 
 
 def _norm_texte(val) -> str:
@@ -82,6 +82,7 @@ def _est_assimilation_label(phase: str, focus: str = "", reponse: str = "") -> i
 def _construire_en_tete_objectif(profil_entrainement: dict) -> dict:
     """Construit dynamiquement l'en-tête d'objectif à partir du profil d'entraînement actif."""
     p = profil_entrainement or {}
+    flags = extraire_flags_profil(p)
     nom_comp = (p.get("nom_competition") or p.get("nom_profil") or "Programme d'Entraînement").strip()
     fmt = (p.get("format_epreuve") or "").strip()
     date_comp = (p.get("date_competition") or "").strip()
@@ -119,10 +120,10 @@ def _construire_en_tete_objectif(profil_entrainement: dict) -> dict:
         "sortie_longue_ia_auto_velo": bool(p.get("sortie_longue_ia_auto_velo")),
         "sortie_longue_ia_auto_course": bool(p.get("sortie_longue_ia_auto_course")),
         "quotas_profil": {
-            "natation": "IA Auto" if p.get("quotas_ia_auto_natation") else int(p.get("nb_natation") or 0),
-            "velo": "IA Auto" if p.get("quotas_ia_auto_velo") else int(p.get("nb_velo") or 0),
-            "course": "IA Auto" if p.get("quotas_ia_auto_course") else int(p.get("nb_course") or 0),
-            "renfo": "IA Auto" if p.get("quotas_ia_auto_renfo") else int(p.get("nb_renfo") or 0),
+            "natation": texte_quota(flags, "natation"),
+            "velo": texte_quota(flags, "velo"),
+            "course": texte_quota(flags, "course"),
+            "renfo": texte_quota(flags, "renfo"),
         },
     }
 

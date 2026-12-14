@@ -383,6 +383,56 @@ verifier("FORCES ET FAIBLESSES" in prompt, "forces et faiblesses données au coa
 for etat in ({"etat": "fatigue"}, {"etat": "malade"}, {"etat": "blessure", "disciplines_a_eviter": ["course"]}):
     verifier("THÈME DU BLOC" not in route(etat), f"{etat['etat']} : le thème attend, la récupération passe avant")
 
+banc.titre("T9b - Sport absent de l'épreuve")
+from services.coach_unifier import formater_cadre_profil_unifie  # noqa: E402
+from services.excel_service import _construire_en_tete_objectif  # noqa: E402
+from services.excel_trame import _prestructurer_creneaux_semaine  # noqa: E402
+from services.garde_fous import normaliser_et_valider_seances_semaine  # noqa: E402
+from services.regles_profil import _jours_fixes_par_discipline, extraire_flags_profil, lignes_jours_fixes  # noqa: E402
+from services.strategie_blocs import _Contexte, _prompt_strategie, sports_du_plan  # noqa: E402
+
+DIX_KM = {
+    "nom_profil": "10 km", "format_epreuve": "10 km", "nb_natation": 2, "nb_velo": 2, "nb_course": 3, "nb_renfo": 1,
+    "quotas_ia_auto_natation": True, "quotas_ia_auto_velo": True, "quotas_ia_auto_course": False, "quotas_ia_auto_renfo": False,
+    "jours_fixes": {"natation": ["Lundi", "Jeudi"]}, "volume_hebdo_cible_h": 6.0,
+}
+cadre = formater_cadre_profil_unifie(DIX_KM)
+verifier("Natation : AUCUNE séance" in cadre and "Natation : Lundi" not in cadre, "10 km, natation en IA auto : aucune séance ni jour fixe")
+verifier("Vélo : IA AUTO, sport FACULTATIF" in cadre, "10 km, vélo en IA auto : complément facultatif")
+egal("seule la course à pied a des séances de thème", sports_du_plan(DIX_KM), ["course"])
+egal("jours fixes de natation ignorés", (_jours_fixes_par_discipline(DIX_KM), lignes_jours_fixes(DIX_KM)), ({}, []))
+egal("l'export affiche ce qui est appliqué", _construire_en_tete_objectif(DIX_KM)["quotas_profil"]["natation"], 0)
+trame = _prestructurer_creneaux_semaine(DIX_KM, 360, "Base", False)
+verifier(trame and not any("nat" in str(c["discipline"]).lower() for c in trame), "trame Excel sans natation")
+semaine_ia = [
+    {"jour": j, "discipline": d, "duree_min": m, "distance_km": km, "intensite": "Z2", "contenu": "x"}
+    for j, d, m, km in (("Lundi", "Natation", 45, 2.0), ("Mardi", "Course à pied", 50, 9.0), ("Mercredi", "Vélo", 60, 25.0))
+]
+gardees = [s["discipline"] for s in normaliser_et_valider_seances_semaine(semaine_ia, DIX_KM, ATHLETE)]
+verifier("Natation" not in gardees and "Vélo" in gardees, "natation ajoutée par l'IA : retirée, le vélo reste", gardees)
+strat = construire_strategie(decouper_blocs(charge), DIX_KM, evaluation, None)
+verifier(all(b["sport"] == "course" and not b["entretien"] for b in strat["blocs"]), "aucun entretien imposé dans les blocs")
+verifier("liste vide, un seul sport" in _prompt_strategie(_Contexte(decouper_blocs(charge), DIX_KM, evaluation), "", {}),
+         "l'IA n'a pas d'entretien à choisir")
+
+from services.gemini_macro_planner import _plafonner_planchers_sorties_longues  # noqa: E402
+
+depart = {"sortie_longue_velo_min": 180, "sortie_longue_course_min": 90, "sortie_longue_course_km": 15.0}
+_plafonner_planchers_sorties_longues(depart, DIX_KM)
+egal("pas de sortie longue vélo exigée, la course longue reste", (depart["sortie_longue_velo_min"], depart["sortie_longue_course_min"]), (0, 90))
+
+for cas, modif, attendu in (
+    ("quota fixe de 2 : respecté", {"quotas_ia_auto_natation": False}, (False, 2)),
+    ("consigne qui parle de natation : l'IA choisit", {"consignes_specifiques": "J'aime nager le lundi"}, (True, 2)),
+    ("triathlon : l'IA choisit", {"format_epreuve": "Triathlon Olympique (1,5 / 40 / 10 km)"}, (True, 2)),
+    ("épreuve non reconnue : l'IA choisit", {"format_epreuve": "Mon format"}, (True, 2)),
+    ("cyclosportive : pas de natation", {"format_epreuve": "Cyclosportive 120 km"}, (False, 0)),
+    ("triathlon pendant la préparation : l'IA choisit", {"objectifs_intermediaires": [
+        {"nom": "Tri", "date": (date.today() + timedelta(days=60)).isoformat(), "sport": "triathlon", "distance": "S", "niveau": 2}]}, (True, 2)),
+):
+    f = extraire_flags_profil({**DIX_KM, **modif})
+    egal(cas, (f["q_nat_auto"], f["nb_natation"]), attendu)
+
 banc.titre("T10 - Plan venu d'ailleurs et base d'une version précédente")
 from services.excel_service import importer_fichier_excel  # noqa: E402
 

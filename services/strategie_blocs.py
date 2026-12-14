@@ -164,9 +164,13 @@ def _evenement_bloc(bloc: dict[str, Any], courses: list[dict], principal: dict[s
 
 
 def sports_du_plan(profil: dict[str, Any]) -> list[str]:
-    """Sports d'endurance pratiqués selon les quotas du profil."""
+    """
+    Sports d'endurance à faire progresser ou à entretenir, selon les quotas du profil. Un sport facultatif (IA auto, absent de
+    l'objectif) n'y est pas : un thème de bloc imposerait une séance chaque semaine.
+    """
     flags = extraire_flags_profil(profil)
-    return [s for s in SPORTS if flags[QUOTAS_DISCIPLINES[s][0]] or flags[QUOTAS_DISCIPLINES[s][1]] > 0]
+    pratiques = [s for s in SPORTS if flags[QUOTAS_DISCIPLINES[s][0]] or flags[QUOTAS_DISCIPLINES[s][1]] > 0]
+    return [s for s in pratiques if s not in flags["facultatifs"]] or pratiques
 
 
 # -------------------------------------------------------------------------------------------- choix et vérification
@@ -617,9 +621,11 @@ def _prompt_strategie(ctx: _Contexte, cadre: str, seuils: dict[str, Any]) -> str
         "5. `seances_cles` : 1 ou 2 types du sport prioritaire, de la même famille que la qualité choisie. Ils reviennent "
         "de semaine en semaine avec un niveau de plus. Deux types qui se complètent (un dans la semaine, un dans la sortie "
         "longue) ont lieu toutes les semaines ; sinon ils alternent.\n"
-        "6. `entretien` : un type « entretien possible » pour chacun des autres sports pratiqués "
-        f"({', '.join(ctx.sports)}), rien pour le sport prioritaire. En phase spécifique, au pic et à l'affûtage, les séances "
-        "[allure] non intenses conviennent aussi.\n"
+        + (
+            "6. `entretien` : un type « entretien possible » pour chacun des autres sports pratiqués "
+            f"({', '.join(ctx.sports)}), rien pour le sport prioritaire. En phase spécifique, au pic et à l'affûtage, les séances "
+            "[allure] non intenses conviennent aussi.\n" if len(ctx.sports) > 1 else "6. `entretien` : liste vide, un seul sport.\n"
+        ) +
         "7. `test_fin_bloc` : true quand il faut mesurer ou mettre à jour un seuil, au plus un bloc sur deux.\n"
         "8. `justification` : une phrase simple adressée à l'athlète (« tu »), qui cite une donnée ci-dessus. Pas de jargon.\n"
         "9. `apport_objectif` : une phrase simple qui dit ce que le bloc apporte à l'objectif principal."

@@ -224,6 +224,7 @@ Ces règles s'appliquent toujours :
 
 * quotas fixes par discipline (0 = aucune séance) ;
 * jours fixes et jours de repos obligatoires ;
+* discipline en « IA auto » absente de l'épreuve (ex. objectif 10 km) : aucune natation, sauf si les consignes ou l'objectif en parlent ou si une course à venir en contient ; vélo ou course à pied en complément facile, facultatif. Un quota fixe est toujours respecté ;
 * moment de la journée choisi pour un jour fixe (matin, midi ou soir) : il est inscrit sur la séance ;
 * jour à plusieurs séances : chacune indique quand la faire (matin, midi, soir, ou « à la suite » de la précédente), et elles sont rangées dans cet ordre. Le profil prime, puis la proposition du coach ; sans proposition, l'application répartit les séances dans la journée (`services/moments_journee.py`). C'est aussi vrai à l'affichage d'un plan importé ou plus ancien ;
 * plafonds des sorties longues (le volume, les consignes et les étapes de la montre sont recalculés) ;

@@ -14,9 +14,10 @@ from openpyxl.utils import get_column_letter
 from core.database import JOURS_SEMAINE_ORDRE, calculer_echeance_et_phase
 from core.formats_epreuve import est_triathlon_longue_distance
 from core.utils import canoniser_discipline, lundi_semaine_cible
+from services.bibliotheque_seances import evenement_principal
 from services.excel_service import _construire_en_tete_objectif, _norm_texte, importer_fichier_excel
 from services.moments_journee import completer_moments_journee
-from services.regles_profil import lignes_jours_fixes, moments_jours_fixes
+from services.regles_profil import extraire_flags_profil, lignes_jours_fixes, moments_jours_fixes, texte_quota
 
 
 def _prestructurer_creneaux_semaine(
@@ -38,21 +39,9 @@ def _prestructurer_creneaux_semaine(
     puissance_velo_z2 = (zones.get("zones_velo_watts") or {}).get("Z2_endurance", "Endurance Z2")
     allure_nat_z2 = (zones.get("zones_natation_css") or {}).get("Z2_endurance_aerobie", "Endurance Z2")
 
-    has_per_disc_q = any(
-        k in p for k in (
-            "quotas_ia_auto_natation",
-            "quotas_ia_auto_velo",
-            "quotas_ia_auto_course",
-            "quotas_ia_auto_renfo",
-        )
-    )
-    if has_per_disc_q:
-        q_nat_auto = bool(p.get("quotas_ia_auto_natation"))
-        q_velo_auto = bool(p.get("quotas_ia_auto_velo"))
-        q_cap_auto = bool(p.get("quotas_ia_auto_course"))
-        q_renfo_auto = bool(p.get("quotas_ia_auto_renfo"))
-    else:
-        q_nat_auto = q_velo_auto = q_cap_auto = q_renfo_auto = bool(p.get("quotas_ia_auto"))
+    flags = extraire_flags_profil(p)
+    q_nat_auto, q_velo_auto = flags["q_nat_auto"], flags["q_velo_auto"]
+    q_cap_auto, q_renfo_auto = flags["q_cap_auto"], flags["q_renfo_auto"]
 
     has_per_disc_sl = any(
         k in p for k in ("sortie_longue_ia_auto_velo", "sortie_longue_ia_auto_course")
@@ -65,7 +54,7 @@ def _prestructurer_creneaux_semaine(
 
     fmt_norm = _norm_texte(p.get("format_epreuve") or "")
     est_longue = est_triathlon_longue_distance(fmt_norm)
-    est_course_pure = ("marathon" in fmt_norm or "semi" in fmt_norm) and "triathlon" not in fmt_norm and not est_longue
+    est_course_pure = evenement_principal(p)["genre"] == "course"
 
     if est_course_pure:
         auto_nat = 0
@@ -78,7 +67,7 @@ def _prestructurer_creneaux_semaine(
         auto_cap = 4 if volume_semaine_min >= 720 else (3 if volume_semaine_min >= 420 else 2)
         auto_renfo = 1
 
-    nb_nat = auto_nat if q_nat_auto else int(p.get("nb_natation") or 0)
+    nb_nat = auto_nat if q_nat_auto else flags["nb_natation"]
     nb_velo = auto_velo if q_velo_auto else int(p.get("nb_velo") or 0)
     nb_cap = auto_cap if q_cap_auto else int(p.get("nb_course") or 0)
     nb_renfo = auto_renfo if q_renfo_auto else int(p.get("nb_renfo") or 0)
@@ -336,6 +325,7 @@ def generer_classeur_excel_profil(
     Retourne (bytes_xlsx, structure_dictionnaire).
     """
     p = profil_entrainement or {}
+    flags = extraire_flags_profil(p)
     en_tete = _construire_en_tete_objectif(p)
     echeance = calculer_echeance_et_phase(p.get("date_competition"))
 
@@ -486,10 +476,10 @@ def generer_classeur_excel_profil(
         nb_act = sum(1 for c in creneaux_sem if _norm_texte(c["discipline"]) != "repos")
 
         q_labels = [
-            f"{'IA' if p.get('quotas_ia_auto_natation') else p.get('nb_natation', 0)} Nat",
-            f"{'IA' if p.get('quotas_ia_auto_velo') else p.get('nb_velo', 0)} Vélo",
-            f"{'IA' if p.get('quotas_ia_auto_course') else p.get('nb_course', 0)} CAP",
-            f"{'IA' if p.get('quotas_ia_auto_renfo') else p.get('nb_renfo', 0)} Renfo",
+            f"{texte_quota(flags, 'natation', 'IA')} Nat",
+            f"{texte_quota(flags, 'velo', 'IA')} Vélo",
+            f"{texte_quota(flags, 'course', 'IA')} CAP",
+            f"{texte_quota(flags, 'renfo', 'IA')} Renfo",
         ]
         focus_txt = f"Quotas profil : {' / '.join(q_labels)}"
         if p.get("consignes_specifiques"):
@@ -650,10 +640,10 @@ def generer_classeur_excel_profil(
             "Volume hebdo cible",
             f"{p.get('volume_hebdo_cible_h', 0)} h",
             f"{vol_cible_min} min / semaine",
-            f"Quotas : {'IA Auto' if p.get('quotas_ia_auto_natation') else p.get('nb_natation', 0)} Nat, "
-            f"{'IA Auto' if p.get('quotas_ia_auto_velo') else p.get('nb_velo', 0)} Vélo, "
-            f"{'IA Auto' if p.get('quotas_ia_auto_course') else p.get('nb_course', 0)} CAP, "
-            f"{'IA Auto' if p.get('quotas_ia_auto_renfo') else p.get('nb_renfo', 0)} Renfo",
+            f"Quotas : {texte_quota(flags, 'natation')} Nat, "
+            f"{texte_quota(flags, 'velo')} Vélo, "
+            f"{texte_quota(flags, 'course')} CAP, "
+            f"{texte_quota(flags, 'renfo')} Renfo",
         ],
         [
             "Plafond sortie longue Vélo",

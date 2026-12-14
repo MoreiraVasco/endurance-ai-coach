@@ -642,10 +642,12 @@
                 <option value="Triathlon Olympique (1,5 / 40 / 10 km)">Triathlon Olympique (1,5 / 40 / 10 km)</option>
                 <option value="Marathon (42,2 km)">Marathon (42,2 km)</option>
                 <option value="Semi-Marathon (21,1 km)">Semi-Marathon (21,1 km)</option>
+                <option value="10 km">10 km course à pied</option>
+                <option value="5 km">5 km course à pied</option>
                 <option value="Semaine allégée / Assimilation">Semaine allégée / Assimilation</option>
                 <option value="Personnalisé">Personnalisé</option>
               </select>
-              <input type="text" id="obj-input-format-custom" placeholder="Précise le format personnalisé..." class="hidden mt-1.5 w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100" />
+              <input type="text" id="obj-input-format-custom" oninput="majAlerteNatation()" placeholder="Précise le format personnalisé..." class="hidden mt-1.5 w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-100" />
             </div>
             <div>
               <label class="text-slate-400 block mb-1">Objectif principal</label>
@@ -730,8 +732,9 @@
             <div id="obj-card-quotas-ia" class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 space-y-2 transition">
               <div class="space-y-0.5">
                 <span class="text-xs font-semibold text-slate-200 block">Optimiser le nombre de séances via l'IA (par discipline)</span>
-                <span class="text-[11px] text-slate-400 block leading-snug">Coche les disciplines où l'IA choisit librement le nombre de séances selon la phase, le volume cible et ta récupération.</span>
+                <span class="text-[11px] text-slate-400 block leading-snug">Coche les disciplines où l'IA choisit librement le nombre de séances selon la phase, le volume cible et ta récupération. Si l'épreuve ne contient pas la discipline : pas de natation (sauf si tu en parles dans tes consignes), vélo ou course à pied seulement en complément facile.</span>
               </div>
+              <p id="obj-alerte-natation" class="hidden text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-md px-2.5 py-1.5 leading-snug"></p>
               <div class="grid grid-cols-2 gap-2 pt-1">
                 <label class="flex items-center gap-2 bg-slate-900/90 border border-slate-800 hover:border-emerald-500/40 rounded-md px-2.5 py-1.5 cursor-pointer transition">
                   <input type="checkbox" id="obj-input-quotas-ia-nat" onchange="toggleModeIaProfilObjectif()" class="rounded bg-slate-950 border-slate-700 accent-emerald-400" />

@@ -33,7 +33,27 @@ export function ouvrirModalObjectif(profilId = null) {
 
 export function fermerModalObjectif() {
   const modal = document.getElementById("objectif-modal");
-  if (modal) modal.classList.add("hidden");
+  if (!modal || modal.classList.contains("hidden")) return;
+  if (!abandonnerModifications()) return;
+  modal.classList.add("hidden");
+}
+
+// Le plan, la trame et l'activation lisent le profil enregistré, pas le formulaire : une case cochée sans « Enregistrer »
+// était ignorée sans prévenir.
+let formulaireInitial = null;
+
+function formulaireModifie() {
+  return formulaireInitial !== null && JSON.stringify(collecterPayloadProfilObjectif()) !== formulaireInitial;
+}
+
+function abandonnerModifications() {
+  return !formulaireModifie() || confirm("Ce profil a des modifications non enregistrées. Continuer sans les enregistrer ?");
+}
+
+// Enregistre le formulaire s'il a changé. Renvoie false si l'enregistrement a échoué.
+export async function enregistrerProfilSiModifie() {
+  if (state.profilObjectifEditionId !== null && !formulaireModifie()) return true;
+  return enregistrerProfilObjectif(document.getElementById("objectif-btn-save"));
 }
 
 export function peuplerSelecteurProfilsObjectif() {
@@ -52,11 +72,19 @@ export function selectionnerProfilObjectifForm(val) {
   const id = Number(val);
   const profil = state.profilsEntrainement.find((p) => p.id === id);
   if (!profil) return;
+  const modal = document.getElementById("objectif-modal");
+  if (modal && !modal.classList.contains("hidden") && !abandonnerModifications()) {
+    const sel = document.getElementById("objectif-select-profil");
+    if (sel) sel.value = state.profilObjectifEditionId === null ? "__new__" : String(state.profilObjectifEditionId);
+    return;
+  }
   state.profilObjectifEditionId = profil.id;
   remplirFormulaireObjectif(profil);
 }
 
 export function nouveauProfilObjectif() {
+  const modal = document.getElementById("objectif-modal");
+  if (modal && !modal.classList.contains("hidden") && !abandonnerModifications()) return;
   state.profilObjectifEditionId = null;
   const sel = document.getElementById("objectif-select-profil");
   if (sel) {
@@ -92,7 +120,7 @@ export function nouveauProfilObjectif() {
     sortie_longue_ia_auto: false,
     sortie_longue_ia_auto_velo: false,
     sortie_longue_ia_auto_course: false,
-    jours_fixes: { natation: ["Lundi", "Jeudi"] },
+    jours_fixes: {},
     jours_repos: ["Vendredi"],
     regles_agencement: [
       "separer_sorties_longues_weekend",
@@ -236,6 +264,7 @@ export function remplirFormulaireObjectif(p) {
   renderObjectifsIntermediaires();
   toggleModeIaProfilObjectif();
   majApercuEcheanceObjectif();
+  formulaireInitial = JSON.stringify(collecterPayloadProfilObjectif());
 }
 
 export function toggleModeIaProfilObjectif() {
@@ -290,9 +319,25 @@ export function toggleFormatPersonnalise() {
   } else {
     custom.classList.add("hidden");
   }
+  majAlerteNatation();
+}
+
+// Épreuve de course à pied ou de vélo avec des séances de natation imposées : souvent un oubli, on le dit.
+export function majAlerteNatation() {
+  const alerte = document.getElementById("obj-alerte-natation");
+  if (!alerte) return;
+  const choix = document.getElementById("obj-input-format")?.value || "";
+  const format = (choix === "Personnalisé" ? document.getElementById("obj-input-format-custom")?.value || "" : choix).toLowerCase();
+  const sansNatation =
+    /marathon|semi|trail|course|cyclo|v[ée]lo|gravel|vtt|\d\s*k(m|\b)/.test(format) && !/triathlon|natation|eau libre|nage|ironman/.test(format);
+  const nb = parseInt(document.getElementById("obj-input-nb-nat")?.value || "0", 10) || 0;
+  const auto = Boolean(document.getElementById("obj-input-quotas-ia-nat")?.checked);
+  alerte.classList.toggle("hidden", !(sansNatation && nb > 0 && !auto));
+  alerte.innerText = `Ton épreuve ne contient pas de natation, mais ce profil impose ${nb} séance(s) par semaine. Mets 0 ou coche « Natation » pour les enlever.`;
 }
 
 export function majCompteurSeancesObjectif() {
+  majAlerteNatation();
   const qNat = Boolean(document.getElementById("obj-input-quotas-ia-nat")?.checked);
   const qVelo = Boolean(document.getElementById("obj-input-quotas-ia-velo")?.checked);
   const qCap = Boolean(document.getElementById("obj-input-quotas-ia-cap")?.checked);
@@ -663,12 +708,12 @@ export async function enregistrerProfilObjectif(btn) {
   const payload = collecterPayloadProfilObjectif();
   if (!payload.nom_profil) {
     afficherToast("Indique un nom pour ce profil d'entraînement.", "error");
-    return;
+    return false;
   }
   const sansDate = payload.objectifs_intermediaires.find((o) => !o.date);
   if (sansDate) {
     afficherToast(`Indique la date de la course intermédiaire « ${sansDate.nom} ».`, "error");
-    return;
+    return false;
   }
 
   const txtOrig = btn.innerText;
@@ -697,8 +742,10 @@ export async function enregistrerProfilObjectif(btn) {
       "success"
     );
     await chargerDashboard();
+    return true;
   } catch (e) {
     afficherToast("Erreur : " + e.message, "error");
+    return false;
   } finally {
     btn.disabled = false;
     btn.innerText = txtOrig;
@@ -707,6 +754,7 @@ export async function enregistrerProfilObjectif(btn) {
 
 export async function activerProfilObjectifSelectionne(btn) {
   if (!state.profilObjectifEditionId) return;
+  if (!(await enregistrerProfilSiModifie())) return;
   const txtOrig = btn.innerText;
   btn.disabled = true;
   btn.innerText = "Activation...";
@@ -765,6 +813,7 @@ export async function supprimerProfilObjectifSelectionne(btn) {
 }
 
 export async function genererTrameDepuisProfil(btn) {
+  if (!(await enregistrerProfilSiModifie())) return;
   const txtOrig = btn.innerText;
   btn.disabled = true;
   btn.innerText = "Génération trame...";

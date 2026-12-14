@@ -1,7 +1,7 @@
 import { state } from "./state.js";
 import { parseJsonResponse } from "./api.js";
 import { afficherToast, changerOnglet, chargerDashboard } from "./main.js";
-import { fermerModalObjectif } from "./ui_profile.js";
+import { enregistrerProfilSiModifie, fermerModalObjectif } from "./ui_profile.js";
 import { exigerIA, ouvrirFenetreSelonErreur } from "./ui_connexions.js";
 
 export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, profileId = null } = {}) {
@@ -23,6 +23,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
 
   // Si lancé depuis la modale Objectif & Profil, utilise le profil sélectionné dans la modale
   const estDansModalObjectif = Boolean(btn?.closest("#objectif-modal"));
+  if (estDansModalObjectif && !(await enregistrerProfilSiModifie())) return;
   let idProfil = profileId ?? state.profilEntrainementActif?.id ?? null;
   if (estDansModalObjectif && state.profilObjectifEditionId) {
     idProfil = state.profilObjectifEditionId;

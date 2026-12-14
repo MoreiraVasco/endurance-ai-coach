@@ -27,7 +27,7 @@ from services.gemini_client import (
     schema_texte,
 )
 from services.ia_client import appeler_ia_json
-from services.regles_profil import normaliser_jour_fr
+from services.regles_profil import extraire_flags_profil, normaliser_jour_fr
 from services.moments_journee import CONSIGNE_MOMENT, MOMENTS_PROPOSES
 from services.profil_performance import evaluer_athlete
 from services.strategie_blocs import (
@@ -555,8 +555,13 @@ def _reference_depart(
 
 
 def _plafonner_planchers_sorties_longues(reference: dict[str, Any], profil_entrainement: dict[str, Any] | None) -> None:
-    """Planchers de sorties longues ramenés sous les plafonds du profil qui ne sont pas en IA auto."""
+    """Planchers de sorties longues ramenés sous les plafonds du profil hors IA auto ; aucun pour un sport facultatif."""
     profil = profil_entrainement or {}
+    facultatifs = extraire_flags_profil(profil)["facultatifs"]
+    if "velo" in facultatifs:
+        reference["sortie_longue_velo_min"] = 0
+    if "course" in facultatifs:
+        reference["sortie_longue_course_min"], reference["sortie_longue_course_km"] = 0, 0.0
     plafond_velo = parse_int_tolerant(profil.get("duree_max_sortie_longue_velo"), 0)
     if plafond_velo > 0 and not profil.get("sortie_longue_ia_auto_velo"):
         reference["sortie_longue_velo_min"] = min(reference["sortie_longue_velo_min"], plafond_velo)
