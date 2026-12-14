@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 # Nom et version de l'application (fenêtre Windows, installateur) : version à augmenter pour chaque nouvel installateur
 NOM_APPLICATION = "Endurance AI Coach"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 # Dossier du projet (code et interface), quel que soit le dossier depuis lequel l'application est lancée.
 BASE_DIR = Path(__file__).resolve().parent
