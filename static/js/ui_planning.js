@@ -408,7 +408,7 @@ export function renderPlanningQuotidienExcel() {
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-sm sm:text-base font-extrabold text-white">${escapeHtml(g.code)}</span>
               ${estCible ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">★ Semaine cible IA</span>` : ""}
-              ${estAssim ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Assimilation</span>` : ""}
+              ${estAssim ? `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">${/aff[uû]t|taper/i.test(metaSem.phase || "") ? "Affûtage" : "Assimilation"}</span>` : ""}
               <span class="text-xs text-slate-400">${escapeHtml(metaSem.date_debut || "")} → ${escapeHtml(metaSem.date_fin || "")}</span>
               <span class="text-xs font-medium px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-sky-300">${escapeHtml(metaSem.phase || g.items[0]?.phase || "")}</span>
             </div>

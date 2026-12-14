@@ -278,7 +278,7 @@ def bloc_monotone(req):
     n = g.semaines_demandees({"corps": req})
     return g.ok({"plan_title": "Plan", "macro_strategy": "S", "weeks": [
         {"phase": "Base", "is_recovery_week": False, "target_tss": 400, "focus_nutrition": "", "brick_session": "Aucune",
-         "coach_rationale": "r", "seances": MONOTONE}] * n})(req)
+         "coach_rationale": "Reprise après assimilation, avant la récupération.", "seances": MONOTONE}] * n})(req)
 
 
 statut, xlsx = generer([bloc_monotone] * 3, [g.ok(reponse)])
@@ -305,6 +305,17 @@ verifier("THÈMES DES BLOCS" in prompt and "course_seuil_1000" in prompt, "les t
 feuille = load_workbook(io.BytesIO(xlsx))["Reperes_Objectifs"]
 textes = [str(c.value) for ligne in feuille.iter_rows() for c in ligne if c.value]
 verifier("Thèmes des blocs" in textes and b1["libelle"] in textes, "thèmes écrits dans l'Excel")
+
+from services.excel_service import _est_assimilation_label  # noqa: E402
+
+with get_connection() as conn:
+    allegees = [r[0] for r in conn.execute("SELECT semaine_code FROM planning_macro_hebdo WHERE est_assimilation = 1 ORDER BY semaine_code")]
+prevues = [f"S{s['semaine']:02d}" for b in plan["blocs"] for s in b["semaines"] if s["type"] in ("allegee", "affutage")]
+egal("semaines allégées : exactement celles de la structure, quoi que disent les consignes", allegees, prevues)
+egal("la colonne « Assimilation » décide, puis la phase, pas les consignes",
+     [_est_assimilation_label("Développement", "reprise après assimilation", "Non"), _est_assimilation_label("Développement", "avant l'assimilation S15"),
+      _est_assimilation_label("Développement", "", "Oui"), _est_assimilation_label("Assimilation"), _est_assimilation_label("", "semaine allégée")],
+     [0, 0, 1, 1, 1])
 
 banc.titre("T7 - Affichage des thèmes")
 affiche = r_macro.lire_blocs()

@@ -65,11 +65,18 @@ def _parse_date_cellule(val, annee_defaut: int) -> str | None:
     return None
 
 
-def _est_assimilation_label(phase: str, focus: str = "") -> int:
-    bloc = _norm_texte(f"{phase} {focus}")
-    if any(k in bloc for k in ("assim", "recup", "allege", "affut", "taper", "decharge")):
+def _est_assimilation_label(phase: str, focus: str = "", reponse: str = "") -> int:
+    """
+    Semaine allégée : la colonne « Assimilation » du classeur (`reponse`) décide, sinon le nom de la phase. Les consignes
+    (`focus`) ne servent que sans phase : elles parlent souvent de la semaine allégée d'avant ou d'après.
+    """
+    reponse = _norm_texte(reponse)
+    if reponse in ("oui", "yes", "1", "true", "vrai"):
         return 1
-    return 0
+    if reponse in ("non", "no", "0", "false", "faux"):
+        return 0
+    bloc = _norm_texte(phase) or _norm_texte(focus)
+    return int(any(k in bloc for k in ("assim", "recup", "allege", "affut", "taper", "decharge")))
 
 
 def _construire_en_tete_objectif(profil_entrainement: dict) -> dict:
@@ -303,8 +310,8 @@ def importer_fichier_excel(contenu_bytes: bytes, nom_fichier: str) -> dict:
                     min_muscu = _parse_int(row[col_map["min_muscu"]] if col_map.get("min_muscu") is not None and col_map["min_muscu"] < len(row) else 0)
                     nb_s = _parse_int(row[col_map["nb_seances"]] if col_map.get("nb_seances") is not None and col_map["nb_seances"] < len(row) else 0)
                     focus_val = str(row[col_map["nutrition"]] if col_map.get("nutrition") is not None and col_map["nutrition"] < len(row) else "").strip()
-                    assim_raw = _norm_texte(row[col_map["assimilation"]] if col_map.get("assimilation") is not None and col_map["assimilation"] < len(row) else "")
-                    est_assim_val = 1 if assim_raw in ("oui", "yes", "1", "true") else _est_assimilation_label(phase_val, focus_val)
+                    assim_raw = str(row[col_map["assimilation"]] if col_map.get("assimilation") is not None and col_map["assimilation"] < len(row) else "")
+                    est_assim_val = _est_assimilation_label(phase_val, focus_val, assim_raw)
 
                     hebdo_extrait.append({
                         "semaine_code": sem_code,
