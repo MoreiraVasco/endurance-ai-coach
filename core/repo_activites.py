@@ -40,6 +40,72 @@ def supprimer_activite(conn: sqlite3.Connection, activity_id: str) -> bool:
     return cur.rowcount > 0
 
 
+# Écart de durée toléré entre une séance et sa version réimportée (3 s)
+TOLERANCE_DUREE_REMPLACEMENT_MIN = 0.05
+
+
+def reconcilier_activites_remplacees(
+    conn: sqlite3.Connection, ids_montre: set[str], date_debut: str
+) -> list[tuple[str, str]]:
+    """
+    Retire les séances Garmin réimportées sous un nouveau numéro et renvoie les paires (ancien, nouveau).
+
+    Cas visé : une activité est enrichie hors de l'application (ex. puissance et cadence d'un vélo BODY BIKE
+    ajoutées au fichier FIT), puis réimportée dans Garmin Connect : l'originale y est supprimée et la nouvelle
+    version reçoit un autre numéro. La synchro importe alors la nouvelle sans retirer l'ancienne : séance en
+    double, charge comptée deux fois.
+
+    Une séance en base depuis date_debut est remplacée si son numéro n'est plus dans ids_montre (les activités
+    que Garmin Connect renvoie pour la période) et qu'une autre séance en base, dont le numéro y est, a la même
+    date, le même sport et la même durée (à 3 s près). Les séances du planning qu'elle validait passent à la
+    nouvelle version ; elle est retirée sans aller dans la corbeille (son numéro n'existe plus).
+    Rien ne change si ids_montre est vide (liste Garmin non reçue) ni pour les séances manuelles ou COROS.
+    """
+    if not ids_montre:
+        return []
+    rows = conn.execute(
+        """
+        SELECT activity_id, substr(date_act, 1, 10), sport, duree_min
+        FROM activites
+        WHERE substr(date_act, 1, 10) >= ?
+        ORDER BY date_act ASC, activity_id ASC
+        """,
+        (date_debut[:10],),
+    ).fetchall()
+    garmin = [r for r in rows if not str(r[0]).startswith(("manual_", "coros_")) and r[3] is not None]
+    presentes = [r for r in garmin if str(r[0]) in ids_montre]
+    disparues = [r for r in garmin if str(r[0]) not in ids_montre]
+
+    remplacements: list[tuple[str, str]] = []
+    deja_prises: set[str] = set()
+    for ancien_id, jour, sport, duree in disparues:
+        nouvelle = next(
+            (
+                p for p in presentes
+                if p[0] not in deja_prises and p[1] == jour and p[2] == sport
+                and abs(float(p[3]) - float(duree)) <= TOLERANCE_DUREE_REMPLACEMENT_MIN
+            ),
+            None,
+        )
+        if nouvelle is None:
+            continue
+        nouvel_id = str(nouvelle[0])
+        deja_prises.add(nouvel_id)
+        lie_au_planning = conn.execute(
+            "SELECT 1 FROM planning_macro_seances WHERE activity_id_lie = ?", (ancien_id,)
+        ).fetchone()
+        if lie_au_planning:
+            # La copie a pu valider à tort une autre séance du jour : elle reprend celle de l'originale
+            delier_seances_activite(conn, nouvel_id)
+            conn.execute(
+                "UPDATE planning_macro_seances SET activity_id_lie = ? WHERE activity_id_lie = ?",
+                (nouvel_id, ancien_id),
+            )
+        conn.execute("DELETE FROM activites WHERE activity_id = ?", (ancien_id,))
+        remplacements.append((str(ancien_id), nouvel_id))
+    return remplacements
+
+
 def get_activites_ignorees(conn: sqlite3.Connection) -> list[dict]:
     """Retourne la liste des séances de la montre supprimées, disponibles pour restauration."""
     rows = conn.execute(

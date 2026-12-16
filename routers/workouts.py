@@ -17,6 +17,7 @@ from core.repo_activites import (
     get_activites_a_enrichir,
     get_activites_coros_a_enrichir,
     modifier_seance_musculation,
+    reconcilier_activites_remplacees,
     restaurer_activite,
     sauvegarder_activite,
     supprimer_activite,
@@ -138,12 +139,18 @@ def _sync_garmin_sync() -> dict:
             sauvegarder_activite(conn, act_id, seance_data)
             nouvelles += 1
 
+        # Séance réimportée dans Garmin Connect sous un nouveau numéro (ex. fichier enrichi BODY BIKE) :
+        # l'ancienne version, disparue de Garmin, est retirée pour ne pas compter la séance deux fois
+        ids_garmin = {str(act["activityId"]) for act in activites if act.get("activityId") is not None}
+        remplacees = reconcilier_activites_remplacees(conn, ids_garmin, date_debut)
+
         # Les séances du planning réalisées (même jour, même discipline) passent automatiquement à « Fait »
         seances_validees = marquer_seances_realisees(conn)
         appliquer_seuils_auto(conn)  # seuils cochés « auto » : recalculés avec les nouvelles séances
 
     return {
         "nouvelles_seances": nouvelles,
+        "seances_remplacees": len(remplacees),
         "seances_validees": seances_validees,
         "recuperation": bilan_recuperation,
     }

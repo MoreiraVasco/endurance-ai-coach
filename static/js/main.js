@@ -418,6 +418,9 @@ export async function lancerAction(url, btn, corps = null) {
       const recup = data.recuperation || {};
       const nbJours = recup.jours || 0;
       const morceaux = [`${data.nouvelles_seances ?? 0} nouvelle(s) séance(s)`];
+      if (data.seances_remplacees) {
+        morceaux.push(`${data.seances_remplacees} séance(s) remplacée(s) par leur version réimportée`);
+      }
       if (data.seances_validees) {
         morceaux.push(`${data.seances_validees} séance(s) du planning validée(s) automatiquement`);
       }
