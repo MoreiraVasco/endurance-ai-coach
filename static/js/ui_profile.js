@@ -845,12 +845,30 @@ const SEUILS_AUTO = [
   { sport: "natation", libelle: "CSS", case: "profil-input-css-auto", cle: "css_auto" }
 ];
 
-// Champ grisé quand son calcul est automatique, comme le plafond Z2
+let derniersSeuilsAuto = {};
+
+// Valeur au format du champ : « 4:31 », « 238 », « 1:45 »
+function valeurChamp(s, e) {
+  return s.sport === "velo" ? String(e.valeur) : String(e.texte).split("/")[0];
+}
+
+// Champ grisé quand son calcul est automatique, comme le plafond Z2. Cocher montre tout de suite la valeur calculée,
+// décocher remet la valeur enregistrée.
 export function majChampsSeuilsAuto() {
+  const enregistre = state.profilActuel || {};
+  const valeursEnregistrees = { course: enregistre.allure_seuil_cap, velo: enregistre.ftp_velo_w, natation: enregistre.css_natation };
   for (const s of SEUILS_AUTO) {
     const caseAuto = document.getElementById(s.case);
     const champ = caseAuto && document.getElementById(caseAuto.dataset.champ);
-    if (champ) champ.disabled = caseAuto.checked;
+    if (!champ) continue;
+    champ.disabled = caseAuto.checked;
+    const e = derniersSeuilsAuto[s.sport];
+    if (caseAuto.checked && e && e.valeur !== null && e.valeur !== undefined) {
+      champ.value = valeurChamp(s, e);
+    } else if (!caseAuto.checked && valeursEnregistrees[s.sport] !== undefined && champ.dataset.auto === "1") {
+      champ.value = valeursEnregistrees[s.sport];
+    }
+    champ.dataset.auto = caseAuto.checked ? "1" : "";
   }
 }
 
@@ -860,6 +878,8 @@ export async function chargerSeuilsAuto() {
   if (!liste) return;
   try {
     const estimations = await api.apiSeuilsAuto();
+    derniersSeuilsAuto = estimations;
+    majChampsSeuilsAuto();
     liste.innerHTML = SEUILS_AUTO.map((s) => {
       const e = estimations[s.sport] || {};
       const texte = e.valeur !== null && e.valeur !== undefined
@@ -956,7 +976,9 @@ export function renderProfilAthlete(profil) {
   `;
 }
 
-export async function enregistrerProfilAthlete(btn) {
+// Enregistre les seuils et les cases « Auto ». `fermer` = false : bouton « Recalculer maintenant », la fenêtre reste
+// ouverte avec les valeurs calculées.
+export async function enregistrerProfilAthlete(btn, fermer = true) {
   const poids = parseFloat(document.getElementById("profil-input-poids").value);
   const ftp = parseInt(document.getElementById("profil-input-ftp").value, 10);
   const cap = document.getElementById("profil-input-cap").value.trim();
@@ -965,7 +987,7 @@ export async function enregistrerProfilAthlete(btn) {
 
   const texteOrig = btn.innerText;
   btn.disabled = true;
-  btn.innerText = "Enregistrement...";
+  btn.innerText = fermer ? "Enregistrement..." : "Calcul...";
 
   try {
     const data = await api.apiSaveProfilAthlete({
@@ -978,15 +1000,27 @@ export async function enregistrerProfilAthlete(btn) {
       ...Object.fromEntries(SEUILS_AUTO.map((s) => [s.cle, Boolean(document.getElementById(s.case)?.checked)]))
     });
 
-    fermerModalProfil();
-    const modifies = Object.keys(data.seuils_auto?.modifies || {});
-    const noms = { course: "seuil CAP", velo: "FTP", natation: "CSS" };
+    if (fermer) fermerModalProfil();
+    const p = data.profil;
+    const auto = [
+      p.z2_auto && `Z2 ≤ ${p.plafond_z2_bpm} BPM`,
+      p.seuil_cap_auto && `seuil CAP ${p.allure_seuil_cap}/km`,
+      p.ftp_auto && `FTP ${p.ftp_velo_w} W`,
+      p.css_auto && `CSS ${p.css_natation}/100 m`
+    ].filter(Boolean);
     afficherToast(
-      "Profil physiologique et zones d'entraînement mis à jour !" +
-        (modifies.length ? ` Calculé avec tes séances : ${modifies.map((s) => noms[s]).join(", ")}.` : ""),
+      fermer
+        ? "Profil physiologique et zones d'entraînement mis à jour !" + (auto.length ? ` Calcul automatique : ${auto.join(", ")}.` : "")
+        : auto.length
+          ? `Recalculé et enregistré : ${auto.join(", ")}.`
+          : "Aucune case « Auto » cochée : rien à recalculer.",
       "success"
     );
     await chargerDashboard();
+    if (!fermer) {
+      renderProfilAthlete(p);
+      chargerSeuilsAuto();
+    }
     if (state.seanceInspecteeId) {
       await ouvrirDetailSeance(state.seanceInspecteeId);
     }
@@ -998,27 +1032,7 @@ export async function enregistrerProfilAthlete(btn) {
   }
 }
 
+// « Recalculer maintenant » : enregistre les cases cochées et recalcule tout ce qui est en « Auto »
 export async function recalculerZ2AutoSite(btn) {
-  const texteOrig = btn.innerText;
-  btn.disabled = true;
-  btn.innerText = "Calcul...";
-
-  try {
-    const data = await api.apiRecalculerZ2Auto();
-    chargerSeuilsAuto();
-
-    afficherToast(
-      `Zone 2 mise à jour sur le site : ≤ ${data.calcul.plafond_z2_bpm} BPM (${data.seances_recalculees} séances recalculées).`,
-      "success"
-    );
-    await chargerDashboard();
-    if (state.seanceInspecteeId) {
-      await ouvrirDetailSeance(state.seanceInspecteeId);
-    }
-  } catch (e) {
-    afficherToast("Erreur : " + e.message, "error");
-  } finally {
-    btn.disabled = false;
-    btn.innerText = texteOrig;
-  }
+  return enregistrerProfilAthlete(btn, false);
 }
