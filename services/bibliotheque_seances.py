@@ -166,7 +166,7 @@ TYPES_SEANCES: dict[str, dict[str, Any]] = {
     "course_test": _type(
         "course", "test", "Test de 20 min en course", "mesurer l'allure au seuil", "Test au seuil (Z4)",
         [[_s(1, "s", 1200, "max", 0)]], dur=True,
-        conseil="Allure seuil = allure moyenne du test + 5 %. Reporte-la dans « Seuils & Zones ».",
+        conseil="Allure seuil = allure moyenne du test + 5 %. Reporte-la dans « Seuils & Zones » (automatique si « Auto » est coché).",
     ),
     # ---------------------------------------------------------------------------------------------------- vélo
     "velo_pma_courte": _type(
@@ -241,7 +241,7 @@ TYPES_SEANCES: dict[str, dict[str, Any]] = {
         "velo", "test", "Test de 20 min à vélo", "mesurer la FTP", "Test au seuil (Z4)",
         [[_s(1, "s", 1200, "max", 0)]], dur=True,
         conseil="FTP = 95 % de la puissance moyenne du test (capteur ou home-trainer nécessaire). Reporte-la dans "
-                "« Seuils & Zones ».",
+                "« Seuils & Zones » (automatique si « Auto » est coché).",
     ),
     # ------------------------------------------------------------------------------------------------ natation
     "natation_technique": _type(
@@ -290,7 +290,8 @@ TYPES_SEANCES: dict[str, dict[str, Any]] = {
     "natation_test": _type(
         "natation", "test", "Test CSS (400 m + 200 m)", "mesurer l'allure seuil en natation", "Test au seuil CSS (Z4)",
         [[_s(1, "m", 400, "max", 480), _s(1, "m", 200, "max", 0)]], dur=True,
-        conseil="CSS pour 100 m = (temps du 400 m - temps du 200 m) / 2. Reporte-la dans « Seuils & Zones ».",
+        conseil="CSS pour 100 m = (temps du 400 m - temps du 200 m) / 2. Reporte-la dans « Seuils & Zones », ou coche « Auto » : "
+                "appuie sur le bouton tour de la montre au début et à la fin du 400 m et du 200 m.",
     ),
 }
 TEST_PAR_SPORT = {"course": "course_test", "velo": "velo_test", "natation": "natation_test"}

@@ -911,15 +911,18 @@
         </div>
         <div>
           <label class="text-slate-400 block mb-1">FTP Vélo (W)</label>
-          <input type="number" id="profil-input-ftp" step="1" min="50" max="600" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-amber-300 font-semibold" />
+          <input type="number" id="profil-input-ftp" step="1" min="50" max="600" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-amber-300 font-semibold disabled:opacity-50" />
+          <label class="mt-1 inline-flex items-center gap-1.5 text-slate-300 cursor-pointer"><input type="checkbox" id="profil-input-ftp-auto" data-champ="profil-input-ftp" onchange="majChampsSeuilsAuto()" class="rounded bg-slate-900 border-slate-700" /> Auto</label>
         </div>
         <div>
           <label class="text-slate-400 block mb-1">Seuil CAP (/km)</label>
-          <input type="text" id="profil-input-cap" placeholder="4:45" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sky-300 font-semibold" />
+          <input type="text" id="profil-input-cap" placeholder="4:45" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sky-300 font-semibold disabled:opacity-50" />
+          <label class="mt-1 inline-flex items-center gap-1.5 text-slate-300 cursor-pointer"><input type="checkbox" id="profil-input-cap-auto" data-champ="profil-input-cap" onchange="majChampsSeuilsAuto()" class="rounded bg-slate-900 border-slate-700" /> Auto</label>
         </div>
         <div>
           <label class="text-slate-400 block mb-1">CSS Nat (/100m)</label>
-          <input type="text" id="profil-input-css" placeholder="1:45" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-emerald-300 font-semibold" />
+          <input type="text" id="profil-input-css" placeholder="1:45" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-emerald-300 font-semibold disabled:opacity-50" />
+          <label class="mt-1 inline-flex items-center gap-1.5 text-slate-300 cursor-pointer"><input type="checkbox" id="profil-input-css-auto" data-champ="profil-input-css" onchange="majChampsSeuilsAuto()" class="rounded bg-slate-900 border-slate-700" /> Auto</label>
         </div>
         <div>
           <label class="text-slate-400 block mb-1">Plafond Z2 (BPM)</label>
@@ -934,6 +937,8 @@
             <span>Calcul automatique de la Zone 2 sur le site (Karvonen 68 % FCR)</span>
           </label>
           <p id="profil-z2-auto-info" class="text-slate-400 pl-6">Calculé à partir de ta FC repos et FC max mesurées sur le site.</p>
+          <p class="font-semibold text-slate-200 pt-1">Seuils « Auto » : calculés avec tes séances des 12 dernières semaines, à chaque synchro. Décoche pour saisir ta valeur.</p>
+          <ul id="profil-seuils-auto-info" class="text-slate-400 pl-6 space-y-0.5"></ul>
         </div>
         <button type="button" onclick="recalculerZ2AutoSite(this)" class="bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 px-3 py-1.5 rounded-lg font-semibold transition whitespace-nowrap">
           Recalculer maintenant

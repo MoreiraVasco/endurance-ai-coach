@@ -29,6 +29,7 @@ import {
   genererTrameDepuisProfil,
   ouvrirModalProfil,
   fermerModalProfil,
+  majChampsSeuilsAuto,
   renderProfilAthlete,
   enregistrerProfilAthlete,
   recalculerZ2AutoSite
@@ -667,6 +668,7 @@ Object.assign(window, {
   fermerModalMuscu,
   fermerModalNoteExcel,
   fermerModalObjectif,
+  majChampsSeuilsAuto,
   fermerModalProfil,
   filtrerHistorique,
   formaterDateFr,

@@ -487,7 +487,8 @@ def get_profil_athlete(conn: sqlite3.Connection) -> dict:
     row = conn.execute(
         """
         SELECT poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec,
-               plafond_z2_bpm, date_maj, COALESCE(z2_auto, 0)
+               plafond_z2_bpm, date_maj, COALESCE(z2_auto, 0),
+               COALESCE(seuil_cap_auto, 0), COALESCE(ftp_auto, 0), COALESCE(css_auto, 0)
         FROM profil_athlete WHERE id = 1
         """
     ).fetchone()
@@ -502,6 +503,7 @@ def get_profil_athlete(conn: sqlite3.Connection) -> dict:
             datetime.now().strftime("%Y-%m-%d %H:%M"),
             0,
         )
+        seuil_cap_auto = ftp_auto = css_auto = 0
     else:
         poids_kg = float(row[0] or 75.0)
         ftp_w = int(row[1] or 240)
@@ -510,6 +512,7 @@ def get_profil_athlete(conn: sqlite3.Connection) -> dict:
         z2_bpm = int(row[4] or 149)
         date_maj = row[5] or ""
         z2_auto = int(row[6] or 0)
+        seuil_cap_auto, ftp_auto, css_auto = (int(v or 0) for v in row[7:10])
 
     zones = calculer_zones_physiologiques(poids_kg, ftp_w, seuil_sec, css_sec, z2_bpm)
     estimation_z2 = calculer_z2_automatique(conn)
@@ -523,6 +526,9 @@ def get_profil_athlete(conn: sqlite3.Connection) -> dict:
         "css_natation_sec": css_sec,
         "plafond_z2_bpm": z2_bpm,
         "z2_auto": bool(z2_auto),
+        "seuil_cap_auto": bool(seuil_cap_auto),
+        "ftp_auto": bool(ftp_auto),
+        "css_auto": bool(css_auto),
         "estimation_z2_auto": estimation_z2,
         "date_maj": date_maj,
         "zones_calculees": zones,
@@ -554,8 +560,9 @@ def sauvegarder_profil_athlete(conn: sqlite3.Connection, data: dict) -> dict:
     conn.execute(
         """
         INSERT INTO profil_athlete
-            (id, poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, z2_auto, date_maj)
-        VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+            (id, poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, z2_auto,
+             seuil_cap_auto, ftp_auto, css_auto, date_maj)
+        VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
             poids_kg = excluded.poids_kg,
             ftp_velo_w = excluded.ftp_velo_w,
@@ -563,9 +570,13 @@ def sauvegarder_profil_athlete(conn: sqlite3.Connection, data: dict) -> dict:
             css_natation_sec = excluded.css_natation_sec,
             plafond_z2_bpm = excluded.plafond_z2_bpm,
             z2_auto = excluded.z2_auto,
+            seuil_cap_auto = excluded.seuil_cap_auto,
+            ftp_auto = excluded.ftp_auto,
+            css_auto = excluded.css_auto,
             date_maj = excluded.date_maj
         """,
-        (poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, z2_auto, maintenant),
+        (poids_kg, ftp_velo_w, allure_seuil_cap_sec, css_natation_sec, plafond_z2_bpm, z2_auto,
+         *(1 if data.get(cle) else 0 for cle in ("seuil_cap_auto", "ftp_auto", "css_auto")), maintenant),
     )
     recalculer_temps_z2_activites(conn, plafond_z2_bpm)
     return get_profil_athlete(conn)

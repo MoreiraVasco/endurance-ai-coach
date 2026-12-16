@@ -1,5 +1,6 @@
 // Forces et faiblesses de l'athlète (fenêtre « Seuils & Zones ») et thème de chaque bloc du macro-planning
 import * as api from "./api.js";
+import { state } from "./state.js";
 import { afficherToast, escapeHtml } from "./main.js";
 
 const SPORTS = { course: "Course à pied", velo: "Vélo", natation: "Natation" };
@@ -54,14 +55,16 @@ function renderForcesFaiblesses(evaluation) {
 
   const avis = [];
   const course = evaluation.estimations.course;
-  if (course?.a_verifier) {
+  // Seuil en calcul automatique : l'application le tient à jour, pas besoin de le proposer
+  const auto = state.profilActuel || {};
+  if (course?.a_verifier && !auto.seuil_cap_auto) {
     avis.push(`
       <p>Tes séances donnent une allure seuil vers <strong class="text-white">${escapeHtml(course.allure)}/km</strong>
       (${escapeHtml(course.preuve)}), différente de celle enregistrée. Un test de 20 min le confirmera.
       <button type="button" onclick="proposerSeuilEstime('${escapeHtml(course.allure)}')" class="underline text-sky-300 hover:text-sky-200">Mettre ${escapeHtml(course.allure)} dans « Seuil CAP »</button></p>`);
   }
   const velo = evaluation.estimations.velo;
-  if (velo?.a_verifier) {
+  if (velo?.a_verifier && !auto.ftp_auto) {
     avis.push(`<p>Tes sorties donnent une FTP vers <strong class="text-white">${velo.watts} W</strong> (${escapeHtml(velo.preuve)}), différente de celle enregistrée. Un test de 20 min le confirmera.</p>`);
   }
   for (const c of evaluation.avis_chronos) {

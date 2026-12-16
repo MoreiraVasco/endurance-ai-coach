@@ -125,6 +125,11 @@ La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_i
   * La **FC de repos de référence** est la médiane des nuits mesurées (jours avec HRV ou score de sommeil) des 30 derniers jours, ou à défaut le quartile bas des relevés. Elle est affichée sur le tableau de bord et transmise au coach.
 * **FC max :** c'est la 2e plus haute FC max de séance (course et vélo, 12 derniers mois). Chaque valeur est vérifiée sur la courbe cardiaque, pour écarter les pics isolés.
 * **Plafond Z2 automatique :** méthode de Karvonen, FC repos + 68 % de (FC max − FC repos), entre 125 et 175 BPM.
+* **Seuils automatiques** (`services/seuils_auto.py`) : dans « Seuils & Zones », la case « Auto » du seuil course, de la FTP ou de la CSS les fait calculer avec les séances des 12 dernières semaines, à chaque synchro et à l'enregistrement. Décochée, la valeur saisie est gardée.
+  * **Seuil course :** meilleur effort continu de 12 à 45 min (sinon 8 ou 3,5 min), ramené à une heure par la formule de Riegel. La FC doit atteindre 88 % de la FC max pendant l'effort ou juste après.
+  * **FTP :** 95 % de la meilleure puissance sur 20 min ou 90 % sur 8 min, avec une FC moyenne d'au moins 80 % de la FC max. Une sortie sans cardio ne compte pas.
+  * **CSS :** (temps du 400 m − temps du 200 m) / 2, d'après une séance de type test où le 200 m est nagé au moins 3 % plus vite. Une séance aux distances impossibles (plus rapide que 1:10/100 m) est écartée.
+  * Sans effort probant, la valeur enregistrée est gardée, et la fenêtre dit pourquoi.
 * Le temps « Z2 et en dessous » et le temps « au-dessus » de chaque séance totalisent toujours sa durée.
 
 ### IA du coach
@@ -674,6 +679,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 | `test_macro_saison`, `test_depart_macro`, `test_allongement`, `test_profil_montee` | Macro-planning : repère de départ, semaines complétées, plafonds, montée du profil |
 | `test_reprise_generation`, `test_reprise_macro` | Génération macro interrompue (503, quota du jour, import en échec) puis reprise |
 | `test_gemini` | Schémas envoyés, relances, bascule de modèle, génération hebdo et macro complètes |
+| `test_seuils_auto` | Seuil course, FTP et CSS calculés d'après les séances (efforts prouvés durs, tests natation), cases « Auto », routes, ancienne base |
 | `test_fc_zones` | FC de repos et FC max, plafond Z2, temps en zones, synchro de récupération, TRIMP, préfixe Garmin |
 | `test_coros_bout_en_bout`, `test_envoi_coros` | COROS : connexion, import FIT, envoi des séances du plan (faux serveur) |
 | `test_ia_fournisseurs` | Autres IA : adresses, vérification des clés, format envoyé à chaque fournisseur, erreurs, relance, IA de secours, IA locale |

@@ -836,6 +836,40 @@ export async function genererTrameDepuisProfil(btn) {
 export function ouvrirModalProfil() {
   document.getElementById("profil-modal").classList.remove("hidden");
   chargerForcesFaiblesses();
+  chargerSeuilsAuto();
+}
+
+const SEUILS_AUTO = [
+  { sport: "course", libelle: "Seuil CAP", case: "profil-input-cap-auto", cle: "seuil_cap_auto" },
+  { sport: "velo", libelle: "FTP", case: "profil-input-ftp-auto", cle: "ftp_auto" },
+  { sport: "natation", libelle: "CSS", case: "profil-input-css-auto", cle: "css_auto" }
+];
+
+// Champ grisé quand son calcul est automatique, comme le plafond Z2
+export function majChampsSeuilsAuto() {
+  for (const s of SEUILS_AUTO) {
+    const caseAuto = document.getElementById(s.case);
+    const champ = caseAuto && document.getElementById(caseAuto.dataset.champ);
+    if (champ) champ.disabled = caseAuto.checked;
+  }
+}
+
+// Ce que donnent les séances pour chaque seuil, coché ou non, avec la preuve ou la raison
+export async function chargerSeuilsAuto() {
+  const liste = document.getElementById("profil-seuils-auto-info");
+  if (!liste) return;
+  try {
+    const estimations = await api.apiSeuilsAuto();
+    liste.innerHTML = SEUILS_AUTO.map((s) => {
+      const e = estimations[s.sport] || {};
+      const texte = e.valeur !== null && e.valeur !== undefined
+        ? `<span class="text-slate-200">${escapeHtml(e.texte)}</span> (${escapeHtml(e.preuve)})`
+        : `pas de calcul, ta valeur est gardée : ${escapeHtml(e.motif || "")}`;
+      return `<li>${s.libelle} : ${texte}</li>`;
+    }).join("");
+  } catch (e) {
+    liste.innerHTML = `<li class="text-rose-300">${escapeHtml(e.message)}</li>`;
+  }
 }
 
 export function fermerModalProfil() {
@@ -866,6 +900,11 @@ export function renderProfilAthlete(profil) {
     z2AutoCheck.checked = Boolean(profil.z2_auto);
     z2Input.disabled = Boolean(profil.z2_auto);
   }
+  for (const s of SEUILS_AUTO) {
+    const caseAuto = document.getElementById(s.case);
+    if (caseAuto) caseAuto.checked = Boolean(profil[s.cle]);
+  }
+  majChampsSeuilsAuto();
   const z2Info = document.getElementById("profil-z2-auto-info");
   if (z2Info && profil.estimation_z2_auto) {
     z2Info.innerText = profil.estimation_z2_auto.detail_calcul;
@@ -929,17 +968,24 @@ export async function enregistrerProfilAthlete(btn) {
   btn.innerText = "Enregistrement...";
 
   try {
-    await api.apiSaveProfilAthlete({
+    const data = await api.apiSaveProfilAthlete({
       poids_kg: poids,
       ftp_velo_w: ftp,
       allure_seuil_cap: cap,
       css_natation: css,
       plafond_z2_bpm: z2,
-      z2_auto: Boolean(document.getElementById("profil-input-z2-auto")?.checked)
+      z2_auto: Boolean(document.getElementById("profil-input-z2-auto")?.checked),
+      ...Object.fromEntries(SEUILS_AUTO.map((s) => [s.cle, Boolean(document.getElementById(s.case)?.checked)]))
     });
 
     fermerModalProfil();
-    afficherToast("Profil physiologique et zones d'entraînement mis à jour !", "success");
+    const modifies = Object.keys(data.seuils_auto?.modifies || {});
+    const noms = { course: "seuil CAP", velo: "FTP", natation: "CSS" };
+    afficherToast(
+      "Profil physiologique et zones d'entraînement mis à jour !" +
+        (modifies.length ? ` Calculé avec tes séances : ${modifies.map((s) => noms[s]).join(", ")}.` : ""),
+      "success"
+    );
     await chargerDashboard();
     if (state.seanceInspecteeId) {
       await ouvrirDetailSeance(state.seanceInspecteeId);
@@ -959,6 +1005,7 @@ export async function recalculerZ2AutoSite(btn) {
 
   try {
     const data = await api.apiRecalculerZ2Auto();
+    chargerSeuilsAuto();
 
     afficherToast(
       `Zone 2 mise à jour sur le site : ≤ ${data.calcul.plafond_z2_bpm} BPM (${data.seances_recalculees} séances recalculées).`,

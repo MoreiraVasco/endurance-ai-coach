@@ -52,6 +52,7 @@ from services.garmin_service import (
 )
 from services.garmin_seances import envoyer_et_planifier_workout
 from services.fit_decoder import FitInvalide
+from services.seuils_auto import appliquer_seuils_auto
 from services.metrics_service import (
     calculer_z2_automatique,
     recalculer_temps_z2_activites,
@@ -139,6 +140,7 @@ def _sync_garmin_sync() -> dict:
 
         # Les séances du planning réalisées (même jour, même discipline) passent automatiquement à « Fait »
         seances_validees = marquer_seances_realisees(conn)
+        appliquer_seuils_auto(conn)  # seuils cochés « auto » : recalculés avec les nouvelles séances
 
     return {
         "nouvelles_seances": nouvelles,
@@ -232,6 +234,7 @@ def _sync_coros_sync() -> dict:
                 en_resume += seance.get("source_donnees") == "coros_resume"
             with conn:
                 seances_validees = marquer_seances_realisees(conn)
+                appliquer_seuils_auto(conn)
             restantes = compter_activites_coros_a_enrichir(conn)
         finally:
             conn.close()
@@ -288,6 +291,7 @@ def _enrichir_coros_sync() -> dict:
             if enrichies:
                 with conn:
                     marquer_seances_realisees(conn)
+                    appliquer_seuils_auto(conn)
             restantes = compter_activites_coros_a_enrichir(conn)
         finally:
             conn.close()

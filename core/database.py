@@ -614,6 +614,10 @@ def init_db() -> None:
         }
         if "z2_auto" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN z2_auto INTEGER DEFAULT 0")
+        # Seuils calculés d'après les séances de la montre (services/seuils_auto.py), cochés un par un par l'athlète
+        for colonne in ("seuil_cap_auto", "ftp_auto", "css_auto"):
+            if colonne not in cols_profil:
+                conn.execute(f"ALTER TABLE profil_athlete ADD COLUMN {colonne} INTEGER DEFAULT 0")
         # Marque de la montre synchronisée (garmin ou coros)
         if "marque_montre" not in cols_profil:
             conn.execute("ALTER TABLE profil_athlete ADD COLUMN marque_montre TEXT DEFAULT 'garmin'")

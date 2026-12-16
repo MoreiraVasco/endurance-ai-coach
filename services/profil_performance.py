@@ -257,15 +257,8 @@ def _evaluer_natation(seances: list[dict], profil: dict[str, Any]) -> tuple[dict
 
 
 # ------------------------------------------------------------------------------------------------- évaluation complète
-def evaluer_athlete(conn: sqlite3.Connection, profil_entrainement: dict[str, Any] | None = None,
-                    aujourd_hui: date | None = None) -> dict[str, Any]:
-    """
-    Forces et faiblesses par sport, seuils estimés par la montre et réalisme des chronos visés :
-    {"sports": {sport: [{qualite, libelle, niveau, niveau_montre, source, preuve}]}, "estimations": {...}, "avis_chronos"}.
-    """
-    profil = get_profil_athlete(conn)
-    avis = lire_avis_athlete(conn)
-    jour = aujourd_hui or date.today()
+def charger_seances(conn: sqlite3.Connection, jour: date, plafond_z2_bpm: int) -> dict[str, list[dict]]:
+    """Séances de la montre des 12 semaines avant `jour`, par sport : tours, laps, courbe, dérive cardiaque."""
     seances: dict[str, list[dict]] = {sport: [] for sport in SPORTS}
     for date_act, sport, minutes, laps_json, courbe_json in conn.execute(
         "SELECT substr(date_act, 1, 10), sport, duree_min, laps_json, courbe_json FROM activites "
@@ -281,11 +274,24 @@ def evaluer_athlete(conn: sqlite3.Connection, profil_entrainement: dict[str, Any
         allures = [t["allure"] for t in tours if t["km"] >= 0.9]
         rapides = sum(1 for t in tours if 0 < t["km"] < 0.9 and allures and t["allure"] < median(allures) * 0.9)
         regulier = discipline != "course" or (len(allures) >= 5 and rapides < 3)
-        decouplage = calculer_decouplage_isole(courbe, sport, int(profil["plafond_z2_bpm"])) if regulier else {}
+        decouplage = calculer_decouplage_isole(courbe, sport, plafond_z2_bpm) if regulier else {}
         seances[discipline].append({
             "date": date_act, "minutes": float(minutes or 0.0), "laps": laps, "courbe": courbe, "tours": tours,
             "decouplage": decouplage.get("decouplage_isole_pct") if decouplage.get("disponible") else None,
         })
+    return seances
+
+
+def evaluer_athlete(conn: sqlite3.Connection, profil_entrainement: dict[str, Any] | None = None,
+                    aujourd_hui: date | None = None) -> dict[str, Any]:
+    """
+    Forces et faiblesses par sport, seuils estimés par la montre et réalisme des chronos visés :
+    {"sports": {sport: [{qualite, libelle, niveau, niveau_montre, source, preuve}]}, "estimations": {...}, "avis_chronos"}.
+    """
+    profil = get_profil_athlete(conn)
+    avis = lire_avis_athlete(conn)
+    jour = aujourd_hui or date.today()
+    seances = charger_seances(conn, jour, int(profil["plafond_z2_bpm"]))
 
     sports, estimations = {}, {}
     for sport, evaluer in (("course", _evaluer_course), ("velo", _evaluer_velo), ("natation", _evaluer_natation)):

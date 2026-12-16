@@ -57,6 +57,11 @@ export async function apiSaveProfilAthlete(payload) {
   return parseJsonResponse(res, "Erreur lors de la mise à jour du profil");
 }
 
+export async function apiSeuilsAuto() {
+  const res = await fetch("/api/profil/seuils-auto");
+  return parseJsonResponse(res, "Erreur du calcul des seuils");
+}
+
 export async function apiRecalculerZ2Auto() {
   const res = await fetch("/api/profil/recalculer-z2-auto", { method: "POST" });
   return parseJsonResponse(res, "Erreur lors du calcul Z2 automatique");

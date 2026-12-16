@@ -21,6 +21,7 @@ from services.metrics_service import (
     recalculer_temps_z2_activites,
 )
 from services.profil_performance import enregistrer_avis_athlete, evaluer_athlete
+from services.seuils_auto import appliquer_seuils_auto, estimer_seuils_auto
 
 router = APIRouter(prefix="/api", tags=["Profils & Seuils"])
 
@@ -32,6 +33,9 @@ class ProfilAthleteInput(BaseModel):
     css_natation: str = Field(..., min_length=3, max_length=10)
     plafond_z2_bpm: int = Field(..., ge=100, le=200)
     z2_auto: bool = False
+    seuil_cap_auto: bool = False
+    ftp_auto: bool = False
+    css_auto: bool = False
 
 
 class ForcesFaiblessesInput(BaseModel):
@@ -200,8 +204,11 @@ def lire_profil():
 def mettre_a_jour_profil(payload: ProfilAthleteInput):
     try:
         with get_connection() as conn:
-            profil = sauvegarder_profil_athlete(conn, payload.model_dump())
-        return {"status": "ok", "profil": profil}
+            sauvegarder_profil_athlete(conn, payload.model_dump())
+            # Seuils en calcul automatique : la valeur des séances remplace celle du formulaire
+            calcul = appliquer_seuils_auto(conn)
+            profil = get_profil_athlete(conn)
+        return {"status": "ok", "profil": profil, "seuils_auto": calcul}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -221,6 +228,13 @@ def enregistrer_forces_faiblesses(payload: ForcesFaiblessesInput):
         return evaluer_athlete(conn, get_profil_entrainement_actif(conn))
 
 
+@router.get("/profil/seuils-auto")
+def lire_seuils_auto():
+    """Seuils que donnent les séances des 12 dernières semaines, cochés ou non, avec la preuve ou la raison."""
+    with get_connection() as conn:
+        return estimer_seuils_auto(conn)
+
+
 @router.post("/profil/recalculer-z2-auto")
 def recalculer_z2_auto_endpoint():
     try:
@@ -232,10 +246,12 @@ def recalculer_z2_auto_endpoint():
                 (nouveau_z2, datetime.now().strftime("%Y-%m-%d %H:%M")),
             )
             nb_acts = recalculer_temps_z2_activites(conn, nouveau_z2)
+            seuils = appliquer_seuils_auto(conn)
             profil = get_profil_athlete(conn)
         return {
             "status": "ok",
             "calcul": estimation,
+            "seuils_auto": seuils,
             "seances_recalculees": nb_acts,
             "profil": profil,
         }
