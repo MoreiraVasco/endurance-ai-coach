@@ -927,17 +927,16 @@
         <div>
           <label class="text-slate-400 block mb-1">Plafond Z2 (BPM)</label>
           <input type="number" id="profil-input-z2" step="1" min="100" max="200" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-rose-300 font-semibold disabled:opacity-50" />
+          <label class="mt-1 inline-flex items-center gap-1.5 text-slate-300 cursor-pointer"><input type="checkbox" id="profil-input-z2-auto" data-champ="profil-input-z2" onchange="majChampsSeuilsAuto()" class="rounded bg-slate-900 border-slate-700" /> Auto</label>
         </div>
       </div>
 
       <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <div class="space-y-1">
-          <label class="inline-flex items-center gap-2 font-semibold text-slate-200 cursor-pointer">
-            <input type="checkbox" id="profil-input-z2-auto" onchange="document.getElementById('profil-input-z2').disabled = this.checked" class="rounded bg-slate-900 border-slate-700 text-sky-500" />
-            <span>Calcul automatique de la Zone 2 sur le site (Karvonen 68 % FCR)</span>
-          </label>
-          <p id="profil-z2-auto-info" class="text-slate-400 pl-6">Calculé à partir de ta FC repos et FC max mesurées sur le site.</p>
-          <p class="font-semibold text-slate-200 pt-1">Seuils « Auto » : calculés avec tes séances des 12 dernières semaines, à chaque synchro. Coche puis enregistre (ou « Recalculer maintenant ») ; décoche pour saisir ta valeur.</p>
+          <p class="font-semibold text-slate-200">Valeurs « Auto » : calculées avec tes données, à chaque synchro. Coche puis enregistre (ou « Recalculer maintenant ») ; décoche pour saisir ta valeur.</p>
+          <ul class="text-slate-400 pl-6 space-y-0.5">
+            <li>Plafond Z2 : <span id="profil-z2-auto-info">calculé à partir de ta FC repos et FC max mesurées sur le site.</span></li>
+          </ul>
           <ul id="profil-seuils-auto-info" class="text-slate-400 pl-6 space-y-0.5"></ul>
         </div>
         <button type="button" onclick="recalculerZ2AutoSite(this)" class="bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 px-3 py-1.5 rounded-lg font-semibold transition whitespace-nowrap">

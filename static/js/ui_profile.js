@@ -857,6 +857,16 @@ function valeurChamp(s, e) {
 export function majChampsSeuilsAuto() {
   const enregistre = state.profilActuel || {};
   const valeursEnregistrees = { course: enregistre.allure_seuil_cap, velo: enregistre.ftp_velo_w, natation: enregistre.css_natation };
+  // Plafond Z2 : même comportement, valeur calculée par Karvonen
+  const caseZ2 = document.getElementById("profil-input-z2-auto");
+  const champZ2 = document.getElementById("profil-input-z2");
+  if (caseZ2 && champZ2) {
+    champZ2.disabled = caseZ2.checked;
+    const calcule = enregistre.estimation_z2_auto?.plafond_z2_bpm;
+    if (caseZ2.checked && calcule) champZ2.value = calcule;
+    else if (!caseZ2.checked && champZ2.dataset.auto === "1" && enregistre.plafond_z2_bpm) champZ2.value = enregistre.plafond_z2_bpm;
+    champZ2.dataset.auto = caseZ2.checked ? "1" : "";
+  }
   for (const s of SEUILS_AUTO) {
     const caseAuto = document.getElementById(s.case);
     const champ = caseAuto && document.getElementById(caseAuto.dataset.champ);
