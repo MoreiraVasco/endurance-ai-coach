@@ -439,7 +439,7 @@ La documentation interactive de toutes les routes est sur `http://127.0.0.1:7255
 |---|---|
 | Tableau de bord et coach hebdo | `GET /api/dashboard`, `POST /api/generer-training` |
 | Coach macro | `POST /api/macro-plan/export-xlsx?weeks=N` (0 = jusqu'à la course) : renvoie le `.xlsx` et l'importe. `GET /api/macro-plan/blocs` : thèmes des blocs |
-| Profils et seuils | `GET/POST /api/profils`, `PUT/DELETE /api/profils/{id}`, `POST /api/profils/{id}/activer`, `GET/PUT /api/profil`, `POST /api/profil/recalculer-z2-auto`, `GET/PUT /api/forces-faiblesses` |
+| Profils et seuils | `GET/POST /api/profils`, `PUT/DELETE /api/profils/{id}`, `POST /api/profils/{id}/activer`, `GET/PUT /api/profil`, `GET /api/profil/seuils-auto`, `POST /api/profil/recalculer-z2-auto` (recalcule aussi les seuils cochés « Auto »), `GET/PUT /api/forces-faiblesses` |
 | Séances et montre | `POST /api/sync-montre`, `POST /api/enrichir-activites`, `POST /api/envoyer-seance-montre`, `GET/DELETE /api/activite/{id}`, `POST /api/activite/{id}/restaurer`, `POST/PUT /api/musculation` |
 | Planning Excel | `POST /api/importer-planning-excel`, `GET /api/planning-excel`, `PATCH /api/planning-excel/seance/{id}`, `GET /api/export-planning-excel`, `POST /api/generer-planning-excel-profil` |
 | Compte de la montre | `/api/montre` (choix de la marque, connexion Garmin ou COROS, diagnostic) |
