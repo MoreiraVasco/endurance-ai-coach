@@ -555,7 +555,7 @@ N'utilise qu'une installation à la fois, le serveur ou le PC. Sinon, tu auras d
 
   Les dossiers `construction\` et `dist\` sont ignorés par Git : le Setup se partage par une *Release* GitHub, pas dans le code.
 * **Publier une nouvelle version :**
-  1. Augmente `VERSION` dans `config.py`, par exemple `1.2.0`, puis refabrique.
+  1. Dans un terminal ouvert dans le dossier du projet, lance `deploiement\Fabriquer_installateur_Windows.bat -Nouvelle`. Le script passe `VERSION` de `config.py` à la version suivante (1.4.0 → 1.5.0), puis fabrique le Setup. Pour choisir la version : `-Version 1.4.1`. Sans option, il garde la version actuelle. Commite ensuite `config.py`.
   2. Sur GitHub, crée une *Release* dans `MoreiraVasco/endurance-ai-coach` (`DEPOT_GITHUB` dans `config.py`). Son tag porte la version (`v1.2.0`). Joins-y le Setup et colle la notice dans la description. Les brouillons et les pré-versions (*pre-release*) ne sont pas proposés.
   3. Au lancement, au plus une fois par jour, le programme installé compare sa version à cette dernière *Release*. Si elle est plus récente, il affiche un bandeau « Nouvelle version disponible ».
   4. « Mettre à jour » télécharge l'installateur et vérifie qu'il est complet. L'application se ferme, s'installe sans poser de questions, puis se rouvre. Les données sont gardées.

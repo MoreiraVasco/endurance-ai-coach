@@ -10,11 +10,19 @@ partager par un lien (GitHub Releases, Google Drive...).
   4. Installateur (Inno Setup 6)
 
 Prérequis (une fois) : Python 3.13 et Inno Setup 6 (winget install JRSoftware.InnoSetup).
-La version vient de config.py (VERSION) : l'augmenter avant de fabriquer un nouvel installateur.
+La version vient de config.py (VERSION). Chaque installateur partagé doit avoir une version plus haute que le précédent,
+sinon les installations existantes ne voient pas la mise à jour :
+    Fabriquer_installateur_Windows.bat -Nouvelle          version suivante (1.4.0 -> 1.5.0), écrite dans config.py
+    Fabriquer_installateur_Windows.bat -Version 1.4.1     version choisie
+    Fabriquer_installateur_Windows.bat                    version actuelle de config.py, sans la changer
 #>
 param(
     # Interpréteur qui crée l'environnement de fabrication s'il n'existe pas (défaut : py -3.13, sinon python)
-    [string]$Python = ""
+    [string]$Python = "",
+    # Version à écrire dans config.py avant de fabriquer (ex. 1.4.1)
+    [string]$Version = "",
+    # Passe à la version suivante (1.4.0 -> 1.5.0)
+    [switch]$Nouvelle
 )
 $ErrorActionPreference = "Stop"
 
@@ -35,10 +43,31 @@ function Lancer([string]$Programme, [string[]]$Arguments, [string]$Quoi) {
     if ($LASTEXITCODE -ne 0) { Echec "$Quoi (code $LASTEXITCODE)" }
 }
 
-$Config = Get-Content (Join-Path $Racine "config.py") -Raw -Encoding UTF8
-$Version = [regex]::Match($Config, '(?m)^VERSION = "([0-9.]+)"').Groups[1].Value
-if (-not $Version) { Echec "VERSION introuvable dans config.py" }
+$FichierConfig = Join-Path $Racine "config.py"
+$Config = [IO.File]::ReadAllText($FichierConfig)
+$Actuelle = [regex]::Match($Config, '(?m)^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
+if (-not $Actuelle) { Echec "VERSION introuvable dans config.py" }
+if ($Nouvelle -and $Version) { Echec "choisis -Nouvelle ou -Version, pas les deux" }
+if ($Nouvelle) {
+    $Morceaux = $Actuelle.Split(".")
+    $Version = "$($Morceaux[0]).$([int]$Morceaux[1] + 1).0"
+}
+if ($Version) {
+    if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { Echec "version invalide : $Version (attendu : 1.5.0)" }
+    if ([version]$Version -lt [version]$Actuelle) { Echec "la version $Version est plus basse que celle de config.py ($Actuelle)" }
+    if ($Version -ne $Actuelle) {
+        # Fins de ligne et encodage (UTF-8 sans BOM) du fichier conservés
+        $Config = [regex]::Replace($Config, '(?m)^VERSION = "[0-9.]+"', "VERSION = `"$Version`"")
+        [IO.File]::WriteAllText($FichierConfig, $Config, (New-Object Text.UTF8Encoding $false))
+        Write-Host "Version $Actuelle -> $Version (config.py)"
+    }
+} else {
+    $Version = $Actuelle
+}
 Write-Host "Endurance AI Coach $Version"
+if (Test-Path (Join-Path $Racine "dist\EnduranceAICoach-Setup-$Version.exe")) {
+    Write-Host "Attention : un installateur $Version existe déjà ; il sera remplacé. Pour le partager comme mise à jour, relance avec -Nouvelle." -ForegroundColor Yellow
+}
 
 # --- 1. Environnement de fabrication ------------------------------------------------------------------------------
 Etape "Environnement Python de fabrication"
