@@ -150,7 +150,7 @@ def _zones_fc(fit: dict, records: list[dict], fc_max_ref: float) -> list[dict]:
 def _tours(laps: list[dict], canon: str) -> tuple[list[dict], list[float]]:
     tours, contacts = [], []
     for idx, lap in enumerate(laps, start=1):
-        dist_km = round(float(lap.get("total_distance") or 0.0) / 1000.0, 2)
+        dist_km = round(float(lap.get("total_distance") or 0.0) / 1000.0, 3)  # au mètre près (longueurs de 25 m)
         duree_s = float(_premier(lap.get("total_timer_time"), lap.get("total_elapsed_time")) or 0.0)
         contact = round(float(lap.get("avg_stance_time") or 0.0), 1)
         if contact > 0:

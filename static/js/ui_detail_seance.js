@@ -247,9 +247,12 @@ export function renderDetailLaps(act) {
   }
   box.classList.remove("hidden");
 
+  const natation = /swim|natation|nage/i.test(String(act.sport || ""));
+  const TYPES = { ACTIVE: "Effort", REST: "Repos", WARMUP: "Échauffement", COOLDOWN: "Retour au calme", RECOVERY: "Récupération", INTERVAL: "Intervalle", OTHER: "Autre" };
   tbody.innerHTML = laps
     .map((lap, idx) => {
-      const dist = lap.distance_km > 0 ? `${Number(lap.distance_km).toFixed(2)} km` : "-";
+      const km = Number(lap.distance_km) || 0;
+      const dist = km > 0 ? (natation ? `${Math.round(km * 1000)} m` : `${km.toFixed(2)} km`) : "-";
       const duree = lap.duree_min !== undefined ? formaterDureeMin(lap.duree_min) : "-";
       const allure = lap.allure || (lap.vitesse_kmh > 0 ? `${lap.vitesse_kmh} km/h` : "-");
       const fc = lap.bpm_moy ? `${lap.bpm_moy}/${lap.bpm_max || "-"}` : "-";
@@ -259,7 +262,7 @@ export function renderDetailLaps(act) {
       return `
         <tr class="text-slate-300">
           <td class="py-1.5 pr-3 font-mono text-slate-400">#${lap.tour || idx + 1}</td>
-          <td class="py-1.5 pr-3">${escapeHtml(lap.type || "-")}</td>
+          <td class="py-1.5 pr-3">${escapeHtml(TYPES[lap.type] || lap.type || "-")}</td>
           <td class="py-1.5 pr-3">${dist}</td>
           <td class="py-1.5 pr-3 font-mono">${duree}</td>
           <td class="py-1.5 pr-3 text-sky-300">${escapeHtml(allure)}</td>

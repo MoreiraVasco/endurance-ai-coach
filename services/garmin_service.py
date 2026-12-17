@@ -481,8 +481,11 @@ def collecter_telemetrie_activite(
     try:
         splits_raw = garmin.get_activity_splits(act_id) or {}
         lap_dtos = splits_raw.get("lapDTOs") or []
+        est_natation = "swim" in sport.lower()
         for idx_lap, lap in enumerate(lap_dtos, start=1):
-            l_dist_km = round(float(lap.get("distance") or 0.0) / 1000.0, 2)
+            l_dist_m = float(lap.get("distance") or 0.0)
+            # Au mètre près : arrondi au centième de km, une longueur de 25 m devenait 0,03 km (allure fausse)
+            l_dist_km = round(l_dist_m / 1000.0, 3)
             l_dur_sec = float(lap.get("duration") or 0.0)
             l_dur_min = round(l_dur_sec / 60.0, 2)
             l_hr_moy = int(round(float(lap.get("averageHR") or 0)))
@@ -494,17 +497,19 @@ def collecter_telemetrie_activite(
                 gct_laps.append(l_gct)
 
             allure_str = "-"
-            if l_dist_km > 0 and l_dur_sec > 0:
-                if "swim" in sport.lower():
-                    sec_100m = l_dur_sec / (l_dist_km * 10.0)
-                    allure_str = f"{sec_to_pace(sec_100m)}/100m"
+            if l_dist_m > 0 and l_dur_sec > 0:
+                if est_natation:
+                    allure_str = f"{sec_to_pace(l_dur_sec * 100.0 / l_dist_m)}/100m"
                 else:
-                    sec_km = l_dur_sec / l_dist_km
-                    allure_str = f"{sec_to_pace(sec_km)}/km"
+                    allure_str = f"{sec_to_pace(l_dur_sec * 1000.0 / l_dist_m)}/km"
+
+            type_tour = str(lap.get("intensityType") or "ACTIVE")
+            if est_natation and l_dist_m <= 0 and not lap.get("numberOfActiveLengths"):
+                type_tour = "REST"  # en piscine, Garmin ne type pas ses tours : sans longueur nagée, c'est une pause
 
             laps.append({
                 "tour": idx_lap,
-                "type": str(lap.get("intensityType") or "ACTIVE"),
+                "type": type_tour,
                 "distance_km": l_dist_km,
                 "duree_min": l_dur_min,
                 "allure": allure_str,

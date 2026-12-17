@@ -684,6 +684,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 | `test_coros_bout_en_bout`, `test_envoi_coros` | COROS : connexion, import FIT, envoi des séances du plan (faux serveur) |
 | `test_ia_fournisseurs` | Autres IA : adresses, vérification des clés, format envoyé à chaque fournisseur, erreurs, relance, IA de secours, IA locale |
 | `test_connexions`, `test_garmin_inchange` | Fenêtres de connexion, IA enregistrées, choix de la montre, Garmin inchangé |
+| `test_garmin_natation` | Tours de piscine Garmin : distances au mètre près (allure juste sur 25 m), pauses marquées « Repos » |
 | `test_securite` | Nom d'hôte, origine des modifications sur chacune des routes, lecture de l'API depuis un autre site, en-têtes de sécurité |
 | `test_mise_a_jour`, `test_accueil` | Recherche de mise à jour (fausse API GitHub), page d'accueil, base neuve ou ancienne base migrée |
 
