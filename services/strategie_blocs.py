@@ -40,6 +40,7 @@ from services.bibliotheque_seances import (
 )
 from services.garde_fous_charge import DUREE_SORTIE_LONGUE_MIN, _est_seance_course, _rendre_seance_facile, _seance_dure
 from services.gemini_client import schema_booleen, schema_entier, schema_liste, schema_objet, schema_texte
+from services import progression
 from services.ia_client import appeler_ia_json
 from services.profil_performance import formater_evaluation, niveaux_par_qualite
 from services.regles_profil import QUOTAS_DISCIPLINES, _jours_fixes_par_discipline, extraire_flags_profil
@@ -661,6 +662,7 @@ def choisir_strategie(
         return None
     blocs = decouper_blocs(semaines)
     ctx = _Contexte(blocs, profil_entrainement, evaluation)
+    progression.etape(f"Choix du thème de chacun des {len(blocs)} blocs d'entraînement")
     reponse = None
     try:
         reponse = appeler_ia_json(
@@ -672,11 +674,15 @@ def choisir_strategie(
             suivi=suivi,
         )
     except RuntimeError as exc:
-        print(f"[Macro] Thèmes des blocs choisis par l'application, l'IA n'a pas répondu : {exc}", flush=True)
+        progression.journal(f"[Macro] Thèmes des blocs choisis par l'application, l'IA n'a pas répondu : {exc}")
     strategie = construire_strategie(blocs, profil_entrainement, evaluation, reponse)
     for b in strategie["blocs"]:
-        print(f"[Macro] Bloc {b['bloc']} (S{b['semaine_debut']:02d}-S{b['semaine_fin']:02d}) : {b['libelle']}, "
-              f"séances {' + '.join(b['types'])}.", *b["corrections"], flush=True)
+        progression.journal(f"[Macro] Bloc {b['bloc']} (S{b['semaine_debut']:02d}-S{b['semaine_fin']:02d}) : {b['libelle']}, "
+                            f"séances {' + '.join(b['types'])}.", *b["corrections"])
+    progression.terminer_etape(
+        f"Thèmes des {len(blocs)} blocs choisis "
+        + ("par l'IA" if strategie["source"] == "ia" else "par l'application (réponse de l'IA absente ou inutilisable)")
+    )
     return strategie
 
 

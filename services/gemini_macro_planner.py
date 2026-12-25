@@ -26,6 +26,7 @@ from services.gemini_client import (
     schema_objet,
     schema_texte,
 )
+from services import progression
 from services.ia_client import appeler_ia_json
 from services.regles_profil import extraire_flags_profil, normaliser_jour_fr
 from services.moments_journee import CONSIGNE_MOMENT, MOMENTS_PROPOSES
@@ -782,6 +783,7 @@ def generate_macro_plan_with_gemini(
 
     # Reprise d'une génération interrompue de ce même plan : ses semaines ne sont pas redemandées à l'IA, et le
     # repère de départ reste celui avec lequel S01 a été demandée, même si des séances ont été synchronisées depuis
+    progression.etape("Calcul du point de départ et de la structure de saison")
     signature = _signature_generation(profil_ent_complet, start_monday, nb_semaines, race_date)
     interrompue = _charger_generation_interrompue(signature)
     if interrompue:
@@ -794,6 +796,10 @@ def generate_macro_plan_with_gemini(
         reference = calculer_reference_depart(lundi_base, profil_ent_complet)
     # Structure de saison calculée depuis le repère : identique à la reprise (même repère, mêmes réglages du profil)
     structure = calculer_structure_saison(lundi_base, nb_semaines, reference, profil_ent_complet, race_date)
+    progression.terminer_etape(
+        f"Point de départ et structure de saison calculés ({nb_semaines} semaines)" if structure
+        else f"Point de départ calculé ({nb_semaines} semaines)"
+    )
     if not themes:
         # Aussi pour une génération commencée par une version sans thèmes : les semaines déjà obtenues les suivront
         with get_connection() as conn:
@@ -819,19 +825,21 @@ def generate_macro_plan_with_gemini(
             if n >= nb_semaines
             else f"seules S{n + 1:02d}..S{nb_semaines:02d} sont demandées à l'IA"
         )
-        print(f"[Macro] Reprise d'une génération interrompue : S01..S{n:02d} déjà obtenues, {suite}.", flush=True)
+        progression.journal(f"[Macro] Reprise d'une génération interrompue : S01..S{n:02d} déjà obtenues, {suite}.")
+        progression.etape(f"Reprise de la génération interrompue : semaines 1 à {n} déjà obtenues, non redemandées")
+        progression.terminer_etape()
     semaines_reprises = len(semaines_collectees)
+    progression.avancer(semaines_reprises, nb_semaines, "semaines")
     if reference:
-        print(
+        progression.journal(
             f"[Macro] Départ calé sur la semaine de charge du {date.fromisoformat(reference['semaine_du']):%d/%m}"
             f"{' (repère de la génération interrompue)' if interrompue else ''} : "
             f"repère = {reference['cible_s01_endurance_min']} min de natation + vélo + course, sortie longue vélo "
-            f">= {reference['sortie_longue_velo_min']} min, course longue >= {reference['sortie_longue_course_min']} min.",
-            flush=True,
+            f">= {reference['sortie_longue_velo_min']} min, course longue >= {reference['sortie_longue_course_min']} min."
         )
     resume = resume_structure(structure) if structure else None
     if resume:
-        print(f"[Macro] Structure de saison : {resume['montee']} ; {resume['reperes']}.", flush=True)
+        progression.journal(f"[Macro] Structure de saison : {resume['montee']} ; {resume['reperes']}.")
 
     if race_date and semaine_course:
         consigne_course = f"Date de course cible : {race_date} (semaine S{semaine_course:02d} du plan complet). " + (
@@ -920,6 +928,8 @@ def generate_macro_plan_with_gemini(
             f"{regle_themes}"
         )
 
+        if not appels_vides:  # une réponse vide est redemandée dans la même étape
+            progression.etape(f"Semaines {num_debut} à {num_fin} sur {nb_semaines} : construction par l'IA")
         ia: dict[str, Any] = {}
         try:
             raw_json = appeler_ia_json(
@@ -952,6 +962,8 @@ def generate_macro_plan_with_gemini(
         nouvelles = bloc_compact.weeks[:taille]
         if not nouvelles:
             appels_vides += 1
+            if appels_vides < MAX_APPELS_VIDES_CONSECUTIFS:
+                progression.alerter("L'IA n'a renvoyé aucune semaine : nouvelle demande")
             if appels_vides >= MAX_APPELS_VIDES_CONSECUTIFS:
                 raise RuntimeError(
                     f"L'IA n'a renvoyé aucune semaine pour S{num_debut:02d}..S{num_fin:02d} "
@@ -963,10 +975,12 @@ def generate_macro_plan_with_gemini(
         appels_vides = 0
 
         if len(nouvelles) < taille:
-            print(
+            progression.journal(
                 f"[{etiquette}] Bloc incomplet ({len(nouvelles)}/{taille} semaines) : "
-                "les semaines manquantes sont redemandées.",
-                flush=True,
+                "les semaines manquantes sont redemandées."
+            )
+            progression.alerter(
+                f"L'IA n'a renvoyé que {len(nouvelles)} semaine(s) sur {taille} : les suivantes sont redemandées"
             )
 
         for cw in nouvelles:
@@ -983,15 +997,19 @@ def generate_macro_plan_with_gemini(
             )
             compactes.append(cw)
         _sauver_generation_en_cours(signature, titre_plan, strategie, compactes, reference, themes)
+        progression.avancer(len(semaines_collectees), nb_semaines, "semaines")
+        progression.terminer_etape(
+            f"Semaines {num_debut} à {num_debut + len(nouvelles) - 1} sur {nb_semaines} obtenues"
+            + (f" avec {libelle_ia}" if libelle_ia else "")
+        )
 
     if reference and semaines_collectees:
         vise = structure["semaines"][0]["endurance_min"] if structure else reference["cible_s01_endurance_min"]
         reference["s01"] = {**_bilan_semaine(semaines_collectees[0]), "vise_endurance_min": vise}
-        print(
+        progression.journal(
             f"[Macro] S01 obtenue : {reference['s01']['endurance_min']} min de natation + vélo + course pour "
             f"{vise} visées, sortie longue vélo {reference['s01']['sortie_longue_velo_min']} min, "
-            f"course longue {reference['s01']['sortie_longue_course_min']} min.",
-            flush=True,
+            f"course longue {reference['s01']['sortie_longue_course_min']} min."
         )
     return MacroPlanPayload(
         plan_title=titre_plan or f"Macro-Planning Triathlon ({len(semaines_collectees)} semaines)",

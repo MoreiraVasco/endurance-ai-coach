@@ -27,6 +27,7 @@ from services.gemini_client import (
     schema_objet,
     schema_texte,
 )
+from services import progression
 from services.ia_client import appeler_ia_json
 
 
@@ -521,6 +522,7 @@ def generer_plan_ia(
         f"{json.dumps(contexte_unifie, ensure_ascii=False, separators=(',', ':'))}"
     )
 
+    progression.etape(f"Programme de la semaine du {lundi_cible:%d/%m} : construction par l'IA")
     ia: dict[str, Any] = {}
     raw_json = appeler_ia_json(
         prompt=prompt,
@@ -530,6 +532,7 @@ def generer_plan_ia(
         usage="hebdo",
         suivi=ia,
     )
+    progression.etape("Vérification des séances proposées : règles de ton profil, charge, jours déjà passés")
     plan_json = nettoyer_et_valider_json(
         raw_json,
         profil_entrainement=profil_entrainement,

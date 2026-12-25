@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from config import HOTES_AUTORISES, NOM_APPLICATION, STATIC_DIR, VERSION
 from core import securite
 from core.database import adopter_nom_actuel_base, init_db
-from routers import accueil, coach, connexions, macro_plan, mise_a_jour, montre, profile, workouts
+from routers import accueil, coach, connexions, macro_plan, mise_a_jour, montre, profile, progression, workouts
 
 
 @asynccontextmanager
@@ -60,6 +60,7 @@ app.include_router(montre.router)
 app.include_router(connexions.router)
 app.include_router(accueil.router)
 app.include_router(mise_a_jour.router)
+app.include_router(progression.router)
 
 
 @app.get("/")

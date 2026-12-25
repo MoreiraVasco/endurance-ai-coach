@@ -153,6 +153,11 @@ Les deux coachs fonctionnent avec l'IA de ton choix. Elle se règle dans la fen�
   * « Modèle » change le modèle sans ressaisir la clé.
 * **IA de secours :** le bouton « Secours » désigne une deuxième IA. Elle prend le relais si la première est en panne, saturée, à court de quota ou de crédit, ou si sa réponse est inexploitable. Une clé refusée ne déclenche pas le relais : l'application te demande de la corriger.
 * **IA affichée :** le programme de la semaine indique l'IA et le modèle qui l'ont écrit, et si c'était celle de secours.
+* **Avancement de la génération :** pendant le macro-planning et le programme de la semaine, un panneau montre où en est le coach, en phrases simples.
+  * Étapes : lecture du profil, structure de saison, thèmes des blocs, chaque bloc de semaines du macro-planning avec une barre « 8 / 20 semaines », vérification et enregistrement.
+  * Imprévus sous l'étape concernée : IA saturée, relance automatique avec son compte à rebours, changement de modèle, relais par l'IA de secours.
+  * « Plus de détails » affiche les lignes techniques de la console du serveur.
+  * Le panneau se ferme seul 15 s après une réussite. En cas d'échec, il reste ouvert avec le message.
 * **Clés :**
   * Elles sont enregistrées dans `.connexions/`, chiffrées avec le compte Windows. Copiées sur un autre PC ou lues depuis un autre compte, elles sont inutilisables.
   * Le serveur ne renvoie jamais une clé à l'interface, seulement ses 4 derniers caractères.
@@ -382,6 +387,7 @@ endurance-ai-coach/
 ├── services/
 │   ├── coach_unifier.py        # Contexte athlète unifié et cadre du profil pour les deux coachs
 │   ├── ia_client.py            # Appels à l'IA choisie, quel que soit le fournisseur : relance, IA de secours, essai
+│   ├── progression.py          # Avancement d'une génération (étapes, imprévus, détail), lu par l'interface
 │   ├── fournisseurs_ia.py      # Fournisseurs d'IA : adresses, vérification des clés, liste des modèles
 │   ├── gemini_client.py        # Appels à Gemini : modèle, cadence, relances, bascule ; schémas de réponse communs
 │   ├── garde_fous.py           # Garde-fou commun : validation des séances proposées par l'IA
@@ -439,6 +445,7 @@ La documentation interactive de toutes les routes est sur `http://127.0.0.1:7255
 |---|---|
 | Tableau de bord et coach hebdo | `GET /api/dashboard`, `POST /api/generer-training` |
 | Coach macro | `POST /api/macro-plan/export-xlsx?weeks=N` (0 = jusqu'à la course) : renvoie le `.xlsx` et l'importe. `GET /api/macro-plan/blocs` : thèmes des blocs |
+| Avancement des générations | `GET /api/progression/{id}` : étapes de la génération lancée avec `?suivi={id}` (coach hebdo ou macro) |
 | Profils et seuils | `GET/POST /api/profils`, `PUT/DELETE /api/profils/{id}`, `POST /api/profils/{id}/activer`, `GET/PUT /api/profil`, `GET /api/profil/seuils-auto`, `POST /api/profil/recalculer-z2-auto` (recalcule aussi les seuils cochés « Auto »), `GET/PUT /api/forces-faiblesses` |
 | Séances et montre | `POST /api/sync-montre`, `POST /api/enrichir-activites`, `POST /api/envoyer-seance-montre`, `GET/DELETE /api/activite/{id}`, `POST /api/activite/{id}/restaurer`, `POST/PUT /api/musculation` |
 | Planning Excel | `POST /api/importer-planning-excel`, `GET /api/planning-excel`, `PATCH /api/planning-excel/seance/{id}`, `GET /api/export-planning-excel`, `POST /api/generer-planning-excel-profil` |
@@ -679,6 +686,7 @@ Aucune dépendance en plus de `requirements.txt` (pas de pytest). Chaque suite t
 | `test_macro_saison`, `test_depart_macro`, `test_allongement`, `test_profil_montee` | Macro-planning : repère de départ, semaines complétées, plafonds, montée du profil |
 | `test_reprise_generation`, `test_reprise_macro` | Génération macro interrompue (503, quota du jour, import en échec) puis reprise |
 | `test_gemini` | Schémas envoyés, relances, bascule de modèle, génération hebdo et macro complètes |
+| `test_progression` | Avancement affiché pendant les générations : étapes, imprévus et compte à rebours, barre des semaines, détail technique, échec, lecture par HTTP pendant l'attente |
 | `test_seuils_auto` | Seuil course, FTP et CSS calculés d'après les séances (efforts prouvés durs, tests natation), cases « Auto », routes, ancienne base |
 | `test_fc_zones` | FC de repos et FC max, plafond Z2, temps en zones, synchro de récupération, TRIMP, préfixe Garmin |
 | `test_coros_bout_en_bout`, `test_envoi_coros` | COROS : connexion, import FIT, envoi des séances du plan (faux serveur) |

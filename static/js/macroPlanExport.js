@@ -3,6 +3,7 @@ import { parseJsonResponse } from "./api.js";
 import { afficherToast, changerOnglet, chargerDashboard } from "./main.js";
 import { enregistrerProfilSiModifie, fermerModalObjectif } from "./ui_profile.js";
 import { exigerIA, ouvrirFenetreSelonErreur } from "./ui_connexions.js";
+import { demarrerSuivi } from "./ui_progression.js";
 
 export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, profileId = null } = {}) {
   // Sans IA connectée, la fenêtre ⚙ Connexions s'ouvre à la place
@@ -37,16 +38,15 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
 
   const libelleHorizon = nbSemaines === 0 ? "jusqu'à la course" : `${nbSemaines} sem.`;
   const idProfilAvant = state.profilEntrainementActif?.id ?? null;
-  afficherToast(
-    `Génération du macro-planning IA (${libelleHorizon}) à partir du profil et des 28 derniers jours d'entraînement : ` +
-      "le plan est construit par blocs de 8 semaines (1 à 2 min par bloc, bien plus avec une IA locale). Si l'IA sature, " +
-      "les semaines déjà générées sont gardées et reprises à la relance...",
-    "info",
-    true
+  // Panneau d'avancement : étapes de la génération, relues sur le serveur pendant l'attente
+  const suivi = demarrerSuivi(
+    `Macro-planning IA (${libelleHorizon})`,
+    "Construit par blocs de 8 semaines : 1 à 2 min par bloc, bien plus avec une IA locale. Si l'IA sature, les " +
+      "semaines déjà obtenues sont gardées et reprises à la relance."
   );
 
   try {
-    const params = new URLSearchParams({ weeks: String(nbSemaines) });
+    const params = new URLSearchParams({ weeks: String(nbSemaines), suivi: suivi.id });
     if (idProfil !== null && idProfil !== undefined) {
       params.set("profile_id", String(idProfil));
     }
@@ -74,6 +74,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
     link.click();
     link.remove();
     window.URL.revokeObjectURL(url);
+    await suivi.terminer(true);
 
     if (typeof fermerModalObjectif === "function") {
       fermerModalObjectif();
@@ -91,6 +92,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
       "success"
     );
   } catch (err) {
+    await suivi.terminer(false, err.message);
     afficherToast("Erreur génération Excel IA : " + err.message, "error", true);
     ouvrirFenetreSelonErreur(err.message);
   } finally {

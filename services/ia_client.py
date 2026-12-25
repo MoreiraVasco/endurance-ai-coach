@@ -21,7 +21,7 @@ from google.genai import types
 
 from core import connexions_ia
 from services import fournisseurs_ia as fournisseurs
-from services import gemini_client
+from services import gemini_client, progression
 from services.gemini_client import ErreurIA, extraire_bloc_json, schema_objet, schema_texte
 
 _LOCK_IA = threading.Lock()  # une demande à la fois : une IA locale n'en traite qu'une, et les quotas sont comptés
@@ -326,13 +326,18 @@ def _appeler_connexion(connexion: dict, prompt: str, etiquette: str, temperature
     temperature_active = None if connexion["fournisseur"] == "openai" else temperature
     schema_actif = schema
     relance_faite = False
+    if _LOCK_IA.locked():
+        progression.preciser("En attente : une autre demande à l'IA est en cours")
     with _LOCK_IA:
         while True:
             mentions = (" • sans schéma" if schema is not None and schema_actif is None else "") + (
                 " • relance" if relance_faite else "")
-            print(
-                f"[{datetime.now().strftime('%H:%M:%S')}] Appel IA ({etiquette}) • {nom_complet(connexion)}{mentions}...",
-                flush=True,
+            progression.journal(
+                f"[{datetime.now().strftime('%H:%M:%S')}] Appel IA ({etiquette}) • {nom_complet(connexion)}{mentions}..."
+            )
+            progression.preciser(
+                f"{'Nouvel essai envoyé' if relance_faite else 'Demande envoyée'} à {nom_complet(connexion)} : en attente "
+                "de sa réponse" + (" (une IA locale peut mettre plusieurs minutes)" if connexion["fournisseur"] == "locale" else "")
             )
             debut = time.monotonic()
             try:
@@ -343,7 +348,7 @@ def _appeler_connexion(connexion: dict, prompt: str, etiquette: str, temperature
                 resultat = _APPELS[protocole](connexion, prompt, temperature_active, schema_actif, suivi)
             except ErreurIA as exc:
                 finale = _erreur_finale(connexion, exc, relance_faite)
-                print(f"[{etiquette}] Échec ({exc.nature}) : {finale}", flush=True)
+                progression.journal(f"[{etiquette}] Échec ({exc.nature}) : {finale}")
                 if exc.nature == "temperature" and temperature_active is not None:
                     temperature_active = None
                     continue
@@ -354,15 +359,21 @@ def _appeler_connexion(connexion: dict, prompt: str, etiquette: str, temperature
                 temporaire = relancer and connexion["fournisseur"] != "locale" and exc.nature in NATURES_RELANCABLES
                 if not relance_faite and (temporaire or exc.nature == "reponse"):
                     relance_faite = True
+                    delai = 0.0
                     if exc.nature != "reponse":
                         defaut = DELAI_RELANCE_SERVEUR_SEC if exc.nature == "serveur" else DELAI_RELANCE_QUOTA_MINUTE_SEC
-                        gemini_client._pause(min(DELAI_RELANCE_MAX_SEC, getattr(exc, "attente", 0) or defaut))
+                        delai = min(DELAI_RELANCE_MAX_SEC, getattr(exc, "attente", 0) or defaut)
+                    progression.alerter(
+                        gemini_client.PHRASES_RELANCE[exc.nature].format(nom=f"« {connexion['nom']} »"), delai
+                    )
+                    if delai:
+                        gemini_client._pause(delai)
                     continue
+                progression.preciser(f"Pas de réponse utilisable de {nom_complet(connexion)}")
                 raise finale from exc
-            print(
-                f"[{datetime.now().strftime('%H:%M:%S')}] Succès ({etiquette}) en {round(time.monotonic() - debut, 1)} s.",
-                flush=True,
-            )
+            duree = round(time.monotonic() - debut, 1)
+            progression.journal(f"[{datetime.now().strftime('%H:%M:%S')}] Succès ({etiquette}) en {duree} s.")
+            progression.preciser(f"Réponse reçue de {nom_complet(connexion)} en {round(duree)} s")
             return resultat
 
 
@@ -408,7 +419,8 @@ def appeler_ia_json(
         if secours is None or exc.nature not in LIBELLES_SECOURS:
             raise
         motif = LIBELLES_SECOURS[exc.nature]
-        print(f"[{etiquette}] « {principale['nom']} » : {motif}. Relais par l'IA de secours « {secours['nom']} ».", flush=True)
+        progression.journal(f"[{etiquette}] « {principale['nom']} » : {motif}. Relais par l'IA de secours « {secours['nom']} ».")
+        progression.alerter(f"« {principale['nom']} » : {motif}. L'IA de secours « {secours['nom']} » prend le relais")
     try:
         resultat = _appeler(secours, prompt, etiquette, temperature, schema, usage, True, suivi)
     except ErreurIA as exc:

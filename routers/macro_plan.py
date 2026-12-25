@@ -2,6 +2,7 @@ import asyncio
 import re
 import traceback
 from datetime import date, datetime
+from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Query
@@ -11,6 +12,7 @@ from core.database import get_connection
 from core.repo_profils import activer_profil_entrainement, get_profil_athlete
 from core.utils import lundi_semaine_cible
 from services.excel_macro_exporter import build_macro_plan_xlsx
+from services import progression
 from services.excel_service import importer_fichier_excel
 from services.gemini_macro_planner import effacer_generation_en_cours, generate_macro_plan_with_gemini
 from services.strategie_blocs import enregistrer_strategie, lire_strategie, strategie_affichee
@@ -20,6 +22,7 @@ router = APIRouter(prefix="/api/macro-plan", tags=["Macro Planning IA"])
 
 
 def _generer_macro_plan_sync(weeks: int, profile_id: int | None) -> tuple[bytes, str, dict]:
+    progression.etape("Lecture de ton profil et de tes 28 derniers jours d'entraînement")
     today = date.today()
     # Même règle que le Coach Hebdo : S01 = semaine en cours (lundi-vendredi) ou suivante (week-end)
     start_monday = lundi_semaine_cible(today)
@@ -58,6 +61,7 @@ def _generer_macro_plan_sync(weeks: int, profile_id: int | None) -> tuple[bytes,
         race_date=race_date,
     )
 
+    progression.etape("Création du fichier Excel et import dans ton planning")
     xlsx_stream = build_macro_plan_xlsx(plan=macro_plan, context=context)
     xlsx_bytes = xlsx_stream.getvalue()
 
@@ -93,20 +97,23 @@ def lire_blocs():
 async def export_macro_planning_excel(
     weeks: int = Query(default=0, ge=0, le=52),
     profile_id: int | None = Query(default=None),
+    suivi: Annotated[str | None, Query(pattern=progression.MOTIF_IDENTIFIANT)] = None,
 ) -> StreamingResponse:
-    try:
-        xlsx_bytes, filename, resume = await asyncio.to_thread(
-            _generer_macro_plan_sync, weeks, profile_id
-        )
-    except ValueError as exc:
-        traceback.print_exc()
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        traceback.print_exc()
-        raise HTTPException(
-            status_code=500,
-            detail=f"Échec de la génération du macro-planning : {exc}",
-        ) from exc
+    # `suivi` : identifiant choisi par l'interface pour afficher l'avancement (GET /api/progression/{suivi})
+    with progression.suivre(suivi, "Macro-planning IA"):
+        try:
+            xlsx_bytes, filename, resume = await asyncio.to_thread(
+                _generer_macro_plan_sync, weeks, profile_id
+            )
+        except ValueError as exc:
+            traceback.print_exc()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            traceback.print_exc()
+            raise HTTPException(
+                status_code=500,
+                detail=f"Échec de la génération du macro-planning : {exc}",
+            ) from exc
 
     entetes = {"Content-Disposition": f'attachment; filename="{filename}"'}
     # Semaines reprises d'une génération interrompue, signalées par l'interface

@@ -16,6 +16,7 @@ from google.genai import types
 
 import config
 from core import connexions_ia
+from services import progression
 
 
 _LOCK_GEMINI = threading.Lock()
@@ -43,6 +44,12 @@ LIBELLES_NATURE_ERREUR = {
     "cle": "clé API refusée",
     "autre": "erreur",
 }
+# Imprévus affichés dans l'avancement d'une génération (services/progression.py), aussi pour les autres IA (ia_client)
+PHRASES_RELANCE = {
+    "serveur": "{nom} ne répond pas (saturation ou réseau) : nouvel essai automatique",
+    "quota_minute": "Trop de demandes en une minute chez {nom} : nouvel essai automatique",
+    "reponse": "Réponse de {nom} inexploitable : nouvelle demande",
+}
 _NOMS_ERREURS_RESEAU = {"ConnectError", "ConnectTimeout", "ReadTimeout", "ReadError", "RemoteProtocolError", "Timeout"}
 
 
@@ -68,7 +75,8 @@ def _attendre_fenetre_rpm() -> None:
     ecoule = time.monotonic() - _DERNIER_APPEL_TS
     if _DERNIER_APPEL_TS > 0 and ecoule < INTERVALLE_MIN_RPM_SEC:
         attente = round(INTERVALLE_MIN_RPM_SEC - ecoule, 1)
-        print(f"[Régulation RPM] Pause de {attente}s avant appel Gemini...", flush=True)
+        progression.journal(f"[Régulation RPM] Pause de {attente}s avant appel Gemini...")
+        progression.preciser("Courte pause : Google limite le nombre de demandes par minute", attente)
         _pause(attente)
     _DERNIER_APPEL_TS = time.monotonic()
 
@@ -316,6 +324,8 @@ def appeler_gemini_json(
     choisi = (connexion or {}).get("modele") or modele_gemini(usage)
     modeles = list(dict.fromkeys((choisi, modele_gemini())))
     vertex = False
+    if _LOCK_GEMINI.locked():
+        progression.preciser("En attente : une autre demande à l'IA est en cours")
     with _LOCK_GEMINI:
         for rang, modele in enumerate(modeles):
             schema_actif = schema
@@ -330,9 +340,12 @@ def appeler_gemini_json(
                     + (" • relance" if relance_faite else "")
                     + (" • Vertex AI" if vertex else "")
                 )
-                print(
-                    f"[{datetime.now().strftime('%H:%M:%S')}] Appel Gemini ({etiquette}) • modèle='{modele}'{mentions}...",
-                    flush=True,
+                progression.journal(
+                    f"[{datetime.now().strftime('%H:%M:%S')}] Appel Gemini ({etiquette}) • modèle='{modele}'{mentions}..."
+                )
+                progression.preciser(
+                    f"{'Nouvel essai envoyé' if relance_faite else 'Demande envoyée'} à Gemini ({modele}) : "
+                    "en attente de sa réponse"
                 )
                 debut = time.time()
                 try:
@@ -343,35 +356,35 @@ def appeler_gemini_json(
                         vertex = True  # clé Vertex AI : même essai, côté Vertex
                         continue
                     if nature == "schema" and schema_actif is not None:
-                        print(f"[{etiquette}] Schéma de réponse refusé ({_texte_erreur(exc)}) : nouvel essai sans schéma.", flush=True)
+                        progression.journal(f"[{etiquette}] Schéma de réponse refusé ({_texte_erreur(exc)}) : nouvel essai sans schéma.")
                         schema_actif = None
                         continue
                     if nature in NATURES_RELANCABLES and not relance_faite and (relancer or nature == "reponse"):
                         relance_faite = True
                         delai = _delai_relance(nature, exc)
                         libelle = LIBELLES_NATURE_ERREUR[nature]
-                        print(
+                        progression.journal(
                             f"[{etiquette}] {libelle[0].upper()}{libelle[1:]} ({_texte_erreur(exc)}) : "
-                            f"relance automatique{f' dans {round(delai)} s' if delai else ''}.",
-                            flush=True,
+                            f"relance automatique{f' dans {round(delai)} s' if delai else ''}."
                         )
+                        progression.alerter(PHRASES_RELANCE[nature].format(nom="Gemini"), delai)
                         _pause(delai)
                         continue
                     break
-                print(
-                    f"[{datetime.now().strftime('%H:%M:%S')}] Succès ({etiquette}) en {round(time.time() - debut, 1)} s.",
-                    flush=True,
-                )
+                duree = round(time.time() - debut, 1)
+                progression.journal(f"[{datetime.now().strftime('%H:%M:%S')}] Succès ({etiquette}) en {duree} s.")
+                progression.preciser(f"Réponse reçue de Gemini ({modele}) en {round(duree)} s")
                 if suivi is not None:
                     suivi["modele"] = modele
                 return resultat
             if nature in NATURES_BASCULE and rang + 1 < len(modeles):
-                print(
+                progression.journal(
                     f"[{etiquette}] Modèle '{modele}' indisponible ({LIBELLES_NATURE_ERREUR[nature]}) : "
-                    f"bascule sur '{modeles[rang + 1]}'.",
-                    flush=True,
+                    f"bascule sur '{modeles[rang + 1]}'."
                 )
+                progression.alerter(f"Modèle « {modele} » indisponible : passage au modèle « {modeles[rang + 1]} »")
                 continue
+            progression.preciser(f"Pas de réponse utilisable de Gemini ({modele})")
             raise _erreur_gemini_finale(nature, modele, derniere, libelle_cle, relance_faite) from derniere
     raise RuntimeError("Aucun modèle Gemini configuré.")  # inatteignable : `modeles` n'est jamais vide
 

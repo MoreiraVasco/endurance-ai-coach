@@ -1,6 +1,7 @@
 import { ETATS_FORME, NIVEAUX_OBJECTIF, state } from "./state.js";
 import * as api from "./api.js";
 import { genererMacroPlanningExcelIA } from "./macroPlanExport.js";
+import { demarrerSuivi } from "./ui_progression.js";
 
 import {
   ouvrirModalObjectif,
@@ -401,17 +402,19 @@ export async function lancerAction(url, btn, corps = null) {
   const contenuOrig = zoneTexte.innerHTML;
   btn.disabled = true;
   zoneTexte.innerText = "En cours...";
+  // Programme de la semaine : panneau d'avancement, relu sur le serveur pendant l'attente
+  let suivi = null;
   if (url.includes("generer-training")) {
-    const etatTxt = corps && corps.etat && corps.etat !== "rien" ? ` (état : ${ETATS_FORME[corps.etat] || corps.etat})` : "";
-    afficherToast(
-      `Génération du plan IA selon le profil « ${state.profilEntrainementActif?.nom_profil || "actif"} »${etatTxt}...`,
-      "info",
-      true
+    const etatTxt = corps && corps.etat && corps.etat !== "rien" ? `, état : ${ETATS_FORME[corps.etat] || corps.etat}` : "";
+    suivi = demarrerSuivi(
+      "Programme de la semaine",
+      `Profil « ${state.profilEntrainementActif?.nom_profil || "actif"} »${etatTxt}.`
     );
   }
 
   try {
-    const data = await api.apiPostAction(url, corps);
+    const data = await api.apiPostAction(suivi ? `${url}?suivi=${encodeURIComponent(suivi.id)}` : url, corps);
+    if (suivi) await suivi.terminer(true);
 
     if (url.includes("sync-montre")) {
       const nomMarque = NOMS_MARQUES[data.marque] || NOMS_MARQUES.garmin;
@@ -454,6 +457,7 @@ export async function lancerAction(url, btn, corps = null) {
     }
     await chargerDashboard();
   } catch (e) {
+    if (suivi) await suivi.terminer(false, e.message);
     afficherToast("Erreur : " + e.message, "error", true);
     // IA ou compte de la montre à connecter : la fenêtre concernée s'ouvre
     ouvrirFenetreSelonErreur(e.message);

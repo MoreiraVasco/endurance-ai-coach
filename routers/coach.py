@@ -2,8 +2,8 @@ import asyncio
 import json
 from datetime import date, datetime, timedelta
 from itertools import groupby
-from typing import Literal
-from fastapi import APIRouter, HTTPException
+from typing import Annotated, Literal
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from core.database import get_connection
@@ -24,6 +24,7 @@ from core.repo_profils import (
     lister_profils_entrainement,
 )
 from core.utils import date_du_jour_semaine, lundi_semaine_cible
+from services import progression
 from services.coach_unifier import synchroniser_plan_hebdo_vers_macro
 from services.coros_seances import motif_non_envoyable
 from services.excel_service import charger_planning_excel
@@ -42,6 +43,7 @@ class EtatFormeInput(BaseModel):
 
 
 def _generer_training_sync(etat_forme: dict | None = None) -> dict:
+    progression.etape("Lecture de ton profil et de ta semaine d'entraînement")
     with get_connection() as conn:
         profil_athlete = get_profil_athlete(conn)
         profil_entrainement = get_profil_entrainement_actif(conn)
@@ -68,6 +70,7 @@ def _generer_training_sync(etat_forme: dict | None = None) -> dict:
     )
     plan_obj = json.loads(json_valide)
 
+    progression.etape("Enregistrement du programme")
     with get_connection() as conn:
         sync_info = synchroniser_plan_hebdo_vers_macro(conn, plan_obj)
         if sync_info:
@@ -154,13 +157,18 @@ def obtenir_dashboard():
 
 
 @router.post("/generer-training")
-async def generer_training(etat_forme: EtatFormeInput | None = None):
-    try:
-        plan = await asyncio.to_thread(
-            _generer_training_sync, etat_forme.model_dump() if etat_forme else None
-        )
-        return {"status": "ok", "plan": plan}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+async def generer_training(
+    etat_forme: EtatFormeInput | None = None,
+    suivi: Annotated[str | None, Query(pattern=progression.MOTIF_IDENTIFIANT)] = None,
+):
+    # `suivi` : identifiant choisi par l'interface pour afficher l'avancement (GET /api/progression/{suivi})
+    with progression.suivre(suivi, "Programme de la semaine"):
+        try:
+            plan = await asyncio.to_thread(
+                _generer_training_sync, etat_forme.model_dump() if etat_forme else None
+            )
+            return {"status": "ok", "plan": plan}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
