@@ -74,12 +74,23 @@ export const state = {
   exercicesMuscu: [],
   muscuEditId: null,
 
-  // Planning Excel
+  // Planning Excel. Semaine (code) et séance (id) ouvertes dans le calendrier : null = choix par défaut, la semaine
+  // en cours et sa prochaine séance. planExcelAffiche : fichier et date d'import du plan à l'écran
   planningExcelActuel: { actif: false },
-  sousOngletExcelActif: "quotidien",
-  modeVueQuotidienExcel: "grouped",
+  planExcelAffiche: null,
+  sousOngletExcelActif: "semaine",
+  semaineExcel: null,
+  seanceExcel: null,
+  consignesSemaineDepliees: false,
+  nbSeancesListe: 40,
   ongletBrutExcelActif: 0,
   seanceExcelEnEditionId: null,
+
+  // Téléphone : séances dépliées ou repliées par l'athlète (clé de la fiche → ouverte), jours passés de la semaine,
+  // et jour affiché comme « aujourd'hui »
+  seancesDepliees: new Map(),
+  joursPassesDeplies: false,
+  jourAffiche: null,
 
   // Montre synchronisée (garmin ou coros), état des connexions, suivi d'une connexion COROS en cours et
   // formulaire Garmin rouvert pour se reconnecter

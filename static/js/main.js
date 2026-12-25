@@ -39,28 +39,37 @@ import { chargerThemesBlocs, enregistrerForcesFaiblesses, proposerSeuilEstime } 
 import {
   styleBadgeDiscipline,
   changerSousOngletExcel,
-  majCompteurSousOngletExcel,
-  changerModeVueQuotidien,
   allerSemaineCibleExcel,
-  ouvrirSemaineDansQuotidien,
-  naviguerSemaineExcel,
+  ouvrirSemaineDansCalendrier,
+  voirSeanceDansCalendrier,
+  filtrerSeancesExcel,
   reinitialiserFiltresExcel,
+  afficherPlusDeSeances,
   styleBadgeStatutExcel,
   correspondDisciplineExcel,
   renderPageProgrammeExcel,
-  renderPlanningQuotidienExcel,
-  renderLigneSeanceExcel,
   changerStatutSeanceExcel,
+  basculerSeanceFaite,
   ouvrirModalNoteExcel,
   fermerModalNoteExcel,
   enregistrerNoteSeanceExcel,
-  renderVueMacroHebdoExcel,
   renderReperesEtNutritionExcel,
   renderReglesEtFeuillesBrutesExcel,
   selectionnerFeuilleBruteExcel,
   renderFeuilleBruteActive,
   importerPlanningExcel
 } from "./ui_planning.js";
+import {
+  basculerConsignesSemaine,
+  centrerFriseExcel,
+  naviguerSemaineExcel,
+  ouvrirSeanceExcel,
+  ouvrirSemaineExcel,
+  revenirSemaineEnCours
+} from "./ui_calendrier.js";
+import { jourAfficheDepasse, memoriserJoursPasses, renderAujourdhui } from "./ui_aujourdhui.js";
+import { memoriserDepliage } from "./ui_seance.js";
+import { dateCourte, dateLongue } from "./formats.js";
 import {
   ouvrirModalMuscu,
   fermerModalMuscu,
@@ -219,14 +228,23 @@ const ICONE_COURSE_PRINCIPALE =
 const ICONE_COURSE_INTERMEDIAIRE =
   '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 22V2l10 5-10 5"/></svg>';
 
+const compteDeJours = (jours) => (jours > 0 ? `J-${jours}` : jours < 0 ? `J+${-jours}` : "Jour J");
+
 function htmlPuceSaison(icone, nom, precision = "", jours = null) {
   let compte = "";
   if (Number.isFinite(jours)) {
-    const texte = jours > 0 ? `J-${jours}` : jours < 0 ? `J+${-jours}` : "Jour J";
-    compte = `<span class="-mr-1 ml-0.5 shrink-0 rounded-full bg-white/10 px-1.5 py-px font-bold tabular-nums text-white">${texte}</span>`;
+    compte = `<span class="-mr-1 ml-0.5 shrink-0 rounded-full bg-white/10 px-1.5 py-px font-bold tabular-nums text-white">${compteDeJours(jours)}</span>`;
   }
   const detail = precision ? `<span class="shrink-0 opacity-70">${escapeHtml(precision)}</span>` : "";
   return `${icone}<span class="truncate font-semibold">${escapeHtml(nom)}</span>${detail}${compte}`;
+}
+
+// En-tête du téléphone : la course visée et son compte à rebours, puis la prochaine étape de la saison
+function majEnteteTelephone(nom, detail) {
+  const zoneNom = document.getElementById("entete-course-nom");
+  const zoneDetail = document.getElementById("entete-course-detail");
+  if (zoneNom) zoneNom.innerText = nom;
+  if (zoneDetail) zoneDetail.innerText = detail;
 }
 
 export function majCompteARebours() {
@@ -241,6 +259,7 @@ export function majCompteARebours() {
     badge.innerHTML = htmlPuceSaison(ICONE_COURSE_PRINCIPALE, "Aucun objectif configuré");
     badge.title = "Créer un profil d'entraînement et son objectif";
     if (menuProfil) menuProfil.innerText = "Aucun profil actif";
+    majEnteteTelephone("Aucun objectif", "Touche ici pour en créer un");
     return;
   }
 
@@ -249,6 +268,7 @@ export function majCompteARebours() {
   if (menuProfil) menuProfil.innerText = nomProfil;
 
   // Prochain objectif intermédiaire (course pendant la prépa)
+  let prochaineEtape = "";
   const badgeInter = document.getElementById("objectif-intermediaire-badge");
   if (badgeInter) {
     const d = new Date();
@@ -260,6 +280,7 @@ export function majCompteARebours() {
       const jours = Math.round(
         (new Date(`${prochain.date}T12:00:00`) - new Date(`${aujourdHui}T12:00:00`)) / 86400000
       );
+      prochaineEtape = `${prochain.nom} • ${compteDeJours(jours)}`;
       badgeInter.innerHTML = htmlPuceSaison(ICONE_COURSE_INTERMEDIAIRE, prochain.nom, formaterDateFr(prochain.date), jours);
       badgeInter.title = `Objectif intermédiaire — envie de performer : ${NIVEAUX_OBJECTIF[prochain.niveau] || ""}`;
       badgeInter.classList.remove("hidden");
@@ -278,7 +299,12 @@ export function majCompteARebours() {
         `${p.quotas_ia_auto_renfo ? "IA" : p.nb_renfo} Renfo`
       ].join(", ");
   const ech = p.echeance || {};
-  if (ech.valide && ech.jours_restants !== null && ech.jours_restants !== undefined) {
+  const echeanceConnue = ech.valide && ech.jours_restants !== null && ech.jours_restants !== undefined;
+  majEnteteTelephone(
+    echeanceConnue ? `${nomComp} • ${compteDeJours(ech.jours_restants)}` : nomComp,
+    prochaineEtape || ech.phase_periodisation || p.format_epreuve || ""
+  );
+  if (echeanceConnue) {
     badge.innerHTML = htmlPuceSaison(
       ICONE_COURSE_PRINCIPALE,
       nomComp,
@@ -298,28 +324,32 @@ export function majCompteARebours() {
   }
 }
 
+const TELEPHONE = window.matchMedia("(max-width: 767px)");
+
 export function changerOnglet(nom) {
   const onglets = ["plan", "excel", "charts", "history"];
   onglets.forEach((key) => {
-    const panel = document.getElementById(`tab-panel-${key}`);
-    const btn = document.getElementById(`tab-btn-${key}`);
-    if (!panel || !btn) return;
-
-    if (key === nom) {
-      panel.classList.remove("hidden");
-      btn.classList.remove("text-slate-400", "hover:text-slate-200");
-      btn.classList.add("bg-sky-500", "text-slate-950");
-    } else {
-      panel.classList.add("hidden");
-      btn.classList.remove("bg-sky-500", "text-slate-950");
-      btn.classList.add("text-slate-400", "hover:text-slate-200");
+    document.getElementById(`tab-panel-${key}`)?.classList.toggle("hidden", key !== nom);
+    // Deux barres d'onglets : en haut de la page sur ordinateur, en bas de l'écran sur téléphone
+    for (const id of [`tab-btn-${key}`, `tab-nav-${key}`]) {
+      const btn = document.getElementById(id);
+      if (key === nom) btn?.setAttribute("aria-current", "page");
+      else btn?.removeAttribute("aria-current");
     }
   });
+  document.getElementById("aujourdhui")?.classList.toggle("hidden", nom !== "plan");
+  // Indicateurs : masqués sur le plan Excel, qui a besoin de la hauteur, et sur l'historique du téléphone
+  const indicateurs = document.getElementById("indicateurs");
+  indicateurs?.classList.toggle("hidden", nom === "excel");
+  indicateurs?.classList.toggle("max-md:hidden", nom === "history");
+  // La barre du bas reste sous le pouce tout au long d'une page : le nouvel onglet s'ouvre à son début
+  if (TELEPHONE.matches) window.scrollTo(0, 0);
 
   if (window.location.hash !== `#${nom}`) {
     history.replaceState(null, "", `#${nom}`);
   }
 
+  if (nom === "excel") centrerFriseExcel();
   if (nom === "charts") {
     if (state.macroVolumeChartInstance) state.macroVolumeChartInstance.resize();
     if (state.efChartInstance) state.efChartInstance.resize();
@@ -393,7 +423,7 @@ export async function confirmerGenerationTraining() {
 }
 
 // Texte d'un bouton d'action : son élément [data-texte] s'il en a un (l'icône reste en place), sinon tout le bouton
-function zoneTexteBouton(btn) {
+export function zoneTexteBouton(btn) {
   return btn.querySelector("[data-texte]") || btn;
 }
 
@@ -496,26 +526,27 @@ export async function envoyerVersMontre(idx, btn) {
     .slice(0, idx)
     .filter((s) => (s.date_iso || s.jour) === jourSeance)
     .map((s) => s.discipline || "");
-  const txtOrig = btn.innerText;
+  const zoneTexte = zoneTexteBouton(btn);
+  const txtOrig = zoneTexte.innerText;
   btn.disabled = true;
-  btn.innerText = "Envoi...";
+  zoneTexte.innerText = "Envoi...";
 
   try {
     const data = await api.apiEnvoyerSeanceMontre(seance, disciplinesAvant);
     if (data.marque !== "coros") {
-      btn.innerText = `Planifié (${data.date_planifiee})`;
-      afficherToast(`Séance envoyée sur Garmin Connect pour le ${data.date_planifiee} !`, "success");
+      zoneTexte.innerText = `Planifié (${dateCourte(data.date_planifiee) || data.date_planifiee})`;
+      afficherToast(`Séance envoyée sur Garmin Connect pour le ${dateLongue(data.date_planifiee) || data.date_planifiee} !`, "success");
       return;
     }
     const jour = formaterDateFr(data.date_planifiee);
     let message = (MESSAGES_ENVOI_COROS[data.action] || MESSAGES_ENVOI_COROS.creee)(jour);
     if (data.autres_seances?.length) message += ` Déjà prévu ce jour-là : ${data.autres_seances.join(", ")}.`;
     if (data.remarque) message += ` ${data.remarque}`;
-    btn.innerText = data.action === "inchangee" ? "Déjà à jour" : `Planifié (${seance.date_fr || jour})`;
+    zoneTexte.innerText = data.action === "inchangee" ? "Déjà à jour" : `Planifié (${seance.date_fr || jour})`;
     afficherToast(message, "success");
   } catch (e) {
     btn.disabled = false;
-    btn.innerText = txtOrig;
+    zoneTexte.innerText = txtOrig;
     afficherToast(`Erreur ${marque} : ` + e.message, "error");
     ouvrirFenetreSelonErreur(e.message);
   }
@@ -569,6 +600,7 @@ export async function chargerDashboard() {
     chargerThemesBlocs();
 
     renderPlanIA(data.rapport);
+    renderAujourdhui();
 
     state.toutesActivites = data.activites || [];
     renderActivites();
@@ -603,6 +635,11 @@ document.addEventListener("keydown", (e) => {
     fermerModalMontre();
     fermerModalConnexions();
   }
+});
+
+// Page restée ouverte depuis la veille (onglet du téléphone en arrière-plan) : « Aujourd'hui » doit rester vrai au retour
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && jourAfficheDepasse()) chargerDashboard();
 });
 
 // Exposition globale pour les attributs HTML (onclick, onchange, oninput) en mode ES Module
@@ -650,8 +687,10 @@ Object.assign(window, {
   ajouterObjectifIntermediaire,
   ajouterSerieMuscu,
   ajusterSerieMuscu,
+  afficherPlusDeSeances,
   allerSemaineCibleExcel,
-  changerModeVueQuotidien,
+  basculerConsignesSemaine,
+  basculerSeanceFaite,
   changerOnglet,
   changerSousOngletExcel,
   changerStatutSeanceExcel,
@@ -678,6 +717,7 @@ Object.assign(window, {
   majChampsSeuilsAuto,
   fermerModalProfil,
   filtrerHistorique,
+  filtrerSeancesExcel,
   formaterDateFr,
   formaterDureeMin,
   genererMacroPlanningExcelIA,
@@ -690,8 +730,9 @@ Object.assign(window, {
   majCompteARebours,
   majAlerteNatation,
   majCompteurSeancesObjectif,
-  majCompteurSousOngletExcel,
   majObjectifIntermediaire,
+  memoriserDepliage,
+  memoriserJoursPasses,
   naviguerSemaineExcel,
   nouveauProfilObjectif,
   ouvrirDetailSeance,
@@ -702,7 +743,9 @@ Object.assign(window, {
   ouvrirModalNoteExcel,
   ouvrirModalObjectif,
   ouvrirModalProfil,
-  ouvrirSemaineDansQuotidien,
+  ouvrirSeanceExcel,
+  ouvrirSemaineDansCalendrier,
+  ouvrirSemaineExcel,
   peuplerSelecteurProfilsObjectif,
   proposerSeuilEstime,
   recalculerZ2AutoSite,
@@ -716,17 +759,15 @@ Object.assign(window, {
   renderExercicesMuscu,
   renderFeuilleBruteActive,
   renderGraphiques,
-  renderLigneSeanceExcel,
   renderObjectifsIntermediaires,
   renderPageProgrammeExcel,
   renderPlanIA,
-  renderPlanningQuotidienExcel,
   renderProfilAthlete,
   renderReglesEtFeuillesBrutesExcel,
   renderReperesEtNutritionExcel,
   renderSelecteursJoursObjectif,
-  renderVueMacroHebdoExcel,
   restaurerSeance,
+  revenirSemaineEnCours,
   selectionnerFeuilleBruteExcel,
   selectionnerProfilObjectifForm,
   styleBadgeDiscipline,
@@ -740,7 +781,8 @@ Object.assign(window, {
   toggleJourFixeObjectif,
   choisirMomentJourFixe,
   toggleJourReposObjectif,
-  toggleModeIaProfilObjectif
+  toggleModeIaProfilObjectif,
+  voirSeanceDansCalendrier
 });
 
 document.addEventListener("DOMContentLoaded", () => {

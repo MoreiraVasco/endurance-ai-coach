@@ -2,6 +2,8 @@ import { DISCIPLINES_JOURS_FIXES, ETATS_FORME, state } from "./state.js";
 import * as api from "./api.js";
 import { escapeHtml, afficherToast, chargerDashboard } from "./main.js";
 import { badgeMoment, styleBadgeDiscipline } from "./ui_planning.js";
+import { envoiMontre } from "./ui_seance.js";
+import { SPORTS, dateCourte, duree, jourCourt, sportDe, traitSport } from "./formats.js";
 
 function texteEtatForme(etat) {
   const libelle = etat.libelle || ETATS_FORME[etat.etat] || etat.etat;
@@ -84,18 +86,15 @@ export function renderPlanIA(rapport) {
   state.planActuel = obj.programme_semaine_suivante || [];
   grid.innerHTML = state.planActuel
     .map((s, idx) => {
-      const isRepos = (s.discipline || "").toLowerCase().includes("repos");
-      // Envoi sur la montre choisie ; COROS ne reçoit que course, vélo et trail, d'aujourd'hui à J+90 :
-      // sinon, la raison (calculée par le serveur) remplace le bouton
-      const coros = state.montre.marque === "coros";
-      const envoyable = !isRepos && s.etapes_garmin && s.etapes_garmin.length > 0;
-      const actionMontre = !envoyable
-        ? ""
-        : coros && s.envoi_coros
-        ? `<span class="text-[11px] text-slate-500">${escapeHtml(s.envoi_coros)}</span>`
-        : `<button type="button" onclick="envoyerVersMontre(${idx}, this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
-               Envoyer ${coros ? "COROS" : "Garmin"}
-             </button>`;
+      // Envoi sur la montre choisie, ou la raison qui l'empêche
+      const envoi = envoiMontre(s);
+      const actionMontre = envoi.possible
+        ? `<button type="button" onclick="envoyerVersMontre(${idx}, this)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
+               Envoyer ${state.montre.marque === "coros" ? "COROS" : "Garmin"}
+             </button>`
+        : envoi.raison
+        ? `<span class="text-[11px] text-slate-500">${escapeHtml(envoi.raison)}</span>`
+        : "";
 
       return `
         <article class="glass-card rounded-xl p-4 flex flex-col justify-between space-y-3 border border-slate-800/90">
@@ -157,6 +156,50 @@ export function filtrerHistorique(filtre, btn) {
   renderActivites();
 }
 
+const ICONE_COPIER =
+  '<svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const ICONE_CORBEILLE =
+  '<svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="m19 6-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>';
+
+const estMuscu = (sport) => /muscu|strength|renfo|ppg/i.test(String(sport || ""));
+
+/** Téléphone : une séance de l'historique en carte ; un appui ouvre son détail. */
+function htmlCarteActivite(a) {
+  const [dateAct, sport, distKm, dureeMin, bpmMoy, bpmMax, z2Min, z3Min, decoup, pwrMoy, , , actId, charge, npW] = a;
+  const heure = /\d{2}:\d{2}/.exec(String(dateAct || "").slice(11));
+  const quand = [`${jourCourt(dateAct)} ${dateCourte(dateAct)}`.trim() || dateAct, heure && heure[0] !== "00:00" ? heure[0] : ""];
+  const volume = [distKm > 0 ? `${Number(distKm).toFixed(1).replace(".", ",")} km` : "", duree(dureeMin)];
+  const mesures = [
+    bpmMoy ? `FC ${bpmMoy} / ${bpmMax || "-"}` : "",
+    z2Min > 0 ? `Z2 ${duree(z2Min)}` : "",
+    z3Min > 0 ? `> Z2 ${duree(z3Min)}` : "",
+    npW > 0 ? `${npW} W NP` : pwrMoy > 0 ? `${pwrMoy} W` : "",
+    decoup ? `découplage ${String(decoup).replace(".", ",")} %` : "",
+    charge ? `charge ${Math.round(charge)}` : ""
+  ];
+  const joindre = (morceaux) => escapeHtml(morceaux.filter(Boolean).join(" • "));
+  const enResume = a[16] === "coros_resume" || a[16] === "coros_sans_fit";
+  const bouton = "flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 active:bg-slate-800";
+  return `
+    <li class="flex items-center">
+      <button type="button" onclick="ouvrirDetailSeance('${escapeHtml(actId)}')" class="flex min-w-0 flex-1 gap-3 py-3 pl-4 text-left active:bg-slate-800/50">
+        <span class="w-1 shrink-0 self-stretch rounded-full ${traitSport(sport)}" aria-hidden="true"></span>
+        <span class="min-w-0 flex-1">
+          <span class="flex items-baseline justify-between gap-2">
+            <span class="truncate text-sm font-semibold text-white">${escapeHtml(SPORTS[sportDe(sport)].nom || sport)}</span>
+            <span class="shrink-0 text-xs text-slate-400">${joindre(quand)}</span>
+          </span>
+          <span class="mt-0.5 block text-sm font-semibold text-slate-200">${joindre(volume)}${enResume ? ' <span class="text-[11px] font-medium text-amber-300">résumé COROS</span>' : ""}</span>
+          <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs leading-relaxed text-slate-400">${mesures.filter(Boolean).map((m) => `<span>${escapeHtml(m)}</span>`).join("")}</span>
+        </span>
+      </button>
+      <span class="flex shrink-0 flex-col pr-1.5">
+        ${estMuscu(sport) ? `<button type="button" aria-label="Dupliquer la séance" onclick="dupliquerSeanceMuscu('${escapeHtml(actId)}', event)" class="${bouton}">${ICONE_COPIER}</button>` : ""}
+        <button type="button" aria-label="Supprimer la séance" onclick="supprimerSeance('${escapeHtml(actId)}', event)" class="${bouton}">${ICONE_CORBEILLE}</button>
+      </span>
+    </li>`;
+}
+
 export function renderActivites() {
   const tbody = document.getElementById("activites-body");
   const badge = document.getElementById("history-count-badge");
@@ -169,6 +212,10 @@ export function renderActivites() {
   });
 
   if (badge) badge.innerText = `${filtrees.length}`;
+
+  document.getElementById("activites-cartes").innerHTML = filtrees.length
+    ? filtrees.map(htmlCarteActivite).join("")
+    : '<li class="px-4 py-6 text-center text-sm text-slate-400">Aucune séance.</li>';
 
   tbody.innerHTML = filtrees
     .map((a) => {
@@ -204,8 +251,7 @@ export function renderActivites() {
                 : "Résumé COROS : fichier détaillé indisponible chez COROS"
             }">résumé</span>`
           : "";
-      const isMuscu = /muscu|strength|renfo|ppg/i.test(String(sport || ""));
-      const btnDupliquer = isMuscu
+      const btnDupliquer = estMuscu(sport)
         ? `<button type="button" onclick="dupliquerSeanceMuscu('${escapeHtml(actId)}', event)" class="px-2 py-1 rounded text-[11px] bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 mr-1 transition" title="Dupliquer cette séance à la date souhaitée">
              Dupliquer
            </button>`
@@ -295,6 +341,24 @@ export async function restaurerSeance(actId, btn) {
   }
 }
 
+const TELEPHONE = window.matchMedia("(max-width: 767px)");
+const jourEtMois = (iso) => String(iso || "").slice(5, 10).split("-").reverse().join("/"); // « 25/12 »
+
+/**
+ * Réglages d'un graphique pour l'écran : sur téléphone, presque carré (sinon les barres n'ont que quelques pixels de
+ * haut), libellés d'axe courts et à plat ; l'infobulle garde le libellé complet. Sur ordinateur, `options` tel quel.
+ */
+function adapterGraphique(config, libellesCourts) {
+  if (!TELEPHONE.matches) return config;
+  const complets = config.data.labels;
+  const { options } = config;
+  config.data.labels = libellesCourts;
+  options.aspectRatio = 1.15;
+  options.plugins.tooltip = { callbacks: { title: (points) => complets[points[0]?.dataIndex] || "" } };
+  Object.assign(options.scales.x.ticks, { maxRotation: 0, autoSkip: true, autoSkipPadding: 8 });
+  return config;
+}
+
 export function renderGraphiques(macro, activites) {
   const semaines = macro?.semaines || [];
 
@@ -308,7 +372,7 @@ export function renderGraphiques(macro, activites) {
   const macroCanvas = document.getElementById("macroVolumeChart");
   if (macroCanvas) {
     if (state.macroVolumeChartInstance) state.macroVolumeChartInstance.destroy();
-    state.macroVolumeChartInstance = new Chart(macroCanvas.getContext("2d"), {
+    state.macroVolumeChartInstance = new Chart(macroCanvas.getContext("2d"), adapterGraphique({
       type: "bar",
       data: {
         labels: semaines.map((s) => s.label),
@@ -352,7 +416,7 @@ export function renderGraphiques(macro, activites) {
           y1: { position: "right", ticks: { color: "#fda4af" }, grid: { drawOnChartArea: false } }
         }
       }
-    });
+    }, semaines.map((s) => String(s.label || "").split(" ")[0])));
   }
 
   // 2. Efficiency Factor (EF) en Zone 2 Pure
@@ -430,7 +494,7 @@ export function renderGraphiques(macro, activites) {
         scales.y1 = { position: "right", ticks: { color: "#fcd34d" }, grid: { drawOnChartArea: false } };
       }
 
-      state.efChartInstance = new Chart(efCanvas.getContext("2d"), {
+      state.efChartInstance = new Chart(efCanvas.getContext("2d"), adapterGraphique({
         type: "line",
         data: { labels: allDates, datasets },
         options: {
@@ -439,7 +503,7 @@ export function renderGraphiques(macro, activites) {
           plugins: { legend: { labels: { color: "#cbd5e1", boxWidth: 12 } } },
           scales
         }
-      });
+      }, allDates.map(jourEtMois)));
     }
   }
 
@@ -448,7 +512,7 @@ export function renderGraphiques(macro, activites) {
   if (hrCanvas) {
     if (state.chartInstance) state.chartInstance.destroy();
     const recent = [...(activites || [])].reverse();
-    state.chartInstance = new Chart(hrCanvas.getContext("2d"), {
+    state.chartInstance = new Chart(hrCanvas.getContext("2d"), adapterGraphique({
       type: "bar",
       data: {
         labels: recent.map((a) => `${(a[0] || "").slice(5)} (${a[1] || ""})`),
@@ -473,6 +537,6 @@ export function renderGraphiques(macro, activites) {
           y: { stacked: true, ticks: { color: "#94a3b8" }, grid: { color: "rgba(148,163,184,0.08)" } }
         }
       }
-    });
+    }, recent.map((a) => jourEtMois(a[0]))));
   }
 }

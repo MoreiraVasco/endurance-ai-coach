@@ -1,6 +1,6 @@
 import { state } from "./state.js";
 import { parseJsonResponse } from "./api.js";
-import { afficherToast, changerOnglet, chargerDashboard } from "./main.js";
+import { afficherToast, changerOnglet, chargerDashboard, zoneTexteBouton } from "./main.js";
 import { enregistrerProfilSiModifie, fermerModalObjectif } from "./ui_profile.js";
 import { exigerIA, ouvrirFenetreSelonErreur } from "./ui_connexions.js";
 import { demarrerSuivi } from "./ui_progression.js";
@@ -30,10 +30,11 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
     idProfil = state.profilObjectifEditionId;
   }
 
-  const txtOrig = btn ? btn.innerText : "";
+  const zoneTexte = btn ? zoneTexteBouton(btn) : null;
+  const txtOrig = zoneTexte ? zoneTexte.innerText : "";
   if (btn) {
     btn.disabled = true;
-    btn.innerText = "Génération IA...";
+    zoneTexte.innerText = "Génération IA...";
   }
 
   const libelleHorizon = nbSemaines === 0 ? "jusqu'à la course" : `${nbSemaines} sem.`;
@@ -98,7 +99,7 @@ export async function genererMacroPlanningExcelIA(btn = null, { weeks = null, pr
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerText = txtOrig;
+      zoneTexte.innerText = txtOrig;
     }
   }
 }

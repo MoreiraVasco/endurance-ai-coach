@@ -38,12 +38,13 @@ function roue() {
   return element("span", "inline-block h-3 w-3 shrink-0 rounded-full border-2 border-sky-400 border-t-transparent animate-spin");
 }
 
+// En haut de l'écran sur téléphone, dont le bas est pris par la barre d'onglets ; en bas à gauche sur ordinateur
 function conteneur() {
   let zone = document.getElementById("progression-panneaux");
   if (!zone) {
     zone = element(
       "div",
-      "fixed z-50 left-3 right-3 top-3 flex flex-col gap-2 sm:left-5 sm:right-auto sm:top-auto sm:bottom-5 sm:w-[26rem]"
+      "fixed z-50 left-3 right-3 top-[calc(0.75rem+env(safe-area-inset-top))] flex flex-col gap-2 md:left-5 md:right-auto md:top-auto md:bottom-5 md:w-[26rem]"
     );
     zone.id = "progression-panneaux";
     document.body.appendChild(zone);

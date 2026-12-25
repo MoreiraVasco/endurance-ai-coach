@@ -6,7 +6,8 @@ import {
   formaterDateFr,
   changerOnglet,
   chargerDashboard,
-  majCompteARebours
+  majCompteARebours,
+  zoneTexteBouton
 } from "./main.js";
 import { chargerForcesFaiblesses } from "./ui_coaching.js";
 import { ouvrirDetailSeance } from "./ui_detail_seance.js";
@@ -813,10 +814,12 @@ export async function supprimerProfilObjectifSelectionne(btn) {
 }
 
 export async function genererTrameDepuisProfil(btn) {
-  if (!(await enregistrerProfilSiModifie())) return;
-  const txtOrig = btn.innerText;
+  // Depuis la page du plan, la fenêtre du profil n'a peut-être jamais été ouverte : son formulaire vide serait refusé
+  if (btn.closest("#objectif-modal") && !(await enregistrerProfilSiModifie())) return;
+  const zoneTexte = zoneTexteBouton(btn);
+  const txtOrig = zoneTexte.innerText;
   btn.disabled = true;
-  btn.innerText = "Génération trame...";
+  zoneTexte.innerText = "Génération trame...";
 
   try {
     const data = await api.apiGenererTrameProfil();
@@ -829,7 +832,7 @@ export async function genererTrameDepuisProfil(btn) {
     afficherToast("Erreur : " + e.message, "error");
   } finally {
     btn.disabled = false;
-    btn.innerText = txtOrig;
+    zoneTexte.innerText = txtOrig;
   }
 }
 

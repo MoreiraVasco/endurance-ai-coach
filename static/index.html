@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#070b14" />
   <link rel="icon" type="image/svg+xml" href="/static/img/icone.svg" />
   <title>Triathlon & Endurance AI Coach – Cockpit</title>
@@ -16,21 +16,26 @@
   <!-- En-tête : identité et actions regroupées (1re ligne), saison en cours (2e ligne) -->
   <header class="relative z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md lg:sticky lg:top-0">
     <div class="max-w-7xl mx-auto px-4 sm:px-6">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2.5 pb-2 pt-3">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2.5 pb-3 pt-3 md:pb-2">
         <!-- Identité -->
         <div class="flex min-w-0 flex-1 items-center gap-2.5">
           <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 text-white shadow-lg shadow-sky-500/20 ring-1 ring-inset ring-white/20" aria-hidden="true"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg></div>
-          <h1 class="truncate text-base font-bold tracking-tight text-white sm:text-lg">Endurance AI Coach</h1>
+          <h1 class="sr-only md:not-sr-only md:truncate md:text-lg md:font-bold md:tracking-tight md:text-white">Endurance AI Coach</h1>
+          <!-- Téléphone : la course visée et la prochaine étape tiennent la place du nom de l'application -->
+          <button type="button" id="entete-course" onclick="ouvrirModalObjectif()" class="min-h-[2.75rem] min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 md:hidden">
+            <span id="entete-course-nom" class="block truncate text-[15px] font-bold leading-snug text-white">Endurance AI Coach</span>
+            <span id="entete-course-detail" class="block truncate text-xs text-slate-400"></span>
+          </button>
         </div>
 
         <!-- Actions : sur leur propre ligne sous 1024 px -->
         <div class="order-last flex w-full items-center gap-1.5 sm:gap-2 lg:order-none lg:w-auto">
           <!-- Profil d'entraînement : objectifs, seuils et zones -->
           <div class="relative">
-            <button type="button" id="btn-menu-profil" data-menu="menu-profil" aria-haspopup="menu" aria-expanded="false" title="Profil d'entraînement actif : objectifs, seuils et zones" class="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 pl-2.5 pr-2 text-xs font-medium text-slate-200 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:border-slate-500 aria-expanded:bg-slate-800">
+            <button type="button" id="btn-menu-profil" data-menu="menu-profil" aria-haspopup="menu" aria-expanded="false" title="Profil d'entraînement actif : objectifs, seuils et zones" class="inline-flex h-11 md:h-9 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 pl-2.5 pr-2 max-sm:w-11 max-sm:justify-center max-sm:px-0 text-xs font-medium text-slate-200 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:border-slate-500 aria-expanded:bg-slate-800">
               <svg class="h-4 w-4 shrink-0 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>
               <span id="header-profil-actif-label" class="hidden truncate md:block md:max-w-[9rem] lg:max-w-[8rem] xl:max-w-[12rem]">Profil</span>
-              <svg class="h-3.5 w-3.5 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              <svg class="h-3.5 w-3.5 shrink-0 max-sm:hidden text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <div id="menu-profil" role="menu" aria-labelledby="btn-menu-profil" class="absolute top-full z-40 mt-2 hidden w-72 rounded-xl border border-slate-700/70 bg-slate-900 p-1.5 shadow-2xl shadow-black/60 left-0">
               <p class="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Profil actif</p>
@@ -48,10 +53,10 @@
 
           <!-- Ajouter : séance de muscu, planning Excel -->
           <div class="relative">
-            <button type="button" id="btn-menu-ajouter" data-menu="menu-ajouter" aria-haspopup="menu" aria-expanded="false" title="Ajouter une séance de muscu ou importer un planning Excel" class="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 pl-2.5 pr-2 text-xs font-medium text-slate-200 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:border-slate-500 aria-expanded:bg-slate-800">
+            <button type="button" id="btn-menu-ajouter" data-menu="menu-ajouter" aria-haspopup="menu" aria-expanded="false" title="Ajouter une séance de muscu ou importer un planning Excel" class="inline-flex h-11 md:h-9 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 pl-2.5 pr-2 max-sm:w-11 max-sm:justify-center max-sm:px-0 text-xs font-medium text-slate-200 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:border-slate-500 aria-expanded:bg-slate-800">
               <svg class="h-4 w-4 shrink-0 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
               <span class="hidden sm:inline lg:hidden xl:inline">Ajouter</span>
-              <svg class="h-3.5 w-3.5 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              <svg class="h-3.5 w-3.5 shrink-0 max-sm:hidden text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <div id="menu-ajouter" role="menu" aria-labelledby="btn-menu-ajouter" class="absolute top-full z-40 mt-2 hidden w-72 rounded-xl border border-slate-700/70 bg-slate-900 p-1.5 shadow-2xl shadow-black/60 left-0">
               <button type="button" role="menuitem" onclick="ouvrirModalMuscu()" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
@@ -67,19 +72,19 @@
           </div>
 
           <!-- Montre : menu (enrichir, montre et compte) et synchro en un clic -->
-          <div class="relative flex h-9 items-stretch rounded-lg border border-slate-700/70 bg-slate-900/60 shadow-sm shadow-black/20">
-            <button type="button" id="btn-montre" data-menu="menu-montre" aria-haspopup="menu" aria-expanded="false" title="Montre synchronisée : enrichir les séances, changer de montre ou de compte" class="inline-flex items-center gap-1.5 rounded-l-lg pl-2.5 pr-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:bg-slate-800">
+          <div class="relative flex h-11 md:h-9 items-stretch rounded-lg border border-slate-700/70 bg-slate-900/60 shadow-sm shadow-black/20">
+            <button type="button" id="btn-montre" data-menu="menu-montre" aria-haspopup="menu" aria-expanded="false" title="Montre synchronisée : enrichir les séances, changer de montre ou de compte" class="inline-flex items-center gap-1.5 rounded-l-lg pl-2.5 pr-2 max-sm:w-11 max-sm:justify-center max-sm:px-0 text-xs font-medium text-slate-200 transition hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:bg-slate-800">
               <span class="relative">
                 <svg class="h-4 w-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 10v2l1 1"/><path d="m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05"/><path d="m7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05"/></svg>
                 <span id="montre-alerte" class="absolute -right-1 -top-1 hidden h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-900" aria-hidden="true"></span>
               </span>
               <span id="btn-montre-label" class="hidden sm:inline">Garmin</span>
-              <svg class="h-3.5 w-3.5 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              <svg class="h-3.5 w-3.5 shrink-0 max-sm:hidden text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <span class="my-2 w-px bg-slate-700/80" aria-hidden="true"></span>
-            <button type="button" id="btn-sync-montre" onclick="lancerAction('/api/sync-montre', this)" title="Importer les séances et la récupération depuis Garmin" class="inline-flex items-center gap-1.5 rounded-r-lg px-3 text-xs font-semibold text-white transition hover:bg-slate-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 disabled:cursor-wait disabled:text-slate-300">
+            <button type="button" id="btn-sync-montre" aria-label="Synchroniser la montre" onclick="lancerAction('/api/sync-montre', this)" title="Importer les séances et la récupération depuis Garmin" class="inline-flex items-center gap-1.5 rounded-r-lg px-3 text-xs font-semibold text-white transition hover:bg-slate-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 disabled:cursor-wait disabled:text-slate-300">
               <svg class="icone-tourne h-4 w-4 shrink-0 text-emerald-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-              <span data-texte>Sync</span>
+              <span data-texte class="max-[359px]:hidden">Sync</span>
             </button>
             <div id="menu-montre" role="menu" aria-labelledby="btn-montre" class="absolute top-full z-40 mt-2 hidden w-72 rounded-xl border border-slate-700/70 bg-slate-900 p-1.5 shadow-2xl shadow-black/60 right-0">
               <p class="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Montre : <span id="menu-montre-marque" class="text-slate-300">Garmin</span></p>
@@ -95,8 +100,8 @@
           </div>
 
           <!-- Action principale -->
-          <button type="button" id="btn-generer-training" onclick="ouvrirModalEtatForme()" title="Programme de la semaine par le coach IA, selon ton état de forme" class="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-gradient-to-b from-sky-400 to-sky-500 px-3 text-xs font-bold text-slate-950 shadow-lg shadow-sky-500/25 ring-1 ring-inset ring-white/25 transition hover:from-sky-300 hover:to-sky-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-200 disabled:cursor-wait disabled:opacity-75 sm:ml-auto sm:flex-initial sm:px-4 lg:ml-0">
-            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6a2 2 0 0 0 1.3 1.3L21 12l-5.8 2.1a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.6a2 2 0 0 0-1.3-1.3L3 12l5.8-2.1a2 2 0 0 0 1.3-1.3z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg>
+          <button type="button" id="btn-generer-training" onclick="ouvrirModalEtatForme()" title="Programme de la semaine par le coach IA, selon ton état de forme" class="inline-flex h-11 md:h-9 min-w-0 flex-1 items-center justify-center gap-2 max-sm:gap-1.5 rounded-lg bg-gradient-to-b from-sky-400 to-sky-500 px-3 max-sm:px-2 text-xs font-bold text-slate-950 shadow-lg shadow-sky-500/25 ring-1 ring-inset ring-white/25 transition hover:from-sky-300 hover:to-sky-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-200 disabled:cursor-wait disabled:opacity-75 sm:ml-auto sm:flex-initial sm:px-4 lg:ml-0">
+            <svg class="h-4 w-4 shrink-0 max-[359px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6a2 2 0 0 0 1.3 1.3L21 12l-5.8 2.1a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.6a2 2 0 0 0-1.3-1.3L3 12l5.8-2.1a2 2 0 0 0 1.3-1.3z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg>
             <span data-texte class="truncate">Générer<span class="hidden sm:inline"> Training IA</span></span>
           </button>
         </div>
@@ -104,7 +109,7 @@
         <!-- Connexions : IA du coach et compte de la montre -->
         <div class="flex items-center gap-3">
           <span class="hidden h-6 w-px bg-slate-800 lg:block" aria-hidden="true"></span>
-          <button type="button" id="btn-connexions" onclick="ouvrirModalConnexions()" aria-label="Connexions" title="IA du coach et compte de la montre" class="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-900/60 text-slate-300 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60">
+          <button type="button" id="btn-connexions" onclick="ouvrirModalConnexions()" aria-label="Connexions" title="IA du coach et compte de la montre" class="relative inline-flex h-11 w-11 md:h-9 md:w-9 items-center justify-center rounded-lg border border-slate-700/70 bg-slate-900/60 text-slate-300 shadow-sm shadow-black/20 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60">
             <svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
             <span id="connexions-alerte" class="absolute -right-1 -top-1 hidden h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950" aria-hidden="true"></span>
           </button>
@@ -112,7 +117,7 @@
       </div>
 
       <!-- Saison : course visée, prochain objectif intermédiaire, phase et volume cible (un clic ouvre Profil & Objectifs) -->
-      <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 pb-3 text-[11px] lg:pl-[46px]">
+      <div class="hidden md:flex flex-wrap items-center gap-x-2 gap-y-1.5 pb-3 text-[11px] lg:pl-[46px]">
         <button type="button" id="countdown-badge" onclick="ouvrirModalObjectif()" class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-sky-200 transition hover:border-sky-400/50 hover:bg-sky-500/15">Chargement de l'objectif...</button>
         <button type="button" id="objectif-intermediaire-badge" onclick="ouvrirModalObjectif()" class="hidden inline-flex max-w-full items-center gap-1.5 rounded-full border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-rose-200 transition hover:border-rose-400/50 hover:bg-rose-500/15"></button>
         <span class="mx-1 hidden h-3.5 w-px bg-slate-700 lg:block" aria-hidden="true"></span>
@@ -121,80 +126,34 @@
     </div>
   </header>
 
-  <!-- Notification flottante -->
-  <div id="toast-container" class="hidden fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-xl text-xs sm:text-sm font-medium border shadow-2xl backdrop-blur-md transition-all"></div>
+  <!-- Notification flottante : au-dessus de la barre d'onglets sur téléphone ; un clic la ferme -->
+  <div id="toast-container" role="status" onclick="this.classList.add('hidden')" title="Fermer" class="hidden fixed inset-x-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50 cursor-pointer rounded-xl border px-4 py-3 text-sm font-medium shadow-2xl backdrop-blur-md transition-all md:inset-x-auto md:bottom-5 md:right-5 md:max-w-md"></div>
 
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+  <main class="mx-auto max-w-7xl space-y-4 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:space-y-5 md:py-5">
 
     <!-- Nouvelle version du programme Windows installé (ui_mise_a_jour.js) ; attribut hidden : sans écart quand masqué -->
-    <div id="maj-bandeau" role="status" hidden></div>
+    <div id="maj-bandeau" role="status" class="mt-4 md:mt-0" hidden></div>
 
-    <!-- Bandeau Synthèse Physiologique, ACWR & Macro Excel -->
-    <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-      <div class="glass-card rounded-xl p-3.5">
-        <div class="flex items-center justify-between">
-          <span class="text-xs text-slate-400">Ratio ACWR</span>
-          <span class="text-[10px] text-slate-500">7j / 28j</span>
-        </div>
-        <p id="physio-acwr" class="text-xl font-bold text-emerald-400 mt-1">-</p>
-        <p id="physio-acwr-sub" class="text-[11px] text-slate-400 truncate mt-0.5">En attente</p>
-      </div>
-
-      <div class="glass-card rounded-xl p-3.5">
-        <span class="text-xs text-slate-400">HRV Nocturne</span>
-        <p id="physio-hrv" class="text-xl font-bold text-emerald-400 mt-1">-</p>
-        <p id="physio-date" class="text-[11px] text-slate-500 truncate mt-0.5">-</p>
-      </div>
-
-      <div class="glass-card rounded-xl p-3.5">
-        <span class="text-xs text-slate-400">FC Repos</span>
-        <p id="physio-rhr" class="text-xl font-bold text-sky-400 mt-1">-</p>
-        <p id="physio-rhr-sub" class="text-[11px] text-slate-500 mt-0.5 truncate">Réf. -</p>
-      </div>
-
-      <div class="glass-card rounded-xl p-3.5">
-        <span id="physio-tr-titre" class="text-xs text-slate-400">Training Readiness</span>
-        <p id="physio-tr" class="text-xl font-bold text-amber-400 mt-1">-</p>
-        <p id="physio-tr-sub" class="text-[11px] text-slate-500 mt-0.5">Score Garmin</p>
-      </div>
-
-      <div class="glass-card rounded-xl p-3.5">
-        <span class="text-xs text-slate-400">Sommeil</span>
-        <p id="physio-sleep" class="text-xl font-bold text-indigo-400 mt-1">-</p>
-        <p class="text-[11px] text-slate-500 mt-0.5">Qualité nuit</p>
-      </div>
-
-      <div onclick="changerOnglet('excel')" class="glass-card rounded-xl p-3.5 cursor-pointer hover:border-emerald-500/50 transition" title="Cliquer pour ouvrir la page complète du planning Excel">
-        <div class="flex items-center justify-between">
-          <span class="text-xs text-slate-400">Cap Macro Excel</span>
-          <span id="excel-macro-badge" class="text-[10px] text-emerald-400 font-semibold">Ouvrir →</span>
-        </div>
-        <p id="excel-macro-val" class="text-base font-bold text-emerald-300 mt-1 truncate">Non importé</p>
-        <p id="excel-macro-sub" class="text-[11px] text-slate-400 truncate mt-0.5">Importer .xlsx</p>
-      </div>
-    </section>
-
-    <!-- Barre de repères Seuils + Navigation par onglets -->
-    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3">
-      <!-- Onglets -->
-      <nav class="flex flex-wrap items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-800 w-fit">
-        <button id="tab-btn-plan" onclick="changerOnglet('plan')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 text-slate-950 transition">
+    <!-- Onglets (sur téléphone : barre fixe en bas de l'écran) et repères de l'athlète -->
+    <div class="hidden flex-col justify-between gap-3 border-b border-slate-800 pb-3 md:flex xl:flex-row xl:items-center">
+      <nav aria-label="Onglets" class="flex w-fit flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+        <button id="tab-btn-plan" onclick="changerOnglet('plan')" aria-current="page" class="aria-[current=page]:bg-sky-500 aria-[current=page]:text-slate-950 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-400 transition hover:text-slate-200">
           Plan & Bilan IA
         </button>
-        <button id="tab-btn-excel" onclick="changerOnglet('excel')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition inline-flex items-center gap-1.5">
+        <button id="tab-btn-excel" onclick="changerOnglet('excel')" class="aria-[current=page]:bg-sky-500 aria-[current=page]:text-slate-950 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-400 transition hover:text-slate-200">
           <span>Programme Excel</span>
-          <span id="tab-excel-badge" class="hidden text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold"></span>
+          <span id="tab-excel-badge" class="hidden rounded-full border border-emerald-500/40 bg-emerald-500/20 px-1.5 text-[10px] font-bold text-emerald-300"></span>
         </button>
-        <button id="tab-btn-charts" onclick="changerOnglet('charts')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition">
+        <button id="tab-btn-charts" onclick="changerOnglet('charts')" class="aria-[current=page]:bg-sky-500 aria-[current=page]:text-slate-950 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-400 transition hover:text-slate-200">
           Analyses & Tendances
         </button>
-        <button id="tab-btn-history" onclick="changerOnglet('history')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition">
+        <button id="tab-btn-history" onclick="changerOnglet('history')" class="aria-[current=page]:bg-sky-500 aria-[current=page]:text-slate-950 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-400 transition hover:text-slate-200">
           Historique & Muscu
         </button>
       </nav>
 
       <!-- Pilules seuils athlète cliquables -->
-      <button onclick="ouvrirModalProfil()" class="flex flex-wrap items-center gap-2 text-left group">
+      <button onclick="ouvrirModalProfil()" class="group flex flex-wrap items-center gap-2 text-left">
         <span class="text-[11px] bg-slate-900 group-hover:border-slate-700 border border-slate-800 px-2.5 py-1 rounded-lg text-slate-400">
           Poids <strong id="profil-badge-poids" class="text-slate-200">-</strong>
         </span>
@@ -213,10 +172,66 @@
       </button>
     </div>
 
+    <!-- Téléphone : la séance du jour, en premier (ui_aujourdhui.js) -->
+    <section id="aujourdhui" aria-label="Aujourd'hui" class="glass-card rounded-2xl p-4 md:hidden">
+      <p class="text-sm text-slate-400">Chargement de ta séance du jour…</p>
+    </section>
+
+    <!-- Indicateurs : charge, récupération, plan. Une seule ligne qui défile sur téléphone ; masqués sur le plan Excel -->
+    <div id="indicateurs">
+    <section aria-label="Indicateurs" class="sans-barre -mx-4 flex gap-2.5 overflow-x-auto px-4 md:mx-0 md:grid md:grid-cols-3 md:gap-3 md:overflow-visible md:px-0 lg:grid-cols-6">
+      <div class="glass-card order-5 w-44 shrink-0 rounded-xl px-3.5 py-2.5 md:order-none md:w-auto md:p-3.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-slate-400">Ratio ACWR</span>
+          <span class="text-[10px] text-slate-500">7j / 28j</span>
+        </div>
+        <p id="physio-acwr" class="mt-0.5 text-lg font-bold text-emerald-400 md:mt-1 md:text-xl">-</p>
+        <p id="physio-acwr-sub" class="text-[11px] text-slate-400 truncate mt-0.5">En attente</p>
+      </div>
+
+      <div class="glass-card order-1 w-32 shrink-0 rounded-xl px-3.5 py-2.5 md:order-none md:w-auto md:p-3.5">
+        <span class="text-xs text-slate-400">HRV Nocturne</span>
+        <p id="physio-hrv" class="mt-0.5 text-lg font-bold text-emerald-400 md:mt-1 md:text-xl">-</p>
+        <p id="physio-date" class="text-[11px] text-slate-500 truncate mt-0.5">-</p>
+      </div>
+
+      <div class="glass-card order-2 w-36 shrink-0 rounded-xl px-3.5 py-2.5 md:order-none md:w-auto md:p-3.5">
+        <span class="text-xs text-slate-400">FC Repos</span>
+        <p id="physio-rhr" class="mt-0.5 text-lg font-bold text-sky-400 md:mt-1 md:text-xl">-</p>
+        <p id="physio-rhr-sub" class="text-[11px] text-slate-500 mt-0.5 truncate">Réf. -</p>
+      </div>
+
+      <div class="glass-card order-4 w-36 shrink-0 rounded-xl px-3.5 py-2.5 md:order-none md:w-auto md:p-3.5">
+        <span id="physio-tr-titre" class="text-xs text-slate-400">Training Readiness</span>
+        <p id="physio-tr" class="mt-0.5 text-lg font-bold text-amber-400 md:mt-1 md:text-xl">-</p>
+        <p id="physio-tr-sub" class="text-[11px] text-slate-500 mt-0.5">Score Garmin</p>
+      </div>
+
+      <div class="glass-card order-3 w-28 shrink-0 rounded-xl px-3.5 py-2.5 md:order-none md:w-auto md:p-3.5">
+        <span class="text-xs text-slate-400">Sommeil</span>
+        <p id="physio-sleep" class="mt-0.5 text-lg font-bold text-indigo-400 md:mt-1 md:text-xl">-</p>
+        <p class="text-[11px] text-slate-500 mt-0.5">Qualité nuit</p>
+      </div>
+
+      <!-- Raccourci vers le plan : inutile sur téléphone, où l'onglet Plan est toujours sous le pouce -->
+      <div onclick="changerOnglet('excel')" class="glass-card hidden cursor-pointer rounded-xl p-3.5 transition hover:border-emerald-500/50 md:block" title="Cliquer pour ouvrir la page complète du planning Excel">
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-slate-400">Cap Macro Excel</span>
+          <span id="excel-macro-badge" class="text-[10px] text-emerald-400 font-semibold">Ouvrir →</span>
+        </div>
+        <p id="excel-macro-val" class="text-base font-bold text-emerald-300 mt-1 truncate">Non importé</p>
+        <p id="excel-macro-sub" class="text-[11px] text-slate-400 truncate mt-0.5">Importer .xlsx</p>
+      </div>
+    </section>
+    </div>
+
     <!-- ===================================================================== -->
     <!-- ONGLET 1 : PLAN & BILAN COACH IA                                      -->
     <!-- ===================================================================== -->
-    <section id="tab-panel-plan" class="space-y-5">
+    <section id="tab-panel-plan" class="space-y-4 md:space-y-5">
+      <!-- Téléphone : les prochains jours, chaque séance se déplie (ui_aujourdhui.js) ; ordinateur : grille plus bas -->
+      <section id="prochains-jours" aria-label="Prochains jours" class="glass-card hidden rounded-2xl px-4 py-3 md:hidden"></section>
+
       <!-- Bilan & Alertes -->
       <div class="glass-card rounded-xl p-4 sm:p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
@@ -230,14 +245,14 @@
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div class="lg:col-span-2 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5">
             <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-400 mb-1.5">Analyse de la semaine</div>
-            <p id="bilan-texte" class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            <p id="bilan-texte" class="text-sm text-slate-300 leading-relaxed">
               Clique sur « Générer Training IA » pour analyser ta télémétrie récente et calibrer ton programme hebdomadaire.
             </p>
           </div>
 
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5 space-y-2">
             <div class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">Alertes & Points clés</div>
-            <ul id="ajustements-liste" class="text-xs text-slate-300 space-y-1.5 list-disc list-inside">
+            <ul id="ajustements-liste" class="text-sm md:text-xs text-slate-300 space-y-1.5 list-disc pl-4">
               <li class="text-slate-500 italic list-none">En attente de génération...</li>
             </ul>
           </div>
@@ -245,220 +260,178 @@
       </div>
 
       <!-- Grille des séances de la semaine (Cartes par jour) -->
-      <div id="training-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+      <div id="training-grid" class="hidden md:grid md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
     </section>
 
     <!-- ===================================================================== -->
     <!-- ONGLET 2 : PROGRAMME EXCEL COMPLET                                    -->
     <!-- ===================================================================== -->
-    <section id="tab-panel-excel" class="hidden space-y-5">
-      <!-- État vide si aucun Excel importé -->
-      <div id="excel-page-empty" class="glass-card rounded-xl p-10 text-center space-y-3">
-        <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300 font-bold text-lg">
-          XLS
-        </div>
-        <h2 class="text-base sm:text-lg font-bold text-white">Aucun planning Excel actif</h2>
-        <p id="excel-empty-objectif-hint" class="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto">
-          Importe un fichier <code class="text-emerald-300">.xlsx</code> existant ou génère automatiquement une trame pré-structurée depuis ton profil d'entraînement actif (quotas par sport, jours fixes et volume cible).
+    <section id="tab-panel-excel" class="hidden space-y-3">
+      <!-- Aucun plan actif -->
+      <div id="excel-page-empty" class="glass-card space-y-4 rounded-xl p-6 text-center sm:p-10">
+        <h2 class="text-base font-bold text-white sm:text-lg">Aucun plan Excel pour le moment</h2>
+        <p class="mx-auto max-w-xl text-sm leading-relaxed text-slate-400">
+          L'IA peut construire un plan complet d'après ton profil (objectif, quotas par sport, jours fixes, volume cible). Tu peux aussi partir d'une trame sans IA ou d'un fichier <code class="text-slate-200">.xlsx</code> existant.
         </p>
-        <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-          <button type="button" onclick="genererTrameDepuisProfil(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition">
-            Générer trame depuis Profil actif
-          </button>
-          <select id="macro-ia-weeks-select" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-950 border border-sky-500/40 text-sky-200" title="Horizon du macro-planning IA">
+        <div class="flex flex-wrap items-center justify-center gap-2.5">
+          <select id="macro-ia-weeks-select" aria-label="Durée du plan" class="h-11 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs font-semibold text-slate-200 md:h-9">
             <option value="4">4 sem.</option>
             <option value="8" selected>8 sem.</option>
             <option value="12">12 sem.</option>
             <option value="16">16 sem.</option>
             <option value="20">20 sem.</option>
             <option value="24">24 sem.</option>
-            <option value="0">Auto (jusqu'à la course)</option>
+            <option value="0">Jusqu'à la course</option>
           </select>
-          <button type="button" onclick="genererMacroPlanningExcelIA(this)" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-lg shadow-sky-500/20 transition">
-            Générer Planning Excel IA
+          <button type="button" onclick="genererMacroPlanningExcelIA(this)" class="h-11 rounded-lg bg-sky-500 px-4 text-xs font-bold text-slate-950 transition hover:bg-sky-400 md:h-9">
+            Générer un plan avec l'IA
           </button>
-          <button type="button" onclick="document.getElementById('input-excel').click()" class="px-4 py-2 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">
-            Importer un fichier Excel (.xlsx)
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-2.5 text-xs font-semibold text-slate-200">
+          <button type="button" onclick="genererTrameDepuisProfil(this)" class="h-11 rounded-lg border border-slate-700 bg-slate-900 px-3.5 transition hover:bg-slate-800 md:h-9">
+            Trame depuis mon profil
           </button>
-          <a href="/api/export-planning-excel" class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 transition">
-            Télécharger modèle .xlsx
+          <button type="button" onclick="document.getElementById('input-excel').click()" class="h-11 rounded-lg border border-slate-700 bg-slate-900 px-3.5 transition hover:bg-slate-800 md:h-9">
+            Importer un fichier .xlsx
+          </button>
+          <a href="/api/export-planning-excel" class="inline-flex h-11 items-center rounded-lg border border-slate-700 bg-slate-900 px-3.5 transition hover:bg-slate-800 md:h-9">
+            Télécharger le modèle .xlsx
           </a>
         </div>
       </div>
 
+      <!-- Plan actif -->
+      <div id="excel-page-content" class="hidden space-y-3">
+        <!-- Vues du plan ; les actions sur le fichier, rares, sont regroupées dans un menu -->
+        <div class="flex items-center justify-between gap-2">
+          <div role="group" aria-label="Vues du plan" class="sans-barre flex min-w-0 gap-1 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+            <button type="button" id="excel-subbtn-semaine" aria-pressed="true" onclick="changerSousOngletExcel('semaine')" class="shrink-0 rounded-lg px-3 py-2 text-xs font-semibold text-slate-400 transition hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-pressed:bg-slate-700 aria-pressed:text-white max-md:min-h-[2.5rem] md:py-1.5">Semaine</button>
+            <button type="button" id="excel-subbtn-liste" aria-pressed="false" onclick="changerSousOngletExcel('liste')" class="shrink-0 rounded-lg px-3 py-2 text-xs font-semibold text-slate-400 transition hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-pressed:bg-slate-700 aria-pressed:text-white max-md:min-h-[2.5rem] md:py-1.5">Toutes les séances</button>
+            <button type="button" id="excel-subbtn-ensemble" aria-pressed="false" onclick="changerSousOngletExcel('ensemble')" class="shrink-0 rounded-lg px-3 py-2 text-xs font-semibold text-slate-400 transition hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-pressed:bg-slate-700 aria-pressed:text-white max-md:min-h-[2.5rem] md:py-1.5">Vue d'ensemble</button>
+            <button type="button" id="excel-subbtn-reperes" aria-pressed="false" onclick="changerSousOngletExcel('reperes')" class="shrink-0 rounded-lg px-3 py-2 text-xs font-semibold text-slate-400 transition hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-pressed:bg-slate-700 aria-pressed:text-white max-md:min-h-[2.5rem] md:py-1.5">Repères & Nutrition</button>
+            <button type="button" id="excel-subbtn-regles" aria-pressed="false" onclick="changerSousOngletExcel('regles')" class="shrink-0 rounded-lg px-3 py-2 text-xs font-semibold text-slate-400 transition hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-pressed:bg-slate-700 aria-pressed:text-white max-md:min-h-[2.5rem] md:py-1.5">À lire & Onglets bruts</button>
+          </div>
 
-      <!-- Contenu complet une fois importé -->
-      <div id="excel-page-content" class="hidden space-y-5">
-        <!-- En-tête du classeur & statistiques globales -->
-        <div class="glass-card rounded-xl p-4 sm:p-5 space-y-4">
-          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800/80 pb-3.5">
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-base sm:text-lg font-bold text-white">Programme Excel Complet</h2>
-                <span id="excel-page-filename" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"></span>
-              </div>
-              <p id="excel-objectif-banner" class="text-xs font-medium text-cyan-300 mt-1"></p>
-              <p id="excel-page-meta" class="text-xs text-slate-400 mt-0.5"></p>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="flex items-center gap-1.5 bg-slate-950/90 border border-sky-500/30 rounded-lg p-1">
-                <select id="macro-ia-weeks-select-active" class="px-2 py-1 rounded text-xs font-semibold bg-slate-950 text-sky-200 focus:outline-none" title="Horizon du macro-planning IA">
-                  <option value="4">4 sem.</option>
-                  <option value="8" selected>8 sem.</option>
-                  <option value="12">12 sem.</option>
-                  <option value="16">16 sem.</option>
-                  <option value="20">20 sem.</option>
-                  <option value="24">24 sem.</option>
-                  <option value="0">Auto (course)</option>
-                </select>
-                <button type="button" onclick="genererMacroPlanningExcelIA(this)" class="px-3 py-1 rounded text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition" title="Générer un macro-planning complet personnalisé par l'IA et télécharger le .xlsx">
-                  Générer Planning Excel IA
+          <div class="relative shrink-0">
+            <button type="button" id="btn-menu-plan-excel" data-menu="menu-plan-excel" aria-haspopup="menu" aria-expanded="false" aria-label="Gérer le plan" title="Générer, importer ou exporter le plan" class="inline-flex h-11 md:h-9 items-center gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 px-3 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60 aria-expanded:border-slate-500 aria-expanded:bg-slate-800">
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></svg>
+              <span class="hidden sm:inline">Gérer le plan</span>
+              <svg class="hidden h-3.5 w-3.5 shrink-0 text-slate-500 sm:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="menu-plan-excel" role="menu" aria-labelledby="btn-menu-plan-excel" class="absolute right-0 top-full z-20 mt-2 hidden w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-700/70 bg-slate-900 p-1.5 shadow-2xl shadow-black/60">
+              <p class="truncate px-2.5 pb-1.5 pt-1.5 text-[11px] text-slate-400">Fichier : <span id="excel-page-filename" class="font-semibold text-slate-200"></span></p>
+              <div class="mb-1.5 border-b border-slate-800 pb-1.5">
+                <button type="button" role="menuitem" onclick="genererMacroPlanningExcelIA(this)" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                  <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-sky-500/25 bg-sky-500/10 text-sky-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6a2 2 0 0 0 1.3 1.3L21 12l-5.8 2.1a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.6a2 2 0 0 0-1.3-1.3L3 12l5.8-2.1a2 2 0 0 0 1.3-1.3z"/></svg></span><span class="min-w-0"><span data-texte class="block text-xs font-semibold text-slate-100">Générer un plan avec l'IA</span><span class="block text-[11px] leading-snug text-slate-400">Remplace le plan actuel et télécharge le .xlsx</span></span>
                 </button>
+                <label class="flex items-center justify-between gap-2 py-1 pl-[3.1rem] pr-2.5 text-[11px] text-slate-400">Durée du plan
+                  <select id="macro-ia-weeks-select-active" class="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 max-md:h-11 text-xs font-semibold text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/60">
+                    <option value="4">4 sem.</option>
+                    <option value="8" selected>8 sem.</option>
+                    <option value="12">12 sem.</option>
+                    <option value="16">16 sem.</option>
+                    <option value="20">20 sem.</option>
+                    <option value="24">24 sem.</option>
+                    <option value="0">Jusqu'à la course</option>
+                  </select>
+                </label>
               </div>
-              <button type="button" onclick="allerSemaineCibleExcel()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition">
-                ★ Semaine cible
+              <button type="button" role="menuitem" onclick="genererTrameDepuisProfil(this)" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-600 bg-slate-800 text-slate-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span><span class="min-w-0"><span data-texte class="block text-xs font-semibold text-slate-100">Refaire la trame du profil</span><span class="block text-[11px] leading-snug text-slate-400">Sans IA ; remplace le plan actuel</span></span>
               </button>
-              <button type="button" onclick="genererTrameDepuisProfil(this)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 transition" title="Régénérer la trame hebdomadaire et quotidienne depuis le profil actif">
-                Régénérer depuis Profil
+              <button type="button" role="menuitem" onclick="document.getElementById('input-excel').click()" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-600 bg-slate-800 text-slate-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg></span><span class="min-w-0"><span data-texte class="block text-xs font-semibold text-slate-100">Importer un fichier .xlsx</span><span class="block text-[11px] leading-snug text-slate-400">Remplace le plan actuel par celui du fichier</span></span>
               </button>
-              <a href="/api/export-planning-excel" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 transition">
-                Exporter .xlsx
+              <a role="menuitem" href="/api/export-planning-excel" class="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-slate-800/80 focus:bg-slate-800/80 focus:outline-none">
+                <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-600 bg-slate-800 text-slate-300"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span><span class="min-w-0"><span data-texte class="block text-xs font-semibold text-slate-100">Exporter en .xlsx</span><span class="block text-[11px] leading-snug text-slate-400">Télécharge le plan actuel</span></span>
               </a>
-              <button type="button" onclick="document.getElementById('input-excel').click()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition">
-                Mettre à jour .xlsx
-              </button>
             </div>
           </div>
-
-          <!-- Cartes KPI globales du classeur -->
-          <div id="excel-kpi-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></div>
-          <p id="bloc-en-cours" class="hidden text-xs font-semibold text-emerald-300"></p>
         </div>
 
-        <!-- Sous-navigation entre les sections du classeur -->
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-1.5 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
-            <button id="excel-subbtn-quotidien" onclick="changerSousOngletExcel('quotidien')" class="excel-subbtn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition">
-              Planning Quotidien
-            </button>
-            <button id="excel-subbtn-hebdo" onclick="changerSousOngletExcel('hebdo')" class="excel-subbtn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition">
-              Vue Macro Hebdo
-            </button>
-            <button id="excel-subbtn-reperes" onclick="changerSousOngletExcel('reperes')" class="excel-subbtn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition">
-              Repères & Nutrition
-            </button>
-            <button id="excel-subbtn-regles" onclick="changerSousOngletExcel('regles')" class="excel-subbtn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-200 transition">
-              À lire & Onglets Bruts
+        <!-- VUE « SEMAINE » : frise, calendrier, détail de la séance choisie (ui_calendrier.js) -->
+        <div id="excel-subpanel-semaine" class="space-y-3">
+          <div class="glass-card rounded-xl px-3.5 py-2.5 lg:px-4">
+            <div id="plan-frise"></div>
+            <!-- Thème du bloc : seulement si le plan vient du coach macro (ui_coaching.js) -->
+            <p id="bloc-en-cours" class="mt-2 hidden text-xs font-semibold text-emerald-300"></p>
+          </div>
+          <div id="plan-semaine" class="glass-card rounded-xl px-3.5 py-3.5 lg:px-4 lg:py-3"></div>
+          <div id="plan-detail" class="glass-card hidden scroll-mb-4 rounded-xl px-4 py-3.5"></div>
+        </div>
+
+        <!-- VUE « TOUTES LES SÉANCES » : recherche et filtres -->
+        <div id="excel-subpanel-liste" class="hidden space-y-3">
+          <div class="glass-card grid grid-cols-2 gap-2.5 rounded-xl p-3.5 text-xs lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]">
+            <input type="search" id="excel-search-input" oninput="filtrerSeancesExcel()" aria-label="Rechercher une séance" placeholder="Rechercher : seuil, sortie longue…" class="col-span-2 h-11 min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100 placeholder-slate-500 focus:border-sky-500/60 focus:outline-none lg:col-span-1 lg:h-9" />
+            <select id="excel-filter-semaine" aria-label="Semaine" onchange="filtrerSeancesExcel()" class="h-11 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-slate-100 lg:h-9">
+              <option value="all">Semaines</option>
+            </select>
+            <select id="excel-filter-discipline" aria-label="Discipline" onchange="filtrerSeancesExcel()" class="h-11 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-slate-100 lg:h-9">
+              <option value="all">Disciplines</option>
+              <option value="natation">Natation</option>
+              <option value="velo">Vélo</option>
+              <option value="cap">Course à pied</option>
+              <option value="muscu">Musculation / Renfo</option>
+              <option value="repos">Repos</option>
+            </select>
+            <select id="excel-filter-phase" aria-label="Phase" onchange="filtrerSeancesExcel()" class="h-11 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-slate-100 lg:h-9">
+              <option value="all">Phases</option>
+            </select>
+            <select id="excel-filter-statut" aria-label="Statut" onchange="filtrerSeancesExcel()" class="h-11 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-slate-100 lg:h-9">
+              <option value="all">Statuts</option>
+              <option value="À faire">À faire</option>
+              <option value="Fait">Fait</option>
+              <option value="Adapté">Adapté</option>
+              <option value="Annulé">Annulé</option>
+            </select>
+            <button type="button" id="excel-filtres-effacer" onclick="reinitialiserFiltresExcel()" class="col-span-2 h-11 rounded-lg border border-slate-700 bg-slate-900 px-3 font-semibold text-slate-300 transition hover:bg-slate-800 lg:col-span-1 lg:h-9">
+              Réinitialiser
             </button>
           </div>
-
-          <span id="excel-sub-counter" class="text-xs text-slate-400"></span>
+          <p id="excel-sub-counter" role="status" class="px-1 text-xs text-slate-400"></p>
+          <div id="excel-liste-container" class="space-y-3"></div>
         </div>
 
-        <!-- SOUS-VUE A : PLANNING QUOTIDIEN -->
-        <div id="excel-subpanel-quotidien" class="space-y-4">
-          <div class="glass-card rounded-xl p-3.5 sm:p-4 space-y-3">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 text-xs">
-              <div class="lg:col-span-4 flex items-center gap-1.5">
-                <button type="button" onclick="naviguerSemaineExcel(-1)" title="Semaine précédente" class="px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 font-bold">
-                  ◀
-                </button>
-                <select id="excel-filter-semaine" onchange="renderPlanningQuotidienExcel()" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 font-medium">
-                  <option value="all">Toutes les semaines</option>
-                </select>
-                <button type="button" onclick="naviguerSemaineExcel(1)" title="Semaine suivante" class="px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 font-bold">
-                  ▶
-                </button>
-              </div>
-
-              <div class="lg:col-span-2">
-                <select id="excel-filter-discipline" onchange="renderPlanningQuotidienExcel()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
-                  <option value="all">Toutes disciplines</option>
-                  <option value="natation">Natation</option>
-                  <option value="velo">Vélo</option>
-                  <option value="cap">Course à pied (CAP)</option>
-                  <option value="muscu">Musculation / Renfo</option>
-                  <option value="repos">Repos</option>
-                </select>
-              </div>
-
-              <div class="lg:col-span-2">
-                <select id="excel-filter-phase" onchange="renderPlanningQuotidienExcel()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
-                  <option value="all">Toutes phases</option>
-                </select>
-              </div>
-
-              <div class="lg:col-span-2">
-                <select id="excel-filter-statut" onchange="renderPlanningQuotidienExcel()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100">
-                  <option value="all">Tous statuts</option>
-                  <option value="À faire">À faire</option>
-                  <option value="Fait">Fait</option>
-                  <option value="Adapté">Adapté</option>
-                  <option value="Annulé">Annulé</option>
-                </select>
-              </div>
-
-              <div class="lg:col-span-2 flex bg-slate-950 p-0.5 rounded-lg border border-slate-700">
-                <button type="button" id="excel-view-grouped" onclick="changerModeVueQuotidien('grouped')" class="flex-1 py-1 rounded text-[11px] font-semibold bg-slate-800 text-white transition">
-                  Par semaine
-                </button>
-                <button type="button" id="excel-view-flat" onclick="changerModeVueQuotidien('flat')" class="flex-1 py-1 rounded text-[11px] font-medium text-slate-400 hover:text-slate-200 transition">
-                  Tableau brut
-                </button>
-              </div>
+        <!-- VUE « VUE D'ENSEMBLE » : totaux, thèmes des blocs, une ligne par semaine -->
+        <div id="excel-subpanel-ensemble" class="hidden space-y-3">
+          <div class="glass-card space-y-3 rounded-xl p-3.5 sm:p-4">
+            <div>
+              <p id="excel-objectif-banner" class="text-sm font-semibold text-white"></p>
+              <p id="excel-page-meta" class="mt-0.5 break-words text-xs text-slate-400"></p>
             </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div class="relative flex-1 min-w-[220px]">
-                <input
-                  type="text"
-                  id="excel-search-input"
-                  oninput="renderPlanningQuotidienExcel()"
-                  placeholder="Rechercher un mot-clé (ex: éducatifs, glucides, seuil, pull-buoy, sortie longue...)"
-                  class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500/50"
-                />
-              </div>
-              <button type="button" onclick="reinitialiserFiltresExcel()" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
-                Réinitialiser filtres
-              </button>
-            </div>
+            <div id="excel-kpi-grid" class="grid grid-cols-2 gap-2.5 md:grid-cols-4"></div>
           </div>
-
-          <div id="excel-quotidien-container" class="space-y-4"></div>
-        </div>
-
-        <!-- SOUS-VUE B : VUE MACRO HEBDO -->
-        <div id="excel-subpanel-hebdo" class="hidden space-y-4">
           <!-- Thèmes des blocs : seulement si le plan vient du coach macro -->
           <div id="blocs-themes" class="hidden glass-card rounded-xl p-4 sm:p-5 space-y-3"></div>
-          <div class="glass-card rounded-xl p-4 sm:p-5 overflow-x-auto">
+          <div class="glass-card hidden overflow-x-auto rounded-xl p-4 lg:block">
             <table class="w-full text-left text-xs">
               <thead>
-                <tr class="border-b border-slate-800 text-slate-400 uppercase tracking-wider">
-                  <th class="py-2.5 pr-3">Sem.</th>
-                  <th class="py-2.5 pr-3">Dates</th>
-                  <th class="py-2.5 pr-3">Phase</th>
-                  <th class="py-2.5 pr-3">Volume Total</th>
-                  <th class="py-2.5 pr-3">Natation</th>
-                  <th class="py-2.5 pr-3">Vélo</th>
-                  <th class="py-2.5 pr-3">CAP</th>
-                  <th class="py-2.5 pr-3">Renfo</th>
-                  <th class="py-2.5 pr-3">Séances</th>
-                  <th class="py-2.5">Focus & Consignes Clés</th>
+                <tr class="border-b border-slate-800 text-slate-400">
+                  <th class="py-2.5 pl-2 pr-4 font-semibold">Sem.</th>
+                  <th class="py-2.5 pr-4 font-semibold">Dates</th>
+                  <th class="py-2.5 pr-4 font-semibold">Phase</th>
+                  <th class="min-w-[6rem] py-2.5 pr-4 font-semibold">Volume</th>
+                  <th class="py-2.5 pr-4 font-semibold">Natation</th>
+                  <th class="py-2.5 pr-4 font-semibold">Vélo</th>
+                  <th class="py-2.5 pr-4 font-semibold">Course</th>
+                  <th class="py-2.5 pr-4 font-semibold">Renfo</th>
+                  <th class="py-2.5 pr-4 font-semibold">Séances</th>
+                  <th class="py-2.5 pr-2 font-semibold">Consignes de la semaine</th>
                 </tr>
               </thead>
               <tbody id="excel-hebdo-table-body" class="divide-y divide-slate-800/70"></tbody>
             </table>
           </div>
+          <ol id="excel-hebdo-cartes" class="glass-card divide-y divide-slate-800 overflow-hidden rounded-xl lg:hidden"></ol>
         </div>
 
-        <!-- SOUS-VUE C : REPÈRES & NUTRITION -->
-        <div id="excel-subpanel-reperes" class="hidden space-y-5"></div>
+        <!-- VUE « REPÈRES & NUTRITION » -->
+        <div id="excel-subpanel-reperes" class="hidden space-y-3"></div>
 
-        <!-- SOUS-VUE D : À LIRE & ONGLETS BRUTS -->
-        <div id="excel-subpanel-regles" class="hidden space-y-5">
-          <div id="excel-alire-container" class="space-y-4"></div>
+        <!-- VUE « À LIRE & ONGLETS BRUTS » -->
+        <div id="excel-subpanel-regles" class="hidden space-y-3">
+          <div id="excel-alire-container" class="space-y-3"></div>
 
           <div class="glass-card rounded-xl p-4 sm:p-5 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
@@ -526,12 +499,12 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <div class="flex items-center bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
-              <button onclick="filtrerHistorique('all', this)" class="hist-filter-btn px-2.5 py-1 rounded bg-slate-800 text-white font-semibold">Tout</button>
-              <button onclick="filtrerHistorique('run', this)" class="hist-filter-btn px-2.5 py-1 rounded text-slate-400 hover:text-slate-200">CAP</button>
-              <button onclick="filtrerHistorique('cycl', this)" class="hist-filter-btn px-2.5 py-1 rounded text-slate-400 hover:text-slate-200">Vélo</button>
-              <button onclick="filtrerHistorique('swim', this)" class="hist-filter-btn px-2.5 py-1 rounded text-slate-400 hover:text-slate-200">Natation</button>
-              <button onclick="filtrerHistorique('strength', this)" class="hist-filter-btn px-2.5 py-1 rounded text-slate-400 hover:text-slate-200">Muscu</button>
+            <div class="sans-barre flex max-w-full items-center overflow-x-auto bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
+              <button onclick="filtrerHistorique('all', this)" class="hist-filter-btn shrink-0 max-md:min-h-[2.5rem] px-2.5 max-md:px-3 py-1 rounded bg-slate-800 text-white font-semibold">Tout</button>
+              <button onclick="filtrerHistorique('run', this)" class="hist-filter-btn shrink-0 max-md:min-h-[2.5rem] px-2.5 max-md:px-3 py-1 rounded text-slate-400 hover:text-slate-200">CAP</button>
+              <button onclick="filtrerHistorique('cycl', this)" class="hist-filter-btn shrink-0 max-md:min-h-[2.5rem] px-2.5 max-md:px-3 py-1 rounded text-slate-400 hover:text-slate-200">Vélo</button>
+              <button onclick="filtrerHistorique('swim', this)" class="hist-filter-btn shrink-0 max-md:min-h-[2.5rem] px-2.5 max-md:px-3 py-1 rounded text-slate-400 hover:text-slate-200">Natation</button>
+              <button onclick="filtrerHistorique('strength', this)" class="hist-filter-btn shrink-0 max-md:min-h-[2.5rem] px-2.5 max-md:px-3 py-1 rounded text-slate-400 hover:text-slate-200">Muscu</button>
             </div>
 
             <button id="ignorees-btn" onclick="ouvrirModalCorbeille()" class="hidden text-xs bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 px-3 py-1.5 rounded-lg transition">
@@ -540,7 +513,10 @@
           </div>
         </div>
 
-        <div class="overflow-x-auto">
+        <!-- Téléphone : une carte par séance -->
+        <ul id="activites-cartes" class="-mx-4 divide-y divide-slate-800 border-t border-slate-800 sm:-mx-5 md:hidden"></ul>
+
+        <div class="hidden overflow-x-auto md:block">
           <table class="w-full text-left text-xs">
             <thead>
               <tr class="border-b border-slate-800 text-slate-400 uppercase tracking-wider">
@@ -563,13 +539,35 @@
 
   </main>
 
+  <!-- Téléphone : onglets fixés en bas de l'écran -->
+  <nav aria-label="Onglets" class="barre-onglets fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-slate-950 md:hidden">
+    <div class="mx-auto grid max-w-md grid-cols-4">
+      <button type="button" id="tab-nav-plan" onclick="changerOnglet('plan')" aria-current="page" class="flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-slate-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500/60 aria-[current=page]:text-sky-300">
+        <svg class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 10h18"/><path d="m9 15.5 2 2 4-4"/></svg>
+        Semaine
+      </button>
+      <button type="button" id="tab-nav-excel" onclick="changerOnglet('excel')" class="flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-slate-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500/60 aria-[current=page]:text-sky-300">
+        <svg class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21v-6"/><path d="M10 21V9"/><path d="M15 21v-9"/><path d="M20 21V4"/></svg>
+        Plan
+      </button>
+      <button type="button" id="tab-nav-charts" onclick="changerOnglet('charts')" class="flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-slate-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500/60 aria-[current=page]:text-sky-300">
+        <svg class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m7 15 4-5 3.5 3L20 6.5"/></svg>
+        Stats
+      </button>
+      <button type="button" id="tab-nav-history" onclick="changerOnglet('history')" class="flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold text-slate-400 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-500/60 aria-[current=page]:text-sky-300">
+        <svg class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.500 2"/></svg>
+        Histo
+      </button>
+    </div>
+  </nav>
+
   <!-- ======================================================================= -->
   <!-- MODALE PROFILS D'ENTRAÎNEMENT & OBJECTIFS (MULTI-PROFILS COMMUTABLES)   -->
   <!-- ======================================================================= -->
   <div id="objectif-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
       <!-- En-tête Modale -->
-      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3.5">
+      <div class="fenetre-entete flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3.5">
         <div>
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="text-lg font-bold text-white">Profils d'Entraînement & Objectifs</h2>
@@ -577,7 +575,7 @@
               Profil actif
             </span>
           </div>
-          <p class="text-xs text-slate-400 mt-0.5">
+          <p class="text-xs text-slate-400 mt-0.5 max-md:hidden">
             Paramètres injectés dynamiquement dans le Coach IA, l'en-tête et le pré-remplissage Excel.
           </p>
         </div>
@@ -588,11 +586,11 @@
 
       <!-- Barre de sélection et commutation entre profils -->
       <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
+        <div class="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-2">
           <label for="objectif-select-profil" class="text-xs font-semibold text-slate-300 whitespace-nowrap">
             Profil sélectionné :
           </label>
-          <select id="objectif-select-profil" onchange="selectionnerProfilObjectifForm(this.value)" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-semibold text-white">
+          <select id="objectif-select-profil" onchange="selectionnerProfilObjectifForm(this.value)" class="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-semibold text-white">
           </select>
         </div>
 
@@ -854,9 +852,9 @@
 
       </div>
 
-      <!-- Pied de modale -->
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
-        <div class="flex flex-wrap items-center gap-2">
+      <!-- Pied de modale (sur téléphone : ses deux groupes se suivent, seul le second reste en vue) -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800 max-md:contents">
+        <div class="flex flex-wrap items-center gap-2 max-md:mt-5">
           <div class="flex items-center gap-1.5 bg-slate-950/90 border border-sky-500/30 rounded-lg p-1">
             <select id="macro-ia-weeks-select-modal" class="px-2 py-1 rounded text-xs font-semibold bg-slate-950 text-sky-200 focus:outline-none" title="Horizon du macro-planning IA">
               <option value="4">4 sem.</option>
@@ -879,7 +877,7 @@
           </a>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="fenetre-pied flex items-center justify-end gap-2 border-slate-800 max-md:mt-5 max-md:border-t max-md:pt-3">
           <button type="button" onclick="fermerModalObjectif()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">
             Annuler
           </button>
@@ -896,10 +894,10 @@
   <!-- ======================================================================= -->
   <div id="profil-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div class="fenetre-entete flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h2 class="text-lg font-bold text-white">Seuils Physiologiques & Zones</h2>
-          <p class="text-xs text-slate-400">Calcul déterministe des zones d'intensité et du plafond cardiaque Z2</p>
+          <p class="text-xs text-slate-400 max-md:hidden">Calcul déterministe des zones d'intensité et du plafond cardiaque Z2</p>
         </div>
         <button onclick="fermerModalProfil()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
       </div>
@@ -955,7 +953,7 @@
         <div id="forces-faiblesses-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
       </div>
 
-      <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+      <div class="fenetre-pied flex justify-end gap-2 pt-2 border-t border-slate-800">
         <button onclick="fermerModalProfil()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">Annuler</button>
         <button onclick="enregistrerProfilAthlete(this)" class="px-4 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">
           Enregistrer les seuils
@@ -969,7 +967,7 @@
   <!-- ======================================================================= -->
   <div id="etat-forme-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div class="fenetre-entete flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h2 class="text-lg font-bold text-white">Ton état cette semaine</h2>
           <p class="text-xs text-slate-400">Le coach hebdomadaire en tient compte en priorité</p>
@@ -1006,7 +1004,7 @@
         </div>
       </div>
 
-      <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+      <div class="fenetre-pied flex justify-end gap-2 pt-3 border-t border-slate-800">
         <button type="button" onclick="fermerModalEtatForme()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">Annuler</button>
         <button type="button" onclick="confirmerGenerationTraining()" class="px-4 py-2 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
           Générer le training
@@ -1020,10 +1018,10 @@
   <!-- ======================================================================= -->
   <div id="muscu-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div class="fenetre-entete flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h2 id="muscu-panel-title" class="text-lg font-bold text-white">Nouvelle séance de musculation</h2>
-          <p class="text-xs text-slate-400">Enregistrée en local et transmise au Coach IA</p>
+          <p class="text-xs text-slate-400 max-md:hidden">Enregistrée en local et transmise au Coach IA</p>
         </div>
         <button type="button" onclick="fermerModalMuscu()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Fermer ✕</button>
       </div>
@@ -1075,7 +1073,7 @@
         <div id="muscu-exercices-container" class="space-y-3"></div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+      <div class="fenetre-pied flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
         <span id="muscu-recap-live" class="text-xs text-slate-400"></span>
         <div class="flex gap-2">
           <button type="button" onclick="fermerModalMuscu()" class="px-4 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-300">Annuler</button>
@@ -1092,7 +1090,7 @@
   <!-- ======================================================================= -->
   <div id="excel-note-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 shadow-2xl">
-      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+      <div class="fenetre-entete flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
         <div>
           <h2 id="excel-note-title" class="text-base font-bold text-white">Suivi de séance</h2>
           <p id="excel-note-sub" class="text-xs text-slate-400 mt-0.5 line-clamp-2"></p>
@@ -1135,7 +1133,7 @@
   <!-- ======================================================================= -->
   <div id="ignorees-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-xl w-full max-h-[80vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div class="fenetre-entete flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h2 class="text-base font-bold text-white">Corbeille des séances</h2>
           <p class="text-xs text-slate-400">Séances masquées lors des synchronisations</p>
@@ -1151,7 +1149,7 @@
   <!-- ======================================================================= -->
   <div id="montre-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if (event.target === this) fermerModalMontre()">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div class="fenetre-entete flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h2 class="text-base font-bold text-white">Montre connectée</h2>
           <p class="text-xs text-slate-400">Marque dont les séances, la récupération et le sommeil sont synchronisés</p>
@@ -1174,7 +1172,7 @@
   <!-- ======================================================================= -->
   <div id="connexions-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if (event.target === this) fermerModalConnexions()">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div class="fenetre-entete flex items-center justify-between border-b border-slate-800 pb-3">
         <div>
           <h2 class="text-base font-bold text-white">Connexions</h2>
           <p class="text-xs text-slate-400">IA du coach et compte de la montre</p>
@@ -1190,7 +1188,7 @@
   <!-- ======================================================================= -->
   <div id="detail-drawer" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex justify-end">
     <div class="bg-slate-900 border-l border-slate-800 w-full max-w-4xl h-full overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
-      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+      <div class="fenetre-entete flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
         <div>
           <h2 id="detail-titre" class="text-lg font-bold text-white">Détail de la séance</h2>
           <p id="detail-sous-titre" class="text-xs text-slate-400 mt-0.5"></p>

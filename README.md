@@ -60,7 +60,8 @@ La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_i
 * **Garde-fous :** quotas, jours fixes, repos, plafonds de volume et d'intensité, courses intermédiaires. Ils sont appliqués par l'application après chaque réponse de l'IA, et chaque correction est affichée sous le bilan du coach.
 * **IA au choix :** Gemini, GPT, Claude, Mistral, OpenRouter, tout service compatible OpenAI ou une IA locale, avec une IA de secours en cas de panne ou de quota épuisé. Voir [IA du coach](#ia-du-coach).
 * **Envoi des séances à la montre :** chaque séance du plan peut être envoyée au calendrier Garmin ou COROS, avec ses étapes et ses cibles.
-* **Planning Excel :** import d'un planning, suivi de l'avancement et passage automatique des séances réalisées à « Fait ».
+* **Planning Excel :** import d'un planning, lecture dans un calendrier semaine par semaine, suivi de l'avancement et passage automatique des séances réalisées à « Fait ». Voir [Programme Excel](#programme-excel).
+* **Téléphone :** la séance du jour en premier et les onglets en bas de l'écran. Voir [Sur téléphone](#sur-téléphone).
 * **Séances manuelles :** le renforcement musculaire se saisit dans l'application. Il reste dans la base locale et n'est envoyé à aucun service.
 * **Profils d'entraînement :** plusieurs profils (objectif, quotas, règles), dont un actif à la fois, avec des objectifs intermédiaires.
 * **Programme Windows :** une fenêtre dédiée, un guide de démarrage et des mises à jour en un clic.
@@ -83,6 +84,31 @@ La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_i
 * Sous 1024 px de large, les boutons passent sous le titre, et l'en-tête ne reste plus fixé en haut de l'écran.
 * **Bandeau de mise à jour** (programme Windows seulement) : il apparaît en haut de la page quand une version plus récente est publiée.
 
+### Programme Excel
+
+L'onglet « Programme Excel » montre le plan de la saison, importé ou généré par l'application. Il a cinq vues :
+
+* **Semaine** s'ouvre sur la semaine en cours :
+  * en haut, une barre par semaine montre le volume prévu, les semaines allégées et les courses ; un clic ouvre la semaine ;
+  * en dessous, un calendrier du lundi au dimanche ; un clic sur une séance affiche son déroulé, sa nutrition, son statut et sa note.
+* **Toutes les séances** : tableau avec une recherche et des filtres par semaine, discipline, phase et statut. Un clic sur une date ouvre la séance dans le calendrier.
+* **Vue d'ensemble** : totaux du plan, thèmes des blocs et une ligne par semaine.
+* **Repères & Nutrition** et **À lire & Onglets bruts** : le reste du classeur.
+
+« Gérer le plan » permet de générer un plan avec l'IA, de refaire la trame du profil, d'importer un classeur ou d'exporter le plan. Les trois premières actions remplacent le plan actuel. Le statut et la note d'une séance sont gardés si le nouveau plan la contient encore : même semaine, même date et même discipline.
+
+### Sur téléphone
+
+Sous 768 px de large, la page change de disposition :
+
+* **Onglets** en bas de l'écran : « Semaine », « Plan », « Stats » et « Histo ».
+* **Semaine** commence par la séance du jour. Viennent ensuite les indicateurs, puis les jours suivants.
+  * « Fait » marque la séance comme faite ; un second appui annule.
+  * « Montre » l'envoie au calendrier de la montre. Ce bouton n'apparaît que si le coach hebdomadaire a écrit la séance.
+  * « Note » enregistre le ressenti (RPE) et un commentaire.
+* **Plan** affiche une semaine à la fois, en liste : chaque séance se déplie.
+* **En-tête** : la course visée et le compte à rebours remplacent le nom de l'application.
+
 ### Montre connectée (Garmin ou COROS)
 
 * **Choix de la marque :** dans l'en-tête, « Montre et compte » (menu ⌚) ouvre la fenêtre « Montre connectée ».
@@ -102,7 +128,7 @@ La notice complète pour les utilisateurs est dans [deploiement/windows/Notice_i
 
   COROS limite les fichiers FIT à **50 par 24 h**. Au-delà, les séances arrivent en résumé (durée, distance, FC, charge), avec un badge « résumé ». « Enrichir les séances » (menu ⌚) les complète plus tard, 10 par clic, les plus récentes d'abord.
 * **Envoi des séances :**
-  * « Envoyer Garmin » ou « Envoyer COROS », sur chaque séance du plan, la place dans le calendrier de la montre choisie.
+  * « Envoyer Garmin » ou « Envoyer COROS » (« Montre » sur téléphone), sur chaque séance du plan, la place dans le calendrier de la montre choisie.
   * La montre la récupère à sa prochaine synchronisation ; pour COROS, avec l'app COROS.
   * Échauffement, séries, récupérations et retour au calme gardent leurs cibles de FC, d'allure ou de puissance.
   * Une étape sans durée ni distance se termine au bouton tour.
@@ -326,7 +352,7 @@ Chaque bloc du macro-planning (3 semaines de charge et 1 allégée en général)
 * **Séances** (`services/bibliotheque_seances.py`) : une trentaine de séances types de 4 niveaux, écrites avec tes seuils et leurs étapes de montre. Une séance clé monte d'un niveau à chaque semaine de charge où elle revient. Le reste est de l'entretien (en natation, il peut comprendre des séries au seuil), et un test de 20 min peut remplacer la séance clé d'une semaine allégée.
 * **Hors thème :** les autres séances intenses ou soutenues de vélo et de course à pied deviennent de l'endurance facile, et leur contenu le dit.
 * **Coach hebdomadaire :** il reprend les séances clés de la semaine, avec tes seuils du moment. Une fatigue, une maladie ou une blessure déclarée suspend le thème. Si le coach allège la semaine, la séance clé n'est pas ajoutée de force.
-* **Affichage :** les thèmes sont dans la vue « Vue Macro Hebdo » du planning et dans l'onglet `Reperes_Objectifs` de l'Excel. Un Excel importé à la main n'a pas de thème : le coach hebdomadaire suit alors le classeur.
+* **Affichage :** les thèmes sont dans la « Vue d'ensemble » du [Programme Excel](#programme-excel) et dans l'onglet `Reperes_Objectifs` du classeur. Le bloc en cours est rappelé dans la vue « Semaine ». Un Excel importé à la main n'a pas de thème : le coach hebdomadaire suit alors le classeur.
 
 ### Objectifs intermédiaires
 
@@ -418,7 +444,9 @@ endurance-ai-coach/
 ├── static/
 │   ├── index.html              # Page unique de l'application
 │   ├── js/                     # Modules ES : main.js (point d'entrée), api.js (appels au serveur), ui_*.js (écrans),
-│   │                           #   dont ui_dashboard, ui_musculation et ui_detail_seance pour le tableau de bord
+│   │                           #   dont ui_dashboard, ui_musculation et ui_detail_seance pour le tableau de bord,
+│   │                           #   ui_planning et ui_calendrier pour le plan Excel, ui_aujourdhui pour l'écran du jour
+│   │                           #   sur téléphone, ui_seance pour une séance ; formats.js : dates, durées, sports, consignes
 │   ├── css/, img/              # Styles et icône
 │   └── vendor/                 # Tailwind et Chart.js embarqués (aucun CDN : l'application marche hors ligne)
 ├── deploiement/

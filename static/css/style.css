@@ -11,3 +11,51 @@ body { background-color: #070b14; color: #f1f5f9; }
     @media (prefers-reduced-motion: reduce) {
       [role="menu"]:not(.hidden), button:disabled .icone-tourne { animation: none; }
     }
+
+    /* Zones qui défilent sur le côté au doigt, sans barre de défilement */
+    .sans-barre { scrollbar-width: none; }
+    .sans-barre::-webkit-scrollbar { display: none; }
+
+    /* Frise des semaines du plan (ui_calendrier.js) : défile au doigt sur téléphone, tient dans la page sur ordinateur.
+       Tailles écrites ici et non en classes Tailwind : elles servent à centrer la semaine ouverte dès l'affichage */
+    .frise-defile { position: relative; overflow-x: auto; scrollbar-width: none; }
+    .frise-defile::-webkit-scrollbar { display: none; }
+    .frise-largeur { width: max-content; min-width: 100%; }
+    .frise-semaine { flex: 1 0 2.75rem; width: 2.75rem; }
+    @media (min-width: 1024px) {
+      .frise-defile { overflow: visible; }
+      .frise-largeur { width: 100%; }
+      .frise-semaine { flex: 1 1 0; width: auto; min-width: 0; }
+    }
+
+    /* Onglet Programme Excel ouvert : le nombre de semaines reste lisible sur le fond bleu */
+    [aria-current="page"] #tab-excel-badge { color: #020617; background: rgba(2, 6, 23, 0.12); border-color: rgba(2, 6, 23, 0.35); }
+
+    /* Encoche et barre d'accueil des téléphones (viewport-fit=cover) */
+    body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+    .barre-onglets { padding-bottom: env(safe-area-inset-bottom); }
+
+    .fenetre-entete button { flex-shrink: 0; white-space: nowrap; }
+    /* Marge intérieure des fenêtres (p-5, puis sm:p-6 pour la plupart), dont leur titre et leur bas collants ont besoin */
+    [id$="-modal"] > div, #detail-drawer > div { --marge: 1.25rem; }
+    @media (min-width: 640px) { [id$="-modal"] > div[class~="sm:p-6"], #detail-drawer > div[class~="sm:p-6"] { --marge: 1.5rem; } }
+
+    /* Téléphone, debout ou couché */
+    @media (max-width: 767px), (max-height: 500px) {
+      /* Sous 16 px, l'iPhone agrandit toute la page dès qu'on touche un champ */
+      input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+      /* Fenêtres : jamais plus hautes que la partie visible de l'écran (100dvh tient compte des barres du navigateur) ;
+         titre, « Fermer » et « Enregistrer » restent en vue pendant qu'on fait défiler le reste */
+      [id$="-modal"] > div { max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
+      div.fenetre-entete, div.fenetre-pied { position: sticky; z-index: 10; background: #0f172a; }
+      /* Collés au bord de la fenêtre : ils recouvrent aussi sa marge, où le contenu réapparaîtrait en défilant */
+      div.fenetre-entete { top: calc(-1 * var(--marge)); margin-top: calc(-1 * var(--marge)); padding-top: var(--marge); }
+      [id$="-modal"] div.fenetre-entete { flex-wrap: nowrap; }
+      div.fenetre-pied { bottom: calc(-1 * var(--marge)); margin-bottom: calc(-1 * var(--marge)) !important; padding-bottom: var(--marge); }
+      /* Boutons, champs et cases à cocher assez grands pour le doigt */
+      [id$="-modal"] button, #detail-drawer button,
+      [id$="-modal"] select, [id$="-modal"] input:not([type="checkbox"]):not([type="radio"]) { min-height: 2.5rem; }
+      /* À part : un navigateur qui ne connaît pas :has() ignore toute la règle où il se trouve */
+      [id$="-modal"] label:has(> input[type="checkbox"]) { min-height: 2.5rem; }
+      [id$="-modal"] input[type="checkbox"] { width: 1.2rem; height: 1.2rem; }
+    }

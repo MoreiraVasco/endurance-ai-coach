@@ -143,7 +143,7 @@ export function renderExercicesMuscu() {
       return `
       <div class="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <select onchange="choisirExerciceMuscu(${exoIdx}, this.value)" class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white">
+          <select onchange="choisirExerciceMuscu(${exoIdx}, this.value)" class="min-w-0 max-w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white">
             ${genererOptionsExercices(exo.nom)}
           </select>
           <div class="flex items-center gap-2">
